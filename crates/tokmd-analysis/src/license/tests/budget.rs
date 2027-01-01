@@ -102,6 +102,102 @@ fn one_raw_byte_allowance_covers_metadata_and_text_in_path_order() -> Result<()>
 }
 
 #[test]
+fn default_limit_warns_only_for_clipped_text_even_after_a_complete_read() -> Result<()> {
+    use crate::license::tests::assert_findings;
+    use tokmd_analysis_types::LicenseSourceKind;
+
+    let root = tempfile::tempdir()?;
+    // The scan sorts its inputs. A complete second read must not clear a
+    // warning from the first one.
+    let files = ["LICENSE-2", "LICENSE-1"].map(PathBuf::from);
+    fs::write(root.path().join("LICENSE-2"), "No license identifier here")?;
+    let grant = format!("{MIT}. The software is provided \"as is\".");
+    let limit = 256 * 1024;
+    assert!(grant.len() < limit);
+    let mut contents = grant.into_bytes();
+    for size in [limit - 1, limit, limit + 1] {
+        contents.resize(size, b' ');
+        fs::write(root.path().join("LICENSE-1"), &contents)?;
+        let mut warnings = Vec::new();
+        let (result, trace) = io_trace::scope(|| {
+            crate::license::scan_licenses(
+                root.path(),
+                &files,
+                &AnalysisLimits::default(),
+                &mut warnings,
+                None,
+            )
+        });
+        assert_eq!(trace.total_opens, 2, "size={size}");
+        assert_eq!(trace.unique_paths, 2, "size={size}");
+        assert_findings(
+            &result?,
+            &[("MIT", "LICENSE-1", LicenseSourceKind::Text, 1.0)],
+        );
+        if size > limit {
+            assert_eq!(
+                warnings,
+                ["license scan reached a byte limit. Findings may be incomplete"]
+            );
+        } else {
+            assert!(warnings.is_empty(), "size={size}: {warnings:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_and_unselected_cargo_references_are_counted_separately() -> Result<()> {
+    use crate::license::tests::assert_findings;
+    use tokmd_analysis_types::LicenseSourceKind;
+
+    let root = tempfile::tempdir()?;
+    fs::write(root.path().join("package.json"), r#"{"license":"ISC"}"#)?;
+    fs::write(root.path().join("CUSTOM"), MIT)?;
+    let mut files = vec![PathBuf::from("package.json")];
+    // Each invalid reference contributes one. Two relative references
+    // resolve to the same unselected file, which contributes only once.
+    for (member, reference, count) in [
+        ("first", "/invalid-one", 1),
+        ("second", "/invalid-two", 2),
+        ("third", "../CUSTOM", 3),
+        ("fourth", "../CUSTOM", 3),
+    ] {
+        let manifest = PathBuf::from(member).join("Cargo.toml");
+        fs::create_dir(root.path().join(member))?;
+        fs::write(
+            root.path().join(&manifest),
+            format!("[package]\nlicense-file='{reference}'\n"),
+        )?;
+        files.push(manifest);
+        let mut warnings = Vec::new();
+        let (result, trace) = io_trace::scope(|| {
+            crate::license::scan_licenses(
+                root.path(),
+                &files,
+                &AnalysisLimits::default(),
+                &mut warnings,
+                None,
+            )
+        });
+        assert_eq!(trace.total_opens, u64::try_from(files.len())?, "{member}");
+        assert_eq!(trace.unique_paths, u64::try_from(files.len())?, "{member}");
+        assert_findings(
+            &result?,
+            &[("ISC", "package.json", LicenseSourceKind::Metadata, 0.95)],
+        );
+        assert_eq!(
+            warnings,
+            [format!(
+                "{count} Cargo license-file reference(s) did not match a selected license text"
+            )],
+            "{member}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn manifest_relative_references_share_one_selected_read() -> Result<()> {
     let root = tempfile::tempdir()?;
     fs::create_dir_all(root.path().join("pkg/sub"))?;

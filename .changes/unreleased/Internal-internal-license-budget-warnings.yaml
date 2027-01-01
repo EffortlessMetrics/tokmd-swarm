@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Test license clipping at the default byte limit and count invalid and unselected Cargo license references separately."
