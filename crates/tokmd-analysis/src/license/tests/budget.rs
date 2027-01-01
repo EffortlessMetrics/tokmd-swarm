@@ -197,6 +197,62 @@ fn invalid_and_unselected_cargo_references_are_counted_separately() -> Result<()
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn only_a_selected_alias_can_supply_the_declared_license_text() -> Result<()> {
+    use std::os::unix::fs::symlink;
+    use tokmd_analysis_types::LicenseSourceKind;
+
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let manifest = root.join("Cargo.toml");
+    let alias = root.join("stated.txt");
+    let target = root.join("real.txt");
+    fs::write(&manifest, "[package]\nlicense-file='stated.txt'\n")?;
+    fs::write(
+        &target,
+        format!("{MIT}. The software is provided \"as is\"."),
+    )?;
+    symlink("real.txt", &alias)?;
+
+    // The target also exists when only the unreferenced spelling was selected.
+    for (input, selected) in [(&target, false), (&alias, true)] {
+        let scan = tokmd_scan::__cli::scan_for_analysis(
+            &[manifest.clone(), input.clone()],
+            &Default::default(),
+            None,
+            &[],
+        )?;
+        let mut warnings = Vec::new();
+        let (result, trace) = io_trace::scope(|| {
+            crate::license::scan_licenses(
+                &scan.root,
+                scan.selection.files(),
+                &AnalysisLimits::default(),
+                &mut warnings,
+                Some(&scan.selection),
+            )
+        });
+        if selected {
+            assert_eq!(trace.total_opens, 2);
+            assert_eq!(trace.unique_paths, 2);
+            let label = tokmd_io_port::source_path_label(&alias)?;
+            crate::license::tests::assert_findings(
+                &result?,
+                &[("MIT", label.as_str(), LicenseSourceKind::Text, 1.0)],
+            );
+            assert!(warnings.is_empty());
+        } else {
+            assert_eq!(trace.total_opens, 1);
+            assert!(matches!(
+                result,
+                Err(ref error) if error.to_string().contains("1 Cargo license-file reference")
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn manifest_relative_references_share_one_selected_read() -> Result<()> {
     let root = tempfile::tempdir()?;
