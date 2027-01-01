@@ -3,63 +3,6 @@
 schema_version = "0.3"
 
 [[allow]]
-id = "panic-1471"
-path = "crates/tokmd/tests/cli_tools_e2e.rs"
-family = "element_indexing"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tools_anthropic_contains_module_and_analyze"
-callee = "[]"
-receiver_fingerprint = "json[\"tools\"]"
-
-[allow.last_seen]
-line = 102
-column = 27
-
-[[allow]]
-id = "panic-1472"
-path = "crates/tokmd/tests/cli_tools_e2e.rs"
-family = "element_indexing"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tools_anthropic_contains_module_and_analyze::<closure-0>"
-callee = "[]"
-receiver_fingerprint = "t[\"name\"]"
-
-[allow.last_seen]
-line = 106
-column = 24
-
-[[allow]]
-id = "panic-1473"
-path = "crates/tokmd/tests/cli_tools_e2e.rs"
-family = "element_indexing"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tools_anthropic_each_tool_has_name_and_input_schema"
-callee = "[]"
-receiver_fingerprint = "json[\"tools\"]"
-
-[allow.last_seen]
-line = 79
-column = 16
-
-[[allow]]
 id = "panic-1474"
 path = "crates/tokmd/tests/cli_tools_e2e.rs"
 family = "element_indexing"
@@ -79,44 +22,6 @@ line = 181
 column = 16
 
 [[allow]]
-id = "panic-1475"
-path = "crates/tokmd/tests/cli_tools_e2e.rs"
-family = "element_indexing"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tools_jsonschema_contains_context_and_gate"
-callee = "[]"
-receiver_fingerprint = "json[\"tools\"]"
-
-[allow.last_seen]
-line = 154
-column = 27
-
-[[allow]]
-id = "panic-1476"
-path = "crates/tokmd/tests/cli_tools_e2e.rs"
-family = "element_indexing"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tools_jsonschema_contains_context_and_gate::<closure-0>"
-callee = "[]"
-receiver_fingerprint = "t[\"name\"]"
-
-[allow.last_seen]
-line = 158
-column = 24
-
-[[allow]]
 id = "panic-1477"
 path = "crates/tokmd/tests/cli_tools_e2e.rs"
 family = "element_indexing"
@@ -133,63 +38,6 @@ receiver_fingerprint = "json[\"tools\"]"
 
 [allow.last_seen]
 line = 133
-column = 16
-
-[[allow]]
-id = "panic-1478"
-path = "crates/tokmd/tests/cli_tools_e2e.rs"
-family = "element_indexing"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tools_openai_contains_lang_and_export"
-callee = "[]"
-receiver_fingerprint = "json[\"functions\"]"
-
-[allow.last_seen]
-line = 54
-column = 27
-
-[[allow]]
-id = "panic-1479"
-path = "crates/tokmd/tests/cli_tools_e2e.rs"
-family = "element_indexing"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tools_openai_contains_lang_and_export::<closure-0>"
-callee = "[]"
-receiver_fingerprint = "f[\"name\"]"
-
-[allow.last_seen]
-line = 58
-column = 24
-
-[[allow]]
-id = "panic-1480"
-path = "crates/tokmd/tests/cli_tools_e2e.rs"
-family = "element_indexing"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tools_openai_each_function_has_name_and_description"
-callee = "[]"
-receiver_fingerprint = "json[\"functions\"]"
-
-[allow.last_seen]
-line = 31
 column = 16
 
 [[allow]]

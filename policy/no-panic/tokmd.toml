@@ -3,101 +3,6 @@
 schema_version = "0.3"
 
 [[allow]]
-id = "panic-0236"
-path = "crates/tokmd/src/tool_schema.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::render_anthropic_has_input_schema"
-callee = "unwrap"
-receiver_fingerprint = "parsed [\"tools\"] . as_array ()"
-
-[allow.last_seen]
-line = 438
-column = 20
-
-[[allow]]
-id = "panic-0237"
-path = "crates/tokmd/src/tool_schema.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::render_anthropic_has_input_schema"
-callee = "unwrap"
-receiver_fingerprint = "render_output (& schema , ToolSchemaFormat :: Anthropic , false)"
-
-[allow.last_seen]
-line = 434
-column = 21
-
-[[allow]]
-id = "panic-0238"
-path = "crates/tokmd/src/tool_schema.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::render_anthropic_has_input_schema"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: from_str (& output)"
-
-[allow.last_seen]
-line = 436
-column = 28
-
-[[allow]]
-id = "panic-0239"
-path = "crates/tokmd/src/tool_schema.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::render_openai_has_functions_key"
-callee = "unwrap"
-receiver_fingerprint = "render_output (& schema , ToolSchemaFormat :: Openai , false)"
-
-[allow.last_seen]
-line = 424
-column = 21
-
-[[allow]]
-id = "panic-0240"
-path = "crates/tokmd/src/tool_schema.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::render_openai_has_functions_key"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: from_str (& output)"
-
-[allow.last_seen]
-line = 426
-column = 28
-
-[[allow]]
 id = "panic-0241"
 path = "crates/tokmd/src/tool_schema.rs"
 family = "expect"
@@ -115,25 +20,6 @@ receiver_fingerprint = "schema . tools . iter () . find (| tool | tool . name ==
 [allow.last_seen]
 line = 412
 column = 18
-
-[[allow]]
-id = "panic-0249"
-path = "crates/tokmd/src/tool_schema.rs"
-family = "element_indexing"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::render_anthropic_has_input_schema"
-callee = "[]"
-receiver_fingerprint = "parsed[\"tools\"]"
-
-[allow.last_seen]
-line = 438
-column = 20
 
 [[allow]]
 id = "panic-0324"

@@ -427,24 +427,52 @@ mod tests {
     }
 
     #[test]
-    fn render_openai_has_functions_key() {
+    fn render_openai_has_functions_key() -> Result<()> {
+        use anyhow::Context as _;
+
         let cmd = make_test_cmd();
         let schema = build_tool_schema(&cmd);
-        let output = render_output(&schema, ToolSchemaFormat::Openai, false).unwrap();
-
-        let parsed: Value = serde_json::from_str(&output).unwrap();
-        assert!(parsed.get("functions").is_some());
+        let output = render_output(&schema, ToolSchemaFormat::Openai, false)?;
+        let parsed: Value = serde_json::from_str(&output)?;
+        let sub = parsed
+            .get("functions")
+            .and_then(Value::as_array)
+            .context("missing functions array")?
+            .iter()
+            .find(|tool| tool.get("name").and_then(Value::as_str) == Some("sub"))
+            .context("missing subcommand")?;
+        let params = sub.get("parameters").context("missing parameters")?;
+        assert_eq!(params.get("type"), Some(&json!("object")));
+        assert_eq!(
+            params.pointer("/properties/flag/type"),
+            Some(&json!("boolean"))
+        );
+        assert_eq!(params.get("required"), Some(&json!(["value"])));
+        Ok(())
     }
 
     #[test]
-    fn render_anthropic_has_input_schema() {
+    fn render_anthropic_has_input_schema() -> Result<()> {
+        use anyhow::Context as _;
+
         let cmd = make_test_cmd();
         let schema = build_tool_schema(&cmd);
-        let output = render_output(&schema, ToolSchemaFormat::Anthropic, false).unwrap();
-
-        let parsed: Value = serde_json::from_str(&output).unwrap();
-        assert!(parsed.get("tools").is_some());
-        let tools = parsed["tools"].as_array().unwrap();
-        assert!(tools.iter().any(|tool| tool.get("input_schema").is_some()));
+        let output = render_output(&schema, ToolSchemaFormat::Anthropic, false)?;
+        let parsed: Value = serde_json::from_str(&output)?;
+        let sub = parsed
+            .get("tools")
+            .and_then(Value::as_array)
+            .context("missing tools array")?
+            .iter()
+            .find(|tool| tool.get("name").and_then(Value::as_str) == Some("sub"))
+            .context("missing subcommand")?;
+        let params = sub.get("input_schema").context("missing input_schema")?;
+        assert_eq!(params.get("type"), Some(&json!("object")));
+        assert_eq!(
+            params.pointer("/properties/flag/type"),
+            Some(&json!("boolean"))
+        );
+        assert_eq!(params.get("required"), Some(&json!(["value"])));
+        Ok(())
     }
 }
