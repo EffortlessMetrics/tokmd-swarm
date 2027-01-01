@@ -72,6 +72,144 @@ fn assert_validates_against_schema(manifest: &Value) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "git")]
+fn generated_recipe(manifest: &Value) -> anyhow::Result<&str> {
+    use anyhow::Context;
+    let commands = manifest
+        .get("reproduce")
+        .and_then(Value::as_array)
+        .context("missing packet recipe")?;
+    let [command] = commands.as_slice() else {
+        anyhow::bail!("expected one packet generation command, got {commands:?}");
+    };
+    command.as_str().context("expected a command string")
+}
+
+#[cfg(feature = "git")]
+#[test]
+fn packet_recipe_rebuilds_an_empty_destination() -> anyhow::Result<()> {
+    use anyhow::Context;
+    if !common::git_available() {
+        return Ok(());
+    }
+    let dir = init_repo_with_keep_and_skip()?;
+    let root = dir.path();
+    let out = root.join("packet");
+    scoped::command(root)
+        .args([
+            "packet",
+            "generate",
+            "--preset",
+            "health",
+            "--base",
+            "main",
+            "--head",
+            "HEAD",
+            "--out",
+            "packet",
+            "--context-budget",
+            "4000",
+            "--no-syntax",
+            "--hidden",
+            "--no-ignore",
+            "--no-ignore-dot",
+            "--no-ignore-vcs",
+            "--treat-doc-strings-as-comments",
+            "--exclude",
+            "src/skip.rs",
+            "src",
+        ])
+        .assert()
+        .success();
+    let manifest = read_manifest_at(&out.join("manifest.json"))?;
+    let recipe = generated_recipe(&manifest)?;
+    assert_eq!(
+        recipe,
+        "tokmd packet generate --preset health --base=main --head=HEAD \
+         --output-dir=packet --context-budget=4000 --no-syntax --config=none \
+         --hidden --no-ignore --no-ignore-parent --no-ignore-dot --no-ignore-vcs \
+         --treat-doc-strings-as-comments --no-progress --exclude=src/skip.rs -- src"
+    );
+
+    // Replay only this fixed, space-delimited fixture. A previous packet must
+    // not be able to supply missing files to an otherwise broken recipe.
+    std::fs::rename(&out, root.join("original"))?;
+    Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(root)
+        .env("HOME", root)
+        .env("USERPROFILE", root)
+        .env("XDG_CONFIG_HOME", root)
+        .env_remove("TOKMD_CONFIG")
+        .env_remove("TOKMD_PROFILE")
+        .env_remove("TOKMD_PROGRESS_EVENTS")
+        .args(recipe.split_ascii_whitespace().skip(1))
+        .assert()
+        .success();
+    let replayed = read_manifest_at(&out.join("manifest.json"))?;
+    assert_eq!(replayed, manifest);
+    assert_eq!(
+        replayed.get("status").and_then(Value::as_str),
+        Some("complete")
+    );
+    for name in ["analyze.md", "analyze.json", "context.md"] {
+        assert!(out.join(name).is_file(), "missing {name}");
+    }
+    assert!(!out.join("syntax.json").try_exists()?);
+    let analysis = read_manifest_at(&out.join("analyze.json"))?;
+    assert!(analysis.get("effort").is_none_or(Value::is_null));
+    let files = analysis
+        .pointer("/complexity/files")
+        .and_then(Value::as_array)
+        .context("missing health complexity rows")?;
+    let names: Vec<_> = files
+        .iter()
+        .map(|f| f.get("path").and_then(Value::as_str))
+        .collect();
+    assert_eq!(names, [Some("src/keep.rs")]);
+    Ok(())
+}
+
+#[cfg(feature = "git")]
+#[test]
+fn packet_recipe_preserves_patterns_and_paths_as_arguments() -> anyhow::Result<()> {
+    if !common::git_available() {
+        return Ok(());
+    }
+    let dir = init_repo_with_scope()?;
+    let root = dir.path();
+    std::fs::write(root.join("other file.rs"), "fn second() {}\n")?;
+    scoped::command(root)
+        .args([
+            "packet",
+            "generate",
+            "--preset",
+            "health",
+            "--base",
+            "main",
+            "--head",
+            "HEAD",
+            "--out",
+            "reviewer's packet",
+            "--exclude",
+            "**/scratch*",
+            "--exclude",
+            "unused dir",
+            SCOPE_FILE,
+            "other file.rs",
+        ])
+        .assert()
+        .success();
+    let manifest = read_manifest_at(&root.join("reviewer's packet/manifest.json"))?;
+    let recipe = generated_recipe(&manifest)?;
+    assert!(recipe.contains("--output-dir='reviewer'\\''s packet'"));
+    assert!(recipe.contains(" --syntax --config=none "));
+    assert!(recipe.ends_with(&format!(
+        "--exclude='**/scratch*' --exclude='unused dir' -- {SCOPE_FILE} 'other file.rs'"
+    )));
+    assert!(!recipe.contains(".tokmd-bundle-stage"));
+    Ok(())
+}
+
 #[test]
 fn packet_generate_produces_complete_packet() -> anyhow::Result<()> {
     if !common::git_available() {
@@ -611,6 +749,7 @@ fn an_unavailable_parser_names_missing_syntax_without_reusing_old_bytes() -> any
                 .is_some_and(|m| m.contains("syntax evidence unavailable"))
     }));
     let manifest = read_manifest_at(&root.join("manifest.json"))?;
+    assert!(generated_recipe(&manifest)?.contains(" --syntax "));
     assert_eq!(
         manifest.get("status").and_then(Value::as_str),
         Some("partial")

@@ -86,7 +86,7 @@ fn generate_packet(args: cli::PacketGenerateArgs, global: &cli::GlobalArgs) -> R
         context_budget: args.context_budget.clone(),
         paths: args.paths.clone(),
     };
-    let manifest = evidence_packet::stage_manifest(&packet_args, stage)?;
+    let manifest = evidence_packet::stage_manifest(&packet_args, stage, global)?;
     generation.publish_packet(with_syntax)?;
     // Announce the final path only after the whole generation has been installed.
     progress::stage_notice(format_args!("Wrote {}", dir.join("context.md").display()));
