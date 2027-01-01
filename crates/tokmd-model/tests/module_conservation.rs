@@ -256,3 +256,121 @@ fn caller_provided_language_names_cannot_collide_with_the_folded_row() {
         );
     }
 }
+
+#[test]
+fn separate_keeps_suppressed_doc_lines_on_the_parent() -> serde_json::Result<()> {
+    let rows = collect_in_memory_file_rows(
+        &[
+            InMemoryRowInput::new(
+                Path::new("src/lib.rs"),
+                b"//! Crate overview.\n//! More docs.\npub fn run() {}\n",
+            ),
+            InMemoryRowInput::new(Path::new("web/index.html"), MIXED),
+        ],
+        &[],
+        1,
+        ChildIncludeMode::Separate,
+        &Config::default(),
+    );
+    assert!(
+        rows.iter().any(|r| r.kind == FileKind::Child
+            && r.lang == "Markdown"
+            && r.code == 0
+            && r.lines == 2)
+    );
+    let collapsed = create_lang_report_from_rows(&rows, 0, true, ChildrenMode::Collapse);
+    assert_eq!(collapsed.total.lines, 11);
+    for input in [rows.clone(), rows.into_iter().rev().collect()] {
+        for top in [0, 1] {
+            let separate = create_lang_report_from_rows(&input, top, true, ChildrenMode::Separate);
+            assert_eq!(
+                serde_json::to_value(&separate.total)?,
+                serde_json::to_value(&collapsed.total)?
+            );
+            assert_eq!(separate.rows.iter().map(|r| r.lines).sum::<usize>(), 11);
+            assert!(separate.rows.iter().all(|r| r.code > 0));
+            if top == 0 {
+                assert!(
+                    separate
+                        .rows
+                        .iter()
+                        .any(|r| r.lang == "Rust" && r.lines == 3)
+                );
+                assert!(
+                    separate
+                        .rows
+                        .iter()
+                        .any(|r| r.lang == "JavaScript (embedded)" && r.lines == 1)
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn separate_counts_comments_in_an_embedded_language_with_code_elsewhere() {
+    let rows = collect_in_memory_file_rows(
+        &[
+            InMemoryRowInput::new(
+                Path::new("web/docs.html"),
+                b"<html>\n<script>\n// Documentation\n</script>\n</html>\n",
+            ),
+            InMemoryRowInput::new(Path::new("web/code.html"), MIXED),
+        ],
+        &[],
+        1,
+        ChildIncludeMode::Separate,
+        &Config::default(),
+    );
+    assert!(rows.iter().any(|r| r.kind == FileKind::Child
+        && r.lang == "JavaScript"
+        && r.code == 0
+        && r.lines == 1));
+    for input in [rows.clone(), rows.into_iter().rev().collect()] {
+        let report = create_lang_report_from_rows(&input, 0, true, ChildrenMode::Separate);
+        assert!(report.rows.iter().any(|r| r.lang == "JavaScript (embedded)"
+            && r.code == 1
+            && r.lines == 2
+            && r.files == 2));
+        assert!(
+            report
+                .rows
+                .iter()
+                .any(|r| r.lang == "HTML" && r.lines == 10)
+        );
+        assert_eq!(report.total.lines, 13);
+    }
+}
+
+#[test]
+fn standalone_code_does_not_make_a_hidden_child_group_visible() {
+    let rows = collect_in_memory_file_rows(
+        &[
+            InMemoryRowInput::new(
+                Path::new("web/docs.html"),
+                b"<html>\n<script>\n// Documentation\n</script>\n<style>\nbody { color: red; }\n</style>\n</html>\n",
+            ),
+            InMemoryRowInput::new(Path::new("web/main.js"), b"const ready = true;\n"),
+        ],
+        &[],
+        1,
+        ChildIncludeMode::Separate,
+        &Config::default(),
+    );
+    assert!(rows.iter().any(|r| r.kind == FileKind::Child
+        && r.lang == "JavaScript"
+        && r.code == 0
+        && r.lines == 1));
+    let report = create_lang_report_from_rows(&rows, 0, true, ChildrenMode::Separate);
+    assert_eq!(report.total.lines, 9);
+    assert_eq!(report.rows.len(), 3);
+    for (lang, lines) in [("HTML", 7), ("CSS (embedded)", 1), ("JavaScript", 1)] {
+        assert!(
+            report
+                .rows
+                .iter()
+                .any(|r| r.lang == lang && r.lines == lines)
+        );
+    }
+}

@@ -55,8 +55,11 @@ Receipt and stable renderer outputs are deterministic by contract.
 
 Children-mode behavior is part of the receipt contract.
 
-- Language `collapse` merges embedded-language children into parent totals;
-  language `separate` emits embedded-language rows distinctly.
+- Language `collapse` merges embedded-language children into parent totals.
+  Language `separate` emits a row for each embedded language with code in
+  the input. That row includes comment and blank lines from all its blocks.
+  When an embedded language has no code, its lines stay with the parent.
+  Standalone files of the same language do not affect this decision.
 - Export `separate` emits child detail rows alongside summarized parent rows.
   `parents-only` omits child detail rows; parent rows still include embedded
   content in their totals.
