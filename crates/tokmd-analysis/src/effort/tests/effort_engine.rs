@@ -59,9 +59,9 @@ fn mk_temp_dir(prefix: &str) -> PathBuf {
 }
 
 /// Write a file, creating parent directories as needed.
-fn write_file(path: &Path, body: &str) {
-    fs::create_dir_all(path.parent().unwrap_or_else(|| Path::new("."))).unwrap();
-    fs::write(path, body).unwrap();
+fn write_file(path: &Path, body: &str) -> std::io::Result<()> {
+    fs::create_dir_all(path.parent().unwrap_or_else(|| Path::new(".")))?;
+    fs::write(path, body)
 }
 
 /// Build a compact `ExportData` fixture with predictable per-file inventory.
@@ -317,15 +317,15 @@ fn build_effort_report_reports_authored_generated_and_vendored_breakdown() -> an
     fs::create_dir_all(&root)?;
     let _guard = TempDirGuard(root.clone());
 
-    write_file(&root.join("src/main.rs"), "fn main() {}\n");
+    write_file(&root.join("src/main.rs"), "fn main() {}\n")?;
     write_file(
         &root.join("target/generated/bundle.min.js"),
         "console.log(1)\n",
-    );
+    )?;
     write_file(
         &root.join("src/vendor/lib/external.rs"),
         "pub fn vendored() {}\n",
-    );
+    )?;
 
     let export = ExportData {
         rows: vec![
@@ -758,13 +758,13 @@ fn effort_delta_infers_changed_files_modules_and_blast_radius() -> anyhow::Resul
     {
         use crate::effort::fixture_git;
         fixture_git(&repo, &["init", "--quiet"])?;
-        write_file(&repo.join("src/main.rs"), "fn main() {}\n");
+        write_file(&repo.join("src/main.rs"), "fn main() {}\n")?;
         fixture_git(&repo, &["add", "."])?;
         fixture_git(&repo, &["commit", "-qm", "initial"])?;
         write_file(
             &repo.join("src/main.rs"),
             "fn main() {\n    println!(\"hello\");\n}\n",
-        );
+        )?;
         fixture_git(&repo, &["add", "."])?;
         fixture_git(&repo, &["commit", "-qm", "add output"])?;
     }

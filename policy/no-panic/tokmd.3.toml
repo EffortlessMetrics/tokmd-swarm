@@ -3,120 +3,6 @@
 schema_version = "0.3"
 
 [[allow]]
-id = "panic-2684"
-path = "crates/tokmd/tests/determinism_hardening_w51.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "normalize_envelope"
-callee = "expect"
-receiver_fingerprint = "regex :: Regex :: new (r#\"\"elapsed_ms\":\\s*\\d+\"#)"
-
-[allow.last_seen]
-line = 37
-column = 21
-
-[[allow]]
-id = "panic-2685"
-path = "crates/tokmd/tests/determinism_hardening_w51.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "normalize_envelope"
-callee = "expect"
-receiver_fingerprint = "regex :: Regex :: new (r#\"\"export_generated_at_ms\":\\s*\\d+\"#)"
-
-[allow.last_seen]
-line = 30
-column = 8
-
-[[allow]]
-id = "panic-2686"
-path = "crates/tokmd/tests/determinism_hardening_w51.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "normalize_envelope"
-callee = "expect"
-receiver_fingerprint = "regex :: Regex :: new (r#\"\"generated_at_ms\":\\s*\\d+\"#)"
-
-[allow.last_seen]
-line = 25
-column = 16
-
-[[allow]]
-id = "panic-2687"
-path = "crates/tokmd/tests/determinism_hardening_w51.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "normalize_envelope"
-callee = "expect"
-receiver_fingerprint = "regex :: Regex :: new (r#\"(\"tool\":\\s*\\{\\s*\"name\":\\s*\"tokmd\",\\s*\"version\":\\s*\")[^\"]+\"#)"
-
-[allow.last_seen]
-line = 34
-column = 17
-
-[[allow]]
-id = "panic-2688"
-path = "crates/tokmd/tests/determinism_hardening_w51.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "normalize_text"
-callee = "expect"
-receiver_fingerprint = "regex :: Regex :: new (r\"(?m)^.*generated.*$\")"
-
-[allow.last_seen]
-line = 43
-column = 16
-
-[[allow]]
-id = "panic-2689"
-path = "crates/tokmd/tests/determinism_hardening_w51.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "normalize_text"
-callee = "expect"
-receiver_fingerprint = "regex :: Regex :: new (r\"tokmd\\s+\\d+\\.\\d+\\.\\d+[^\\s]*\")"
-
-[allow.last_seen]
-line = 45
-column = 17
-
-[[allow]]
 id = "panic-2695"
 path = "crates/tokmd/tests/determinism_hardening_w51.rs"
 family = "expect"
@@ -155,25 +41,6 @@ line = 481
 column = 12
 
 [[allow]]
-id = "panic-2754"
-path = "crates/tokmd/tests/determinism_hardening_w51.rs"
-family = "panic_macro"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "macro_invocation"
-container = "w51_analyze_paths_use_forward_slashes::check_no_backslash_paths"
-callee = "panic"
-receiver_fingerprint = "\"backslash in path-like string at {path}: {s}\""
-
-[allow.last_seen]
-line = 277
-column = 16
-
-[[allow]]
 id = "panic-3537"
 path = "crates/tokmd/tests/full_pipeline_w55.rs"
 family = "expect"
@@ -209,42 +76,4 @@ receiver_fingerprint = "tokmd_cmd () . args (args) . output ()"
 
 [allow.last_seen]
 line = 51
-column = 17
-
-[[allow]]
-id = "panic-3539"
-path = "crates/tokmd/tests/full_pipeline_w55.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_stdout"
-callee = "expect"
-receiver_fingerprint = "String :: from_utf8 (output . stdout)"
-
-[allow.last_seen]
-line = 73
-column = 4
-
-[[allow]]
-id = "panic-3540"
-path = "crates/tokmd/tests/full_pipeline_w55.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_stdout"
-callee = "expect"
-receiver_fingerprint = "tokmd_cmd () . args (args) . output ()"
-
-[allow.last_seen]
-line = 64
 column = 17

@@ -142,10 +142,11 @@ fn single_file_export() -> ExportData {
 fn run_analysis(
     export: ExportData,
     preset: AnalysisPreset,
-) -> tokmd_analysis_types::AnalysisReceipt {
+) -> anyhow::Result<tokmd_analysis_types::AnalysisReceipt> {
+    use anyhow::Context as _;
     let mut req = make_req(preset);
     req.git = Some(false);
-    analyze(make_ctx(export), req).expect("analyze should not fail")
+    analyze(make_ctx(export), req).context("analyze should not fail")
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -368,9 +369,10 @@ fn analysis_schema_version_is_current() {
 }
 
 #[test]
-fn receipt_schema_version_matches_constant() {
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+fn receipt_schema_version_matches_constant() -> anyhow::Result<()> {
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     assert_eq!(receipt.schema_version, ANALYSIS_SCHEMA_VERSION);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -378,28 +380,32 @@ fn receipt_schema_version_matches_constant() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn receipt_has_tool_info() {
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+fn receipt_has_tool_info() -> anyhow::Result<()> {
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     assert!(!receipt.tool.name.is_empty());
     assert!(!receipt.tool.version.is_empty());
+    Ok(())
 }
 
 #[test]
-fn receipt_mode_is_analyze() {
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+fn receipt_mode_is_analyze() -> anyhow::Result<()> {
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     assert_eq!(receipt.mode, "analysis");
+    Ok(())
 }
 
 #[test]
-fn receipt_status_is_complete() {
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+fn receipt_status_is_complete() -> anyhow::Result<()> {
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     assert_eq!(receipt.status, expected_receipt_status());
+    Ok(())
 }
 
 #[test]
-fn receipt_timestamp_is_nonzero() {
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+fn receipt_timestamp_is_nonzero() -> anyhow::Result<()> {
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     assert!(receipt.generated_at_ms > 0);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -407,18 +413,20 @@ fn receipt_timestamp_is_nonzero() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn source_inputs_propagated() {
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+fn source_inputs_propagated() -> anyhow::Result<()> {
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     assert_eq!(receipt.source.inputs, vec!["."]);
+    Ok(())
 }
 
 #[test]
-fn source_base_signature_auto_populated() {
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+fn source_base_signature_auto_populated() -> anyhow::Result<()> {
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     assert!(
         receipt.source.base_signature.is_some(),
         "base_signature should be auto-populated from derived integrity hash"
     );
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -426,15 +434,16 @@ fn source_base_signature_auto_populated() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn derived_always_present_for_receipt() {
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+fn derived_always_present_for_receipt() -> anyhow::Result<()> {
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     assert!(receipt.derived.is_some());
+    Ok(())
 }
 
 #[test]
 fn derived_totals_reflect_input_data() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     let derived = receipt.derived.as_ref().context("missing derived report")?;
     // total code = 200 + 150 + 80 + 30 = 460
     assert_eq!(derived.totals.code, 460);
@@ -445,7 +454,7 @@ fn derived_totals_reflect_input_data() -> anyhow::Result<()> {
 #[test]
 fn derived_language_breakdown_present() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     let derived = receipt.derived.as_ref().context("missing derived report")?;
     assert!(
         !derived.doc_density.by_lang.is_empty(),
@@ -458,7 +467,7 @@ fn derived_language_breakdown_present() -> anyhow::Result<()> {
 #[test]
 fn derived_density_computed() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     let derived = receipt.derived.as_ref().context("missing derived report")?;
     // Doc-density total ratio should be > 0 since we have comments
     assert!(derived.doc_density.total.ratio > 0.0);
@@ -471,16 +480,17 @@ fn derived_density_computed() -> anyhow::Result<()> {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn empty_export_produces_valid_receipt() {
-    let receipt = run_analysis(empty_export(), PresetKind::Receipt);
+fn empty_export_produces_valid_receipt() -> anyhow::Result<()> {
+    let receipt = run_analysis(empty_export(), PresetKind::Receipt)?;
     assert!(receipt.derived.is_some());
     assert_eq!(receipt.status, expected_receipt_status());
+    Ok(())
 }
 
 #[test]
 fn empty_export_totals_are_zero() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let receipt = run_analysis(empty_export(), PresetKind::Receipt);
+    let receipt = run_analysis(empty_export(), PresetKind::Receipt)?;
     let derived = receipt.derived.as_ref().context("missing derived report")?;
     assert_eq!(derived.totals.code, 0);
     assert_eq!(derived.totals.comments, 0);
@@ -493,7 +503,7 @@ fn empty_export_totals_are_zero() -> anyhow::Result<()> {
 #[test]
 fn empty_export_languages_empty() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let receipt = run_analysis(empty_export(), PresetKind::Receipt);
+    let receipt = run_analysis(empty_export(), PresetKind::Receipt)?;
     let derived = receipt.derived.as_ref().context("missing derived report")?;
     assert!(derived.doc_density.by_lang.is_empty());
 
@@ -507,7 +517,7 @@ fn empty_export_languages_empty() -> anyhow::Result<()> {
 #[test]
 fn single_file_produces_valid_receipt() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let receipt = run_analysis(single_file_export(), PresetKind::Receipt);
+    let receipt = run_analysis(single_file_export(), PresetKind::Receipt)?;
     let derived = receipt.derived.as_ref().context("missing derived report")?;
     assert_eq!(derived.totals.code, 10);
     assert_eq!(derived.totals.files, 1);
@@ -518,7 +528,7 @@ fn single_file_produces_valid_receipt() -> anyhow::Result<()> {
 #[test]
 fn single_file_one_language() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let receipt = run_analysis(single_file_export(), PresetKind::Receipt);
+    let receipt = run_analysis(single_file_export(), PresetKind::Receipt)?;
     let derived = receipt.derived.as_ref().context("missing derived report")?;
     assert_eq!(derived.doc_density.by_lang.len(), 1);
 
@@ -533,8 +543,8 @@ fn single_file_one_language() -> anyhow::Result<()> {
 fn deterministic_derived_totals() -> anyhow::Result<()> {
     use anyhow::Context as _;
     let export = sample_export();
-    let r1 = run_analysis(export.clone(), PresetKind::Receipt);
-    let r2 = run_analysis(export, PresetKind::Receipt);
+    let r1 = run_analysis(export.clone(), PresetKind::Receipt)?;
+    let r2 = run_analysis(export, PresetKind::Receipt)?;
     let d1 = r1.derived.as_ref().context("missing derived report")?;
     let d2 = r2.derived.as_ref().context("missing derived report")?;
     assert_eq!(d1.totals.code, d2.totals.code);
@@ -549,8 +559,8 @@ fn deterministic_derived_totals() -> anyhow::Result<()> {
 fn deterministic_integrity_hash() -> anyhow::Result<()> {
     use anyhow::Context as _;
     let export = sample_export();
-    let r1 = run_analysis(export.clone(), PresetKind::Receipt);
-    let r2 = run_analysis(export, PresetKind::Receipt);
+    let r1 = run_analysis(export.clone(), PresetKind::Receipt)?;
+    let r2 = run_analysis(export, PresetKind::Receipt)?;
     let d1 = r1.derived.as_ref().context("missing derived report")?;
     let d2 = r2.derived.as_ref().context("missing derived report")?;
     assert_eq!(d1.integrity.hash, d2.integrity.hash);
@@ -571,8 +581,8 @@ fn deterministic_language_order() -> anyhow::Result<()> {
         module_depth: 1,
         children: ChildIncludeMode::Separate,
     };
-    let r1 = run_analysis(export.clone(), PresetKind::Receipt);
-    let r2 = run_analysis(export, PresetKind::Receipt);
+    let r1 = run_analysis(export.clone(), PresetKind::Receipt)?;
+    let r2 = run_analysis(export, PresetKind::Receipt)?;
     let langs1: Vec<&str> = r1
         .derived
         .as_ref()
@@ -636,33 +646,38 @@ fn args_meta_serde_roundtrip() -> anyhow::Result<()> {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn receipt_preset_has_no_git_report() {
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+fn receipt_preset_has_no_git_report() -> anyhow::Result<()> {
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     assert!(receipt.git.is_none());
+    Ok(())
 }
 
 #[test]
-fn receipt_preset_has_no_imports() {
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+fn receipt_preset_has_no_imports() -> anyhow::Result<()> {
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     assert!(receipt.imports.is_none());
+    Ok(())
 }
 
 #[test]
-fn receipt_preset_has_no_assets() {
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+fn receipt_preset_has_no_assets() -> anyhow::Result<()> {
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     assert!(receipt.assets.is_none());
+    Ok(())
 }
 
 #[test]
-fn receipt_preset_has_no_fun() {
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+fn receipt_preset_has_no_fun() -> anyhow::Result<()> {
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     assert!(receipt.fun.is_none());
+    Ok(())
 }
 
 #[test]
-fn receipt_preset_has_no_entropy() {
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+fn receipt_preset_has_no_entropy() -> anyhow::Result<()> {
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     assert!(receipt.entropy.is_none());
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -672,7 +687,7 @@ fn receipt_preset_has_no_entropy() {
 #[test]
 fn receipt_derived_has_cocomo() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     let derived = receipt.derived.as_ref().context("missing derived report")?;
     let cocomo = derived
         .cocomo
@@ -686,7 +701,7 @@ fn receipt_derived_has_cocomo() -> anyhow::Result<()> {
 #[test]
 fn receipt_derived_has_integrity() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     let derived = receipt.derived.as_ref().context("missing derived report")?;
     assert!(!derived.integrity.hash.is_empty());
 
@@ -710,7 +725,7 @@ fn multi_language_counted_correctly() -> anyhow::Result<()> {
         module_depth: 1,
         children: ChildIncludeMode::Separate,
     };
-    let receipt = run_analysis(export, PresetKind::Receipt);
+    let receipt = run_analysis(export, PresetKind::Receipt)?;
     let derived = receipt.derived.as_ref().context("missing derived report")?;
     assert_eq!(derived.totals.code, 230);
     assert_eq!(derived.totals.files, 3);
@@ -733,8 +748,8 @@ fn languages_sorted_deterministically() -> anyhow::Result<()> {
         module_depth: 1,
         children: ChildIncludeMode::Separate,
     };
-    let r1 = run_analysis(export.clone(), PresetKind::Receipt);
-    let r2 = run_analysis(export, PresetKind::Receipt);
+    let r1 = run_analysis(export.clone(), PresetKind::Receipt)?;
+    let r2 = run_analysis(export, PresetKind::Receipt)?;
     let keys1: Vec<&str> = r1
         .derived
         .as_ref()
@@ -804,7 +819,7 @@ fn bdd_receipt_counts_match_input() -> anyhow::Result<()> {
     let export = sample_export(); // 4 files, 460 code
 
     // When
-    let receipt = run_analysis(export, PresetKind::Receipt);
+    let receipt = run_analysis(export, PresetKind::Receipt)?;
 
     // Then
     let d = receipt.derived.as_ref().context("missing derived report")?;
@@ -824,7 +839,7 @@ fn bdd_empty_repo_valid_receipt() -> anyhow::Result<()> {
     let export = empty_export();
 
     // When
-    let receipt = run_analysis(export, PresetKind::Receipt);
+    let receipt = run_analysis(export, PresetKind::Receipt)?;
 
     // Then
     assert_eq!(receipt.status, expected_receipt_status());
@@ -853,7 +868,7 @@ fn bdd_modules_in_breakdown() -> anyhow::Result<()> {
     };
 
     // When
-    let receipt = run_analysis(export, PresetKind::Receipt);
+    let receipt = run_analysis(export, PresetKind::Receipt)?;
 
     // Then
     let d = receipt.derived.as_ref().context("missing derived report")?;
@@ -940,27 +955,29 @@ fn request_with_near_dup_exclude_patterns() -> anyhow::Result<()> {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn child_include_separate_accepted() {
+fn child_include_separate_accepted() -> anyhow::Result<()> {
     let export = ExportData {
         rows: vec![file_row("a.rs", "src", "Rust", 50)],
         module_roots: vec![],
         module_depth: 1,
         children: ChildIncludeMode::Separate,
     };
-    let receipt = run_analysis(export, PresetKind::Receipt);
+    let receipt = run_analysis(export, PresetKind::Receipt)?;
     assert!(receipt.derived.is_some());
+    Ok(())
 }
 
 #[test]
-fn child_include_parents_only_accepted() {
+fn child_include_parents_only_accepted() -> anyhow::Result<()> {
     let export = ExportData {
         rows: vec![file_row("a.rs", "src", "Rust", 50)],
         module_roots: vec![],
         module_depth: 1,
         children: ChildIncludeMode::ParentsOnly,
     };
-    let receipt = run_analysis(export, PresetKind::Receipt);
+    let receipt = run_analysis(export, PresetKind::Receipt)?;
     assert!(receipt.derived.is_some());
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -979,7 +996,7 @@ fn hundred_files_produces_valid_receipt() -> anyhow::Result<()> {
         module_depth: 1,
         children: ChildIncludeMode::Separate,
     };
-    let receipt = run_analysis(export, PresetKind::Receipt);
+    let receipt = run_analysis(export, PresetKind::Receipt)?;
     let d = receipt.derived.as_ref().context("missing derived report")?;
     assert_eq!(d.totals.files, 100);
     // Total code: sum of (10..110) = 100*10 + sum(0..100) = 1000 + 4950 = 5950
@@ -993,8 +1010,8 @@ fn hundred_files_produces_valid_receipt() -> anyhow::Result<()> {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn receipt_preset_no_warnings() {
-    let receipt = run_analysis(sample_export(), PresetKind::Receipt);
+fn receipt_preset_no_warnings() -> anyhow::Result<()> {
+    let receipt = run_analysis(sample_export(), PresetKind::Receipt)?;
     if cfg!(all(feature = "content", feature = "walk")) {
         assert!(
             receipt.warnings.is_empty(),
@@ -1006,6 +1023,7 @@ fn receipt_preset_no_warnings() {
             "disabled-feature warnings expected"
         );
     }
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1013,10 +1031,11 @@ fn receipt_preset_no_warnings() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn all_non_feature_gated_presets_produce_receipts() {
+fn all_non_feature_gated_presets_produce_receipts() -> anyhow::Result<()> {
     let preset = PresetKind::Receipt;
-    let receipt = run_analysis(sample_export(), preset);
+    let receipt = run_analysis(sample_export(), preset)?;
     assert!(receipt.derived.is_some(), "failed for {:?}", preset);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1026,8 +1045,8 @@ fn all_non_feature_gated_presets_produce_receipts() {
 #[test]
 fn different_inputs_different_hashes() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let r1 = run_analysis(sample_export(), PresetKind::Receipt);
-    let r2 = run_analysis(single_file_export(), PresetKind::Receipt);
+    let r1 = run_analysis(sample_export(), PresetKind::Receipt)?;
+    let r2 = run_analysis(single_file_export(), PresetKind::Receipt)?;
     let h1 = &r1
         .derived
         .as_ref()
@@ -1069,7 +1088,7 @@ fn zero_code_export_valid() -> anyhow::Result<()> {
         module_depth: 1,
         children: ChildIncludeMode::Separate,
     };
-    let receipt = run_analysis(export, PresetKind::Receipt);
+    let receipt = run_analysis(export, PresetKind::Receipt)?;
     let d = receipt.derived.as_ref().context("missing derived report")?;
     assert_eq!(d.totals.code, 0);
     assert_eq!(d.totals.files, 1);

@@ -3,25 +3,6 @@
 schema_version = "0.3"
 
 [[allow]]
-id = "panic-10635"
-path = "crates/tokmd-analysis/tests/analysis_deep_w64.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_analysis"
-callee = "expect"
-receiver_fingerprint = "analyze (make_ctx (export) , req)"
-
-[allow.last_seen]
-line = 148
-column = 4
-
-[[allow]]
 id = "panic-21941"
 path = "crates/tokmd-analysis/src/complexity/tests/unit.rs"
 family = "expect"

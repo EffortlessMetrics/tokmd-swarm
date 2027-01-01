@@ -61,17 +61,18 @@ fn run_json(args: &[&str]) -> Value {
     serde_json::from_slice(&output.stdout).expect("stdout is not valid JSON")
 }
 
-fn run_stdout(args: &[&str]) -> String {
+fn run_stdout(args: &[&str]) -> anyhow::Result<String> {
+    use anyhow::Context as _;
     let output = tokmd_cmd()
         .args(args)
         .output()
-        .expect("failed to execute tokmd");
+        .context("failed to execute tokmd")?;
     assert!(
         output.status.success(),
         "tokmd failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    String::from_utf8(output.stdout).expect("non-UTF-8 stdout")
+    String::from_utf8(output.stdout).context("non-UTF-8 stdout")
 }
 
 fn default_lang_args(fmt: TableFormat) -> LangArgs {
@@ -533,17 +534,18 @@ fn cli_module_json_full_pipeline() {
 }
 
 #[test]
-fn cli_export_csv_full_pipeline() {
-    let stdout = run_stdout(&["export", "--format", "csv"]);
+fn cli_export_csv_full_pipeline() -> anyhow::Result<()> {
+    let stdout = run_stdout(&["export", "--format", "csv"])?;
     let lines: Vec<&str> = stdout.lines().collect();
     assert!(lines.len() >= 2, "CSV must have header + data");
     assert!(lines[0].contains("path"), "CSV header must contain 'path'");
+    Ok(())
 }
 
 #[test]
 fn cli_export_jsonl_full_pipeline() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let stdout = run_stdout(&["export", "--format", "jsonl"]);
+    let stdout = run_stdout(&["export", "--format", "jsonl"])?;
     let mut lines = stdout.lines();
     let meta: Value = serde_json::from_str(lines.next().context("missing metadata")?)?;
     assert_eq!(meta.get("type").and_then(Value::as_str), Some("meta"));

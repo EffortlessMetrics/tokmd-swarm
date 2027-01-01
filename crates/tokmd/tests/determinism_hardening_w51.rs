@@ -21,29 +21,27 @@ fn tokmd_cmd() -> Command {
 
 /// Normalize non-deterministic envelope fields (timestamps, tool version)
 /// so byte-level comparison is meaningful.
-fn normalize_envelope(output: &str) -> String {
-    let re_ts = regex::Regex::new(r#""generated_at_ms":\s*\d+"#).expect("valid regex");
+fn normalize_envelope(output: &str) -> anyhow::Result<String> {
+    let re_ts = regex::Regex::new(r#""generated_at_ms":\s*\d+"#)?;
     let s = re_ts
         .replace_all(output, r#""generated_at_ms":0"#)
         .to_string();
-    let re_export_ts =
-        regex::Regex::new(r#""export_generated_at_ms":\s*\d+"#).expect("valid regex");
+    let re_export_ts = regex::Regex::new(r#""export_generated_at_ms":\s*\d+"#)?;
     let s = re_export_ts
         .replace_all(&s, r#""export_generated_at_ms":0"#)
         .to_string();
-    let re_ver = regex::Regex::new(r#"("tool":\s*\{\s*"name":\s*"tokmd",\s*"version":\s*")[^"]+"#)
-        .expect("valid regex");
+    let re_ver = regex::Regex::new(r#"("tool":\s*\{\s*"name":\s*"tokmd",\s*"version":\s*")[^"]+"#)?;
     let s = re_ver.replace_all(&s, r#"${1}0.0.0"#).to_string();
-    let re_elapsed = regex::Regex::new(r#""elapsed_ms":\s*\d+"#).expect("valid regex");
-    re_elapsed.replace_all(&s, r#""elapsed_ms":0"#).to_string()
+    let re_elapsed = regex::Regex::new(r#""elapsed_ms":\s*\d+"#)?;
+    Ok(re_elapsed.replace_all(&s, r#""elapsed_ms":0"#).to_string())
 }
 
 /// Normalize Markdown/TSV non-deterministic lines (timestamps, versions).
-fn normalize_text(output: &str) -> String {
-    let re_ts = regex::Regex::new(r"(?m)^.*generated.*$").expect("valid regex");
+fn normalize_text(output: &str) -> anyhow::Result<String> {
+    let re_ts = regex::Regex::new(r"(?m)^.*generated.*$")?;
     let s = re_ts.replace_all(output, "TIMESTAMP_LINE").to_string();
-    let re_ver = regex::Regex::new(r"tokmd\s+\d+\.\d+\.\d+[^\s]*").expect("valid regex");
-    re_ver.replace_all(&s, "tokmd 0.0.0").to_string()
+    let re_ver = regex::Regex::new(r"tokmd\s+\d+\.\d+\.\d+[^\s]*")?;
+    Ok(re_ver.replace_all(&s, "tokmd 0.0.0").to_string())
 }
 
 // ===========================================================================
@@ -62,7 +60,7 @@ fn w51_lang_json_output_stable() -> anyhow::Result<()> {
         let stdout = String::from_utf8(o.stdout).context("invalid UTF-8 output")?;
         assert!(!stdout.trim().is_empty());
         assert!(serde_json::from_str::<serde_json::Value>(&stdout)?.is_object());
-        Ok(normalize_envelope(&stdout))
+        normalize_envelope(&stdout)
     };
     let a = run()?;
     let b = run()?;
@@ -84,7 +82,7 @@ fn w51_module_json_output_stable() -> anyhow::Result<()> {
         let stdout = String::from_utf8(o.stdout).context("invalid UTF-8 output")?;
         assert!(!stdout.trim().is_empty());
         assert!(serde_json::from_str::<serde_json::Value>(&stdout)?.is_object());
-        Ok(normalize_envelope(&stdout))
+        normalize_envelope(&stdout)
     };
     let a = run()?;
     let b = run()?;
@@ -106,7 +104,7 @@ fn w51_export_json_output_stable() -> anyhow::Result<()> {
         let stdout = String::from_utf8(o.stdout).context("invalid UTF-8 output")?;
         assert!(!stdout.trim().is_empty());
         assert!(serde_json::from_str::<serde_json::Value>(&stdout)?.is_object());
-        Ok(normalize_envelope(&stdout))
+        normalize_envelope(&stdout)
     };
     let a = run()?;
     let b = run()?;
@@ -128,7 +126,7 @@ fn w51_analyze_receipt_json_output_stable() -> anyhow::Result<()> {
         let stdout = String::from_utf8(o.stdout).context("invalid UTF-8 output")?;
         assert!(!stdout.trim().is_empty());
         assert!(serde_json::from_str::<serde_json::Value>(&stdout)?.is_object());
-        Ok(normalize_envelope(&stdout))
+        normalize_envelope(&stdout)
     };
     let a = run()?;
     let b = run()?;
@@ -149,7 +147,7 @@ fn w51_lang_md_output_stable() -> anyhow::Result<()> {
         assert!(o.status.success(), "lang --format md failed");
         let stdout = String::from_utf8(o.stdout).context("invalid UTF-8 output")?;
         assert!(!stdout.trim().is_empty());
-        Ok(normalize_text(&stdout))
+        normalize_text(&stdout)
     };
     let a = run()?;
     let b = run()?;
@@ -216,7 +214,7 @@ fn w51_export_jsonl_output_stable() -> anyhow::Result<()> {
         for line in stdout.lines() {
             assert!(serde_json::from_str::<serde_json::Value>(line)?.is_object());
         }
-        Ok(normalize_envelope(&stdout))
+        normalize_envelope(&stdout)
     };
     let a = run()?;
     let b = run()?;
@@ -340,7 +338,7 @@ fn w51_analyze_paths_use_forward_slashes() -> anyhow::Result<()> {
     assert!(!path.trim().is_empty() && !path.contains('\\'));
 
     // Recursively check all string values for backslash path separators
-    fn check_no_backslash_paths(v: &Value, path: &str) {
+    fn check_no_backslash_paths(v: &Value, path: &str) -> anyhow::Result<()> {
         match v {
             // Skip version strings and hash values.
             Value::String(s)
@@ -352,23 +350,24 @@ fn w51_analyze_paths_use_forward_slashes() -> anyhow::Result<()> {
                     && s.contains(std::path::MAIN_SEPARATOR)
                     && (s.contains(".rs") || s.contains(".js") || s.contains(".md")) =>
             {
-                panic!("backslash in path-like string at {path}: {s}");
+                anyhow::bail!("backslash in path-like string at {path}: {s}");
             }
             Value::String(_) => {}
             Value::Object(map) => {
                 for (k, val) in map {
-                    check_no_backslash_paths(val, &format!("{path}.{k}"));
+                    check_no_backslash_paths(val, &format!("{path}.{k}"))?;
                 }
             }
             Value::Array(arr) => {
                 for (i, val) in arr.iter().enumerate() {
-                    check_no_backslash_paths(val, &format!("{path}[{i}]"));
+                    check_no_backslash_paths(val, &format!("{path}[{i}]"))?;
                 }
             }
             _ => {}
         }
+        Ok(())
     }
-    check_no_backslash_paths(&json, "$");
+    check_no_backslash_paths(&json, "$")?;
 
     Ok(())
 }

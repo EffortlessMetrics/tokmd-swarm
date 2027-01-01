@@ -23,33 +23,35 @@ fn tokmd_cmd() -> Command {
     cmd
 }
 
-fn run_json(args: &[&str]) -> Value {
+fn run_json(args: &[&str]) -> anyhow::Result<Value> {
+    use anyhow::Context as _;
     let output = tokmd_cmd()
         .args(args)
         .output()
-        .expect("failed to execute tokmd");
+        .context("failed to execute tokmd")?;
     assert!(
         output.status.success(),
         "tokmd {} failed: {}",
         args.join(" "),
         String::from_utf8_lossy(&output.stderr)
     );
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
-    serde_json::from_str(&stdout).expect("output is not valid JSON")
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
+    serde_json::from_str(&stdout).context("output is not valid JSON")
 }
 
-fn run_raw(args: &[&str]) -> String {
+fn run_raw(args: &[&str]) -> anyhow::Result<String> {
+    use anyhow::Context as _;
     let output = tokmd_cmd()
         .args(args)
         .output()
-        .expect("failed to execute tokmd");
+        .context("failed to execute tokmd")?;
     assert!(
         output.status.success(),
         "tokmd {} failed: {}",
         args.join(" "),
         String::from_utf8_lossy(&output.stderr)
     );
-    String::from_utf8(output.stdout).expect("invalid UTF-8")
+    String::from_utf8(output.stdout).context("invalid UTF-8")
 }
 
 /// Assert that all keys in a JSON object are in sorted order (BTreeMap guarantee).
@@ -80,15 +82,16 @@ fn assert_not_null(val: &Value, field: &str) {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn w72_lang_json_has_schema_version() {
-    let json = run_json(&["lang", "--format", "json"]);
+fn w72_lang_json_has_schema_version() -> anyhow::Result<()> {
+    let json = run_json(&["lang", "--format", "json"])?;
     assert_eq!(json["schema_version"], CORE_SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
 fn w72_lang_json_has_tool_metadata() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let json = run_json(&["lang", "--format", "json"]);
+    let json = run_json(&["lang", "--format", "json"])?;
     let tool = json.get("tool").context("missing tool")?;
     assert!(tool.is_object(), "tool should be an object");
     assert_eq!(tool["name"], "tokmd");
@@ -101,20 +104,21 @@ fn w72_lang_json_has_tool_metadata() -> anyhow::Result<()> {
 }
 
 #[test]
-fn w72_lang_json_has_required_envelope_fields() {
-    let json = run_json(&["lang", "--format", "json"]);
+fn w72_lang_json_has_required_envelope_fields() -> anyhow::Result<()> {
+    let json = run_json(&["lang", "--format", "json"])?;
     assert_eq!(json["mode"], "lang");
     assert!(json["generated_at_ms"].is_number());
     assert!(json["status"].is_string());
     assert!(json["warnings"].is_array());
     assert!(json["scan"].is_object());
     assert!(json["args"].is_object());
+    Ok(())
 }
 
 #[test]
 fn w72_lang_json_rows_have_required_fields() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let json = run_json(&["lang", "--format", "json"]);
+    let json = run_json(&["lang", "--format", "json"])?;
     let rows = json
         .get("rows")
         .context("missing rows")?
@@ -141,7 +145,7 @@ fn w72_lang_json_rows_have_required_fields() -> anyhow::Result<()> {
 #[test]
 fn w72_lang_json_has_total() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let json = run_json(&["lang", "--format", "json"]);
+    let json = run_json(&["lang", "--format", "json"])?;
     let total = json.get("total").context("missing total")?;
     assert!(total.is_object(), "total must be present");
     assert!(total["code"].is_number());
@@ -156,7 +160,7 @@ fn w72_lang_json_has_total() -> anyhow::Result<()> {
 #[test]
 fn w72_lang_json_non_null_required_fields() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let json = run_json(&["lang", "--format", "json"]);
+    let json = run_json(&["lang", "--format", "json"])?;
     for field in &[
         "schema_version",
         "generated_at_ms",
@@ -184,14 +188,15 @@ fn w72_lang_json_non_null_required_fields() -> anyhow::Result<()> {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn w72_module_json_has_schema_version() {
-    let json = run_json(&["module", "--format", "json"]);
+fn w72_module_json_has_schema_version() -> anyhow::Result<()> {
+    let json = run_json(&["module", "--format", "json"])?;
     assert_eq!(json["schema_version"], CORE_SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn w72_module_json_has_required_envelope_fields() {
-    let json = run_json(&["module", "--format", "json"]);
+fn w72_module_json_has_required_envelope_fields() -> anyhow::Result<()> {
+    let json = run_json(&["module", "--format", "json"])?;
     assert_eq!(json["mode"], "module");
     assert!(json["generated_at_ms"].is_number());
     assert!(json["tool"].is_object());
@@ -199,12 +204,13 @@ fn w72_module_json_has_required_envelope_fields() {
     assert!(json["warnings"].is_array());
     assert!(json["scan"].is_object());
     assert!(json["args"].is_object());
+    Ok(())
 }
 
 #[test]
 fn w72_module_json_rows_have_required_fields() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let json = run_json(&["module", "--format", "json"]);
+    let json = run_json(&["module", "--format", "json"])?;
     let rows = json
         .get("rows")
         .context("missing rows")?
@@ -231,7 +237,7 @@ fn w72_module_json_rows_have_required_fields() -> anyhow::Result<()> {
 #[test]
 fn w72_module_json_has_total() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let json = run_json(&["module", "--format", "json"]);
+    let json = run_json(&["module", "--format", "json"])?;
     let total = json.get("total").context("missing total")?;
     assert!(total.is_object(), "total must be present");
     assert!(total["code"].is_number());
@@ -244,7 +250,7 @@ fn w72_module_json_has_total() -> anyhow::Result<()> {
 #[test]
 fn w72_module_json_has_root_module() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let json = run_json(&["module", "--format", "json"]);
+    let json = run_json(&["module", "--format", "json"])?;
     let rows = json
         .get("rows")
         .context("missing rows")?
@@ -261,7 +267,7 @@ fn w72_module_json_has_root_module() -> anyhow::Result<()> {
 #[test]
 fn w72_module_json_non_null_required_fields() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let json = run_json(&["module", "--format", "json"]);
+    let json = run_json(&["module", "--format", "json"])?;
     for field in &[
         "schema_version",
         "generated_at_ms",
@@ -291,7 +297,7 @@ fn w72_module_json_non_null_required_fields() -> anyhow::Result<()> {
 #[test]
 fn w72_export_jsonl_all_lines_valid_json() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let raw = run_raw(&["export", "--format", "jsonl"]);
+    let raw = run_raw(&["export", "--format", "jsonl"])?;
     let lines: Vec<&str> = raw.lines().filter(|l| !l.trim().is_empty()).collect();
     assert!(lines.len() >= 2, "need meta + at least one data row");
 
@@ -306,7 +312,7 @@ fn w72_export_jsonl_all_lines_valid_json() -> anyhow::Result<()> {
 #[test]
 fn w72_export_jsonl_meta_has_schema_version() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let raw = run_raw(&["export", "--format", "jsonl"]);
+    let raw = run_raw(&["export", "--format", "jsonl"])?;
     let first = raw.lines().next().context("need at least one line")?;
     let meta: Value = serde_json::from_str(first).context("meta line must be valid JSON")?;
     assert_eq!(meta["schema_version"], CORE_SCHEMA_VERSION);
@@ -318,7 +324,7 @@ fn w72_export_jsonl_meta_has_schema_version() -> anyhow::Result<()> {
 
 #[test]
 fn w72_export_jsonl_data_rows_have_required_fields() -> anyhow::Result<()> {
-    let raw = run_raw(&["export", "--format", "jsonl"]);
+    let raw = run_raw(&["export", "--format", "jsonl"])?;
     let lines: Vec<&str> = raw.lines().filter(|l| !l.trim().is_empty()).collect();
 
     for line in lines.iter().skip(1) {
@@ -340,19 +346,20 @@ fn w72_export_jsonl_data_rows_have_required_fields() -> anyhow::Result<()> {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn w72_export_json_is_valid_envelope() {
-    let json = run_json(&["export", "--format", "json"]);
+fn w72_export_json_is_valid_envelope() -> anyhow::Result<()> {
+    let json = run_json(&["export", "--format", "json"])?;
     assert_eq!(json["mode"], "export");
     assert_eq!(json["schema_version"], CORE_SCHEMA_VERSION);
     assert!(json["generated_at_ms"].is_number());
     assert!(json["tool"].is_object());
     assert!(json["rows"].is_array());
+    Ok(())
 }
 
 #[test]
 fn w72_export_json_rows_have_file_fields() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let json = run_json(&["export", "--format", "json"]);
+    let json = run_json(&["export", "--format", "json"])?;
     let rows = json
         .get("rows")
         .context("missing rows")?
@@ -377,7 +384,7 @@ fn w72_export_json_rows_have_file_fields() -> anyhow::Result<()> {
 #[test]
 fn w72_export_json_non_null_required_fields() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let json = run_json(&["export", "--format", "json"]);
+    let json = run_json(&["export", "--format", "json"])?;
     for field in &[
         "schema_version",
         "generated_at_ms",
@@ -404,14 +411,15 @@ fn w72_export_json_non_null_required_fields() -> anyhow::Result<()> {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn w72_analyze_receipt_has_schema_version() {
-    let json = run_json(&["analyze", "--format", "json", "--preset", "receipt"]);
+fn w72_analyze_receipt_has_schema_version() -> anyhow::Result<()> {
+    let json = run_json(&["analyze", "--format", "json", "--preset", "receipt"])?;
     assert_eq!(json["schema_version"], ANALYSIS_SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn w72_analyze_receipt_has_required_envelope() {
-    let json = run_json(&["analyze", "--format", "json", "--preset", "receipt"]);
+fn w72_analyze_receipt_has_required_envelope() -> anyhow::Result<()> {
+    let json = run_json(&["analyze", "--format", "json", "--preset", "receipt"])?;
     assert_eq!(json["mode"], "analysis");
     assert!(json["generated_at_ms"].is_number());
     assert!(json["tool"].is_object());
@@ -419,35 +427,39 @@ fn w72_analyze_receipt_has_required_envelope() {
     assert!(json["warnings"].is_array());
     assert!(json["source"].is_object());
     assert!(json["args"].is_object());
+    Ok(())
 }
 
 #[test]
-fn w72_analyze_receipt_has_derived_section() {
-    let json = run_json(&["analyze", "--format", "json", "--preset", "receipt"]);
+fn w72_analyze_receipt_has_derived_section() -> anyhow::Result<()> {
+    let json = run_json(&["analyze", "--format", "json", "--preset", "receipt"])?;
     assert!(
         json["derived"].is_object(),
         "receipt preset must include derived section"
     );
+    Ok(())
 }
 
 #[test]
-fn w72_analyze_receipt_tool_metadata() {
-    let json = run_json(&["analyze", "--format", "json", "--preset", "receipt"]);
+fn w72_analyze_receipt_tool_metadata() -> anyhow::Result<()> {
+    let json = run_json(&["analyze", "--format", "json", "--preset", "receipt"])?;
     assert_eq!(json["tool"]["name"], "tokmd");
     assert!(json["tool"]["version"].is_string());
+    Ok(())
 }
 
 #[test]
-fn w72_analyze_receipt_args_preset() {
-    let json = run_json(&["analyze", "--format", "json", "--preset", "receipt"]);
+fn w72_analyze_receipt_args_preset() -> anyhow::Result<()> {
+    let json = run_json(&["analyze", "--format", "json", "--preset", "receipt"])?;
     assert_eq!(json["args"]["preset"], "receipt");
     assert_eq!(json["args"]["format"], "json");
+    Ok(())
 }
 
 #[test]
 fn w72_analyze_receipt_non_null_required_fields() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let json = run_json(&["analyze", "--format", "json", "--preset", "receipt"]);
+    let json = run_json(&["analyze", "--format", "json", "--preset", "receipt"])?;
     for field in &[
         "schema_version",
         "generated_at_ms",
@@ -473,7 +485,7 @@ fn w72_analyze_receipt_non_null_required_fields() -> anyhow::Result<()> {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn w72_all_json_envelopes_contain_tool_name_tokmd() {
+fn w72_all_json_envelopes_contain_tool_name_tokmd() -> anyhow::Result<()> {
     let commands: &[&[&str]] = &[
         &["lang", "--format", "json"],
         &["module", "--format", "json"],
@@ -481,7 +493,7 @@ fn w72_all_json_envelopes_contain_tool_name_tokmd() {
         &["analyze", "--format", "json", "--preset", "receipt"],
     ];
     for args in commands {
-        let json = run_json(args);
+        let json = run_json(args)?;
         assert_eq!(
             json["tool"]["name"],
             "tokmd",
@@ -489,6 +501,7 @@ fn w72_all_json_envelopes_contain_tool_name_tokmd() {
             args.join(" ")
         );
     }
+    Ok(())
 }
 
 #[test]
@@ -501,7 +514,7 @@ fn w72_all_json_envelopes_have_timestamp() -> anyhow::Result<()> {
         &["analyze", "--format", "json", "--preset", "receipt"],
     ];
     for args in commands {
-        let json = run_json(args);
+        let json = run_json(args)?;
         let ts = json
             .get("generated_at_ms")
             .context("missing generated_at_ms")?
@@ -526,7 +539,7 @@ fn w72_all_json_envelopes_have_timestamp() -> anyhow::Result<()> {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn w72_all_json_commands_produce_valid_json() {
+fn w72_all_json_commands_produce_valid_json() -> anyhow::Result<()> {
     let commands: &[&[&str]] = &[
         &["lang", "--format", "json"],
         &["module", "--format", "json"],
@@ -534,7 +547,7 @@ fn w72_all_json_commands_produce_valid_json() {
         &["analyze", "--format", "json", "--preset", "receipt"],
     ];
     for args in commands {
-        let raw = run_raw(args);
+        let raw = run_raw(args)?;
         let parsed: Result<Value, _> = serde_json::from_str(&raw);
         assert!(
             parsed.is_ok(),
@@ -542,6 +555,7 @@ fn w72_all_json_commands_produce_valid_json() {
             args.join(" ")
         );
     }
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -549,27 +563,31 @@ fn w72_all_json_commands_produce_valid_json() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn w72_lang_json_keys_sorted() {
-    let json = run_json(&["lang", "--format", "json"]);
+fn w72_lang_json_keys_sorted() -> anyhow::Result<()> {
+    let json = run_json(&["lang", "--format", "json"])?;
     assert_keys_sorted(&json, "lang");
+    Ok(())
 }
 
 #[test]
-fn w72_module_json_keys_sorted() {
-    let json = run_json(&["module", "--format", "json"]);
+fn w72_module_json_keys_sorted() -> anyhow::Result<()> {
+    let json = run_json(&["module", "--format", "json"])?;
     assert_keys_sorted(&json, "module");
+    Ok(())
 }
 
 #[test]
-fn w72_export_json_keys_sorted() {
-    let json = run_json(&["export", "--format", "json"]);
+fn w72_export_json_keys_sorted() -> anyhow::Result<()> {
+    let json = run_json(&["export", "--format", "json"])?;
     assert_keys_sorted(&json, "export");
+    Ok(())
 }
 
 #[test]
-fn w72_analyze_json_keys_sorted() {
-    let json = run_json(&["analyze", "--format", "json", "--preset", "receipt"]);
+fn w72_analyze_json_keys_sorted() -> anyhow::Result<()> {
+    let json = run_json(&["analyze", "--format", "json", "--preset", "receipt"])?;
     assert_keys_sorted(&json, "analyze");
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -577,14 +595,14 @@ fn w72_analyze_json_keys_sorted() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn w72_core_receipts_share_schema_version() {
+fn w72_core_receipts_share_schema_version() -> anyhow::Result<()> {
     let commands: &[&[&str]] = &[
         &["lang", "--format", "json"],
         &["module", "--format", "json"],
         &["export", "--format", "json"],
     ];
     for args in commands {
-        let json = run_json(args);
+        let json = run_json(args)?;
         assert_eq!(
             json["schema_version"].as_u64().unwrap(),
             u64::from(CORE_SCHEMA_VERSION),
@@ -592,15 +610,17 @@ fn w72_core_receipts_share_schema_version() {
             args.join(" ")
         );
     }
+    Ok(())
 }
 
 #[test]
-fn w72_analysis_receipt_schema_version_matches() {
-    let json = run_json(&["analyze", "--format", "json", "--preset", "receipt"]);
+fn w72_analysis_receipt_schema_version_matches() -> anyhow::Result<()> {
+    let json = run_json(&["analyze", "--format", "json", "--preset", "receipt"])?;
     assert_eq!(
         json["schema_version"].as_u64().unwrap(),
         u64::from(ANALYSIS_SCHEMA_VERSION),
     );
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -610,7 +630,7 @@ fn w72_analysis_receipt_schema_version_matches() {
 #[test]
 fn w72_lang_row_numeric_fields_non_negative() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let json = run_json(&["lang", "--format", "json"]);
+    let json = run_json(&["lang", "--format", "json"])?;
     let rows = json
         .get("rows")
         .context("missing rows")?
@@ -632,7 +652,7 @@ fn w72_lang_row_numeric_fields_non_negative() -> anyhow::Result<()> {
 #[test]
 fn w72_export_row_numeric_fields_non_negative() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let json = run_json(&["export", "--format", "json"]);
+    let json = run_json(&["export", "--format", "json"])?;
     let rows = json
         .get("rows")
         .context("missing rows")?

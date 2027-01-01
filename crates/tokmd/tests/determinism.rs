@@ -30,14 +30,13 @@ fn assert_cmd_ok(o: &std::process::Output) {
 
 /// Normalize non-deterministic fields (timestamps, tool version) so we can
 /// compare outputs byte-for-byte.
-fn normalize_envelope(output: &str) -> String {
-    let re_ts = regex::Regex::new(r#""generated_at_ms":\s*\d+"#).expect("valid regex");
+fn normalize_envelope(output: &str) -> anyhow::Result<String> {
+    let re_ts = regex::Regex::new(r#""generated_at_ms":\s*\d+"#)?;
     let s = re_ts
         .replace_all(output, r#""generated_at_ms":0"#)
         .to_string();
-    let re_ver = regex::Regex::new(r#"("tool":\s*\{\s*"name":\s*"tokmd",\s*"version":\s*")[^"]+"#)
-        .expect("valid regex");
-    re_ver.replace_all(&s, r#"${1}0.0.0"#).to_string()
+    let re_ver = regex::Regex::new(r#"("tool":\s*\{\s*"name":\s*"tokmd",\s*"version":\s*")[^"]+"#)?;
+    Ok(re_ver.replace_all(&s, r#"${1}0.0.0"#).to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -56,7 +55,7 @@ fn lang_json_is_deterministic() -> anyhow::Result<()> {
         let stdout = String::from_utf8(o.stdout).context("invalid UTF-8 output")?;
         assert!(!stdout.trim().is_empty());
         assert!(serde_json::from_str::<serde_json::Value>(&stdout)?.is_object());
-        Ok(normalize_envelope(&stdout))
+        normalize_envelope(&stdout)
     };
     let a = run()?;
     let b = run()?;
@@ -119,7 +118,7 @@ fn module_json_is_deterministic() -> anyhow::Result<()> {
         let stdout = String::from_utf8(o.stdout).context("invalid UTF-8 output")?;
         assert!(!stdout.trim().is_empty());
         assert!(serde_json::from_str::<serde_json::Value>(&stdout)?.is_object());
-        Ok(normalize_envelope(&stdout))
+        normalize_envelope(&stdout)
     };
     let a = run()?;
     let b = run()?;
@@ -185,7 +184,7 @@ fn export_jsonl_is_deterministic() -> anyhow::Result<()> {
         for line in stdout.lines() {
             assert!(serde_json::from_str::<serde_json::Value>(line)?.is_object());
         }
-        Ok(normalize_envelope(&stdout))
+        normalize_envelope(&stdout)
     };
     assert_eq!(
         run()?,
@@ -226,7 +225,7 @@ fn export_json_is_deterministic() -> anyhow::Result<()> {
         let stdout = String::from_utf8(o.stdout).context("invalid UTF-8 output")?;
         assert!(!stdout.trim().is_empty());
         assert!(serde_json::from_str::<serde_json::Value>(&stdout)?.is_object());
-        Ok(normalize_envelope(&stdout))
+        normalize_envelope(&stdout)
     };
     assert_eq!(
         run()?,
@@ -697,7 +696,7 @@ fn redacted_export_is_deterministic() -> anyhow::Result<()> {
         let stdout = String::from_utf8(o.stdout).context("invalid UTF-8 output")?;
         assert!(!stdout.trim().is_empty());
         assert!(serde_json::from_str::<serde_json::Value>(&stdout)?.is_object());
-        Ok(normalize_envelope(&stdout))
+        normalize_envelope(&stdout)
     };
     assert_eq!(
         run()?,
@@ -785,7 +784,7 @@ fn export_jsonl_meta_record_is_deterministic() -> anyhow::Result<()> {
             meta.get("type").and_then(serde_json::Value::as_str),
             Some("meta")
         );
-        Ok(normalize_envelope(first_line))
+        normalize_envelope(first_line)
     };
     assert_eq!(
         run()?,
@@ -967,7 +966,7 @@ fn run_receipt_is_deterministic_across_runs() -> anyhow::Result<()> {
         let receipt_path = temp.path().join("receipt.json");
         let contents = std::fs::read_to_string(&receipt_path)?;
         assert!(serde_json::from_str::<serde_json::Value>(&contents)?.is_object());
-        Ok(normalize_envelope(&contents))
+        normalize_envelope(&contents)
     };
 
     assert_eq!(
@@ -1020,7 +1019,7 @@ fn diff_receipt_is_deterministic_across_runs() -> anyhow::Result<()> {
 
         let contents = String::from_utf8(output.stdout).context("invalid UTF-8 diff")?;
         assert!(serde_json::from_str::<serde_json::Value>(&contents)?.is_object());
-        Ok(normalize_envelope(&contents))
+        normalize_envelope(&contents)
     };
 
     assert_eq!(
