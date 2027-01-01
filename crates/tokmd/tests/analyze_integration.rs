@@ -506,20 +506,34 @@ fn analyze_health_skips_dangling_symlink_without_partial_status() -> anyhow::Res
     Ok(())
 }
 
+fn expect_effort_git_requirement(output: &std::process::Output) -> anyhow::Result<()> {
+    let stderr = std::str::from_utf8(&output.stderr)?;
+    assert!(!output.status.success(), "effort refs require Git support");
+    assert!(output.stdout.is_empty(), "unexpected receipt: {output:?}");
+    assert!(
+        stderr.contains("effort delta skipped: delta estimation requires the tokmd-git feature"),
+        "unexpected diagnostic: {stderr}"
+    );
+    Ok(())
+}
+
 #[test]
 fn analyze_effort_bad_base_ref_fails_with_ref_name() -> anyhow::Result<()> {
     #[path = "support/receipt_cmd.rs"]
     mod receipt_cmd;
     use anyhow::Context as _;
 
-    if !common::git_available() {
+    if cfg!(feature = "git") && !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
     let dir = tempdir().context("should create temp dir")?;
+    #[cfg(feature = "git")]
     common::try_init_git_repo(dir.path())?;
     std::fs::create_dir_all(dir.path().join("src")).context("create src dir")?;
     std::fs::write(dir.path().join("src/main.rs"), "pub const X: i32 = 1;\n")
         .context("write src file")?;
+    #[cfg(feature = "git")]
     common::try_git_add_commit(dir.path(), "initial")?;
 
     let output = receipt_cmd::command(dir.path())
@@ -535,6 +549,10 @@ fn analyze_effort_bad_base_ref_fails_with_ref_name() -> anyhow::Result<()> {
         .arg("HEAD")
         .output()
         .context("failed to execute tokmd analyze")?;
+
+    if !cfg!(feature = "git") {
+        return expect_effort_git_requirement(&output);
+    }
 
     assert!(
         !output.status.success(),
@@ -554,17 +572,21 @@ fn analyze_effort_valid_refs_emit_delta() -> anyhow::Result<()> {
     mod receipt_cmd;
     use anyhow::Context as _;
 
-    if !common::git_available() {
+    if cfg!(feature = "git") && !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
     let dir = tempdir().context("should create temp dir")?;
+    #[cfg(feature = "git")]
     common::try_init_git_repo(dir.path())?;
     std::fs::create_dir_all(dir.path().join("src")).context("create src dir")?;
     let file = dir.path().join("src/main.rs");
     std::fs::write(&file, "pub const X: i32 = 1;\n").context("write initial file")?;
+    #[cfg(feature = "git")]
     common::try_git_add_commit(dir.path(), "initial")?;
     std::fs::write(&file, "pub const X: i32 = 1;\npub const Y: i32 = 2;\n")
         .context("write changed file")?;
+    #[cfg(feature = "git")]
     common::try_git_add_commit(dir.path(), "change")?;
 
     let output = receipt_cmd::command(dir.path())
@@ -580,6 +602,10 @@ fn analyze_effort_valid_refs_emit_delta() -> anyhow::Result<()> {
         .arg("HEAD")
         .output()
         .context("failed to execute tokmd analyze")?;
+
+    if !cfg!(feature = "git") {
+        return expect_effort_git_requirement(&output);
+    }
 
     assert!(
         output.status.success(),
@@ -611,10 +637,12 @@ fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() -> anyhow::Result<()> {
     mod receipt_cmd;
     use anyhow::Context as _;
 
-    if !common::git_available() {
+    if cfg!(feature = "git") && !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
     let dir = tempdir().context("should create temp dir")?;
+    #[cfg(feature = "git")]
     common::try_init_git_repo(dir.path())?;
     let src_dir = dir.path().join("src");
     let test_dir = dir.path().join("test");
@@ -628,12 +656,14 @@ fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() -> anyhow::Result<()> {
     .context("write initial file")?;
     std::fs::write(test_dir.join("leak.rs"), "pub const UNRELATED: i32 = 1;\n")
         .context("write unrelated file")?;
+    #[cfg(feature = "git")]
     common::try_git_add_commit(dir.path(), "initial")?;
     std::fs::write(
         &file,
         "use std::ffi::c_void;\npub unsafe fn native(value: *mut c_void) -> bool { !value.is_null() }\npub fn boundary_name() -> &'static str { \"bun\" }\n",
     )
     .context("write changed file")?;
+    #[cfg(feature = "git")]
     common::try_git_add_commit(dir.path(), "change")?;
 
     let output = receipt_cmd::command(dir.path())
@@ -649,6 +679,10 @@ fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() -> anyhow::Result<()> {
         .arg("HEAD")
         .output()
         .context("failed to execute tokmd analyze")?;
+
+    if !cfg!(feature = "git") {
+        return expect_effort_git_requirement(&output);
+    }
 
     assert!(
         output.status.success(),
@@ -686,10 +720,12 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() -> anyhow::Re
     mod receipt_cmd;
     use anyhow::Context as _;
 
-    if !common::git_available() {
+    if cfg!(feature = "git") && !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
     let dir = tempdir().context("should create temp dir")?;
+    #[cfg(feature = "git")]
     common::try_init_git_repo(dir.path())?;
 
     let runtime_api_dir = dir.path().join("src").join("runtime").join("api");
@@ -722,6 +758,7 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() -> anyhow::Re
         "pub fn unrelated_api() -> &'static str { \"outside-scope\" }\n",
     )
     .context("write unrelated api file")?;
+    #[cfg(feature = "git")]
     common::try_git_add_commit(dir.path(), "initial")?;
 
     std::fs::write(
@@ -729,6 +766,7 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() -> anyhow::Re
         "use std::ffi::c_void;\nuse std::ptr::NonNull;\n\npub unsafe extern \"C\" fn markdown_object(ptr: *mut c_void) -> bool {\n    NonNull::new(ptr).is_some()\n}\n\npub fn markdown_boundary_name() -> &'static str { \"bun-runtime-api\" }\n",
     )
     .context("write scoped changed file")?;
+    #[cfg(feature = "git")]
     common::try_git_add_commit(dir.path(), "runtime api change")?;
 
     let missing_target = fixture_dir.join("missing-target.rs");
@@ -748,6 +786,25 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() -> anyhow::Re
         .arg("HEAD")
         .output()
         .context("failed to execute tokmd analyze json")?;
+
+    let md_output = receipt_cmd::command(dir.path())
+        .arg("analyze")
+        .arg("src/runtime/api")
+        .arg("--preset")
+        .arg("bun-ub")
+        .arg("--format")
+        .arg("md")
+        .arg("--effort-base-ref")
+        .arg("HEAD~1")
+        .arg("--effort-head-ref")
+        .arg("HEAD")
+        .output()
+        .context("failed to execute tokmd analyze md")?;
+
+    if !cfg!(feature = "git") {
+        expect_effort_git_requirement(&json_output)?;
+        return expect_effort_git_requirement(&md_output);
+    }
 
     assert!(
         json_output.status.success(),
@@ -802,20 +859,6 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() -> anyhow::Re
         json_text.contains("src/runtime/api"),
         "json evidence should name the scoped runtime API path: {json_text}"
     );
-
-    let md_output = receipt_cmd::command(dir.path())
-        .arg("analyze")
-        .arg("src/runtime/api")
-        .arg("--preset")
-        .arg("bun-ub")
-        .arg("--format")
-        .arg("md")
-        .arg("--effort-base-ref")
-        .arg("HEAD~1")
-        .arg("--effort-head-ref")
-        .arg("HEAD")
-        .output()
-        .context("failed to execute tokmd analyze md")?;
 
     assert!(
         md_output.status.success(),
