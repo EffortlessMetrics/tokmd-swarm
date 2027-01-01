@@ -55,6 +55,30 @@ class BudgetTests(unittest.TestCase):
                                  "steps." + needed + ".outcome == 'success' }}")
             self.assertIn(f'fromJSON(steps.{phase}.outputs.minutes', action)
 
+    def test_mutation_preparation_and_upload_leave_time_for_finalization(self):
+        from ci_workflow_admission_test import jobs
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        job = dict(jobs(source))['mutation']
+        # Native timeouts are whole minutes. Reject a phase that cannot fit
+        # one minute before its reserve. Keep phase 5 on its command timer.
+        for phase, reserve in [(2, 90), (3, 90), (4, 90), (8, 15)]:
+            step = job.split(f'id: phase_budget_{phase}\n', 1)[1].split('\n      - ', 1)[0]
+            command = shlex.split(step.split('run: ', 1)[1].splitlines()[0])
+            self.assertEqual(command, ['python', 'scripts/ci_budget.py', 'allowance',
+                                       '--reserve-seconds', str(reserve), '--max-minutes', '20'])
+            for left, minutes in [(55, 0), (65, 1), (125, 2)]:
+                with self.subTest(phase=phase, seconds=left + reserve):
+                    output = self.root / f'{phase}-{left}.txt'
+                    env = dict(self.env(left + reserve), GITHUB_OUTPUT=str(output))
+                    run = subprocess.run([sys.executable, *command[1:]], cwd=ROOT,
+                                         env=env, capture_output=True, timeout=5)
+                    if minutes:
+                        self.assertEqual(run.returncode, 0, run.stderr)
+                        self.assertEqual(output.read_text(), f'minutes={minutes}\n')
+                    else:
+                        self.assertEqual(run.returncode, 124, run.stderr)
+                        self.assertFalse(output.exists())
+
     def test_mutation_failure_keeps_time_for_the_report_and_preserves_the_exit(self):
         from ci_qualification_test import step_script
         from ci_workflow_admission_test import jobs

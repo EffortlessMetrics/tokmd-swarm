@@ -1,3 +1,3 @@
 component: Internal
 kind: internal
-body: "Install cargo-mutants only for a nonempty selection and reserve 90 seconds for the mutation report and final budget check."
+body: "Install cargo-mutants only for selected files, reserve 90 seconds for reporting, and leave 15 seconds after upload for the final checks."

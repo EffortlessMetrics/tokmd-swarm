@@ -2180,7 +2180,8 @@ jobs:
         id: phase_budget_2
         if: ${{ steps.job_budget.outcome == 'success' }}
         shell: bash
-        run: python scripts/ci_budget.py allowance --reserve-seconds 0 --max-minutes 20
+        # Keep one upload minute and finalization time through toolchain, scope and install.
+        run: python scripts/ci_budget.py allowance --reserve-seconds 90 --max-minutes 20
 
       - uses: dtolnay/rust-toolchain@stable
         if: ${{ steps.phase_budget_2.outcome == 'success' }}
@@ -2190,7 +2191,7 @@ jobs:
         id: phase_budget_3
         if: ${{ steps.job_budget.outcome == 'success' }}
         shell: bash
-        run: python scripts/ci_budget.py allowance --reserve-seconds 0 --max-minutes 20
+        run: python scripts/ci_budget.py allowance --reserve-seconds 90 --max-minutes 20
 
       - name: Get changed Rust files
         if: ${{ steps.phase_budget_3.outcome == 'success' }}
@@ -2230,7 +2231,7 @@ jobs:
         id: phase_budget_4
         if: ${{ (steps.changed.outputs.count != '0') && steps.job_budget.outcome == 'success' }}
         shell: bash
-        run: python scripts/ci_budget.py allowance --reserve-seconds 0 --max-minutes 20
+        run: python scripts/ci_budget.py allowance --reserve-seconds 90 --max-minutes 20
 
       - name: Install cargo-mutants
         if: ${{ (steps.changed.outputs.count != '0') && steps.phase_budget_4.outcome == 'success' }}
@@ -2328,7 +2329,8 @@ jobs:
         id: phase_budget_8
         if: ${{ ((always()) && steps.job_budget.outcome == 'success') && steps.job_budget.outcome == 'success' }}
         shell: bash
-        run: python scripts/ci_budget.py allowance --reserve-seconds 0 --max-minutes 20
+        # The final source and budget checks must follow the artifact action.
+        run: python scripts/ci_budget.py allowance --reserve-seconds 15 --max-minutes 20
 
       - name: Upload mutants report
         timeout-minutes: ${{ fromJSON(steps.phase_budget_8.outputs.minutes || '1') }}
