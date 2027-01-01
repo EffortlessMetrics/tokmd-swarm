@@ -95,7 +95,10 @@ fn packet_recipe_rebuilds_an_empty_destination() -> anyhow::Result<()> {
     let dir = init_repo_with_keep_and_skip()?;
     let root = dir.path();
     let out = root.join("packet");
+    std::fs::write(root.join("tokmd.toml"), "[view.good]\n")?;
     scoped::command(root)
+        .env("TOKMD_PROFILE", "missing")
+        .args(["--view", "good"])
         .args([
             "packet",
             "generate",
@@ -126,7 +129,7 @@ fn packet_recipe_rebuilds_an_empty_destination() -> anyhow::Result<()> {
     assert_eq!(
         recipe,
         "tokmd packet generate --preset health --base=main --head=HEAD \
-         --output-dir=packet --context-budget=4000 --no-syntax --config=none \
+         --output-dir=packet --context-budget=4000 --no-syntax --config=none --profile=good \
          --hidden --no-ignore --no-ignore-parent --no-ignore-dot --no-ignore-vcs \
          --treat-doc-strings-as-comments --no-progress --exclude=src/skip.rs -- src"
     );
@@ -140,7 +143,7 @@ fn packet_recipe_rebuilds_an_empty_destination() -> anyhow::Result<()> {
         .env("USERPROFILE", root)
         .env("XDG_CONFIG_HOME", root)
         .env_remove("TOKMD_CONFIG")
-        .env_remove("TOKMD_PROFILE")
+        .env("TOKMD_PROFILE", "missing")
         .env_remove("TOKMD_PROGRESS_EVENTS")
         .args(recipe.split_ascii_whitespace().skip(1))
         .assert()
@@ -178,6 +181,7 @@ fn packet_recipe_preserves_patterns_and_paths_as_arguments() -> anyhow::Result<(
     let dir = init_repo_with_scope()?;
     let root = dir.path();
     std::fs::write(root.join("other file.rs"), "fn second() {}\n")?;
+    std::fs::write(root.join("tokmd.toml"), "[view.\"reviewer's view\"]\n")?;
     scoped::command(root)
         .args([
             "packet",
@@ -190,6 +194,8 @@ fn packet_recipe_preserves_patterns_and_paths_as_arguments() -> anyhow::Result<(
             "HEAD",
             "--out",
             "reviewer's packet",
+            "--profile",
+            "reviewer's view",
             "--exclude",
             "**/scratch*",
             "--exclude",
@@ -202,11 +208,69 @@ fn packet_recipe_preserves_patterns_and_paths_as_arguments() -> anyhow::Result<(
     let manifest = read_manifest_at(&root.join("reviewer's packet/manifest.json"))?;
     let recipe = generated_recipe(&manifest)?;
     assert!(recipe.contains("--output-dir='reviewer'\\''s packet'"));
-    assert!(recipe.contains(" --syntax --config=none "));
+    assert!(recipe.contains(" --syntax --config=none --profile='reviewer'\\''s view' "));
     assert!(recipe.ends_with(&format!(
         "--exclude='**/scratch*' --exclude='unused dir' -- {SCOPE_FILE} 'other file.rs'"
     )));
     assert!(!recipe.contains(".tokmd-bundle-stage"));
+    Ok(())
+}
+
+#[cfg(feature = "git")]
+#[test]
+fn packet_recipe_keeps_absolute_analysis_inputs_and_relative_labels() -> anyhow::Result<()> {
+    use anyhow::Context;
+    if !common::git_available() {
+        return Ok(());
+    }
+    let dir = init_repo_with_scope()?;
+    let root = dir.path().canonicalize()?;
+    let input = root.join("src/other file.rs");
+    std::fs::write(&input, "fn second() {}\n")?;
+    health_packet(&root, "out")
+        .arg("--no-syntax")
+        .arg(&input)
+        .assert()
+        .success();
+    let manifest = read_manifest_at(&root.join("out/manifest.json"))?;
+    assert_eq!(
+        manifest.pointer("/paths/0").and_then(Value::as_str),
+        Some("src/other file.rs")
+    );
+    let analysis = read_manifest_at(&root.join("out/analyze.json"))?;
+    let arg = input.to_str().context("UTF-8 fixture path")?;
+    assert_eq!(
+        analysis.pointer("/source/inputs/0").and_then(Value::as_str),
+        Some(arg)
+    );
+    let quoted = arg.replace('\'', "'\\''");
+    assert!(generated_recipe(&manifest)?.ends_with(&format!(" -- '{quoted}'")));
+    Ok(())
+}
+
+#[cfg(all(unix, feature = "git"))]
+#[test]
+fn packet_recipe_rejects_a_lossy_output_name_before_publication() -> anyhow::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    if !common::git_available() {
+        return Ok(());
+    }
+    let dir = init_repo_with_scope()?;
+    let root = dir.path();
+    let name = std::ffi::OsStr::from_bytes(b"out-\xff");
+    scoped::command(root)
+        .args([
+            "packet", "generate", "--base", "main", "--preset", "health", "--out",
+        ])
+        .arg(name)
+        .args(["--no-syntax", SCOPE_FILE])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "packet output directory must be valid UTF-8",
+        ));
+    assert!(!root.join(name).try_exists()?);
+    assert!(!root.join("out-\u{fffd}").try_exists()?);
     Ok(())
 }
 

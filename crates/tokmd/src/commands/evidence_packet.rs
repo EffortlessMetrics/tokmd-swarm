@@ -41,18 +41,23 @@ impl Artifact {
     }
 }
 
+struct GenerationSettings<'a> {
+    global: &'a cli::GlobalArgs,
+    profile: Option<&'a str>,
+}
+
 struct Inputs<'a> {
     analyze_md: Artifact,
     analyze_json: Artifact,
     context_md: Artifact,
     syntax: Artifact,
-    generation: Option<&'a cli::GlobalArgs>,
+    generation: Option<GenerationSettings<'a>>,
 }
 
 impl<'a> Inputs<'a> {
     fn new(
         args: &cli::EvidencePacketArgs,
-        generated: Option<(&Path, &'a cli::GlobalArgs)>,
+        generated: Option<(&Path, GenerationSettings<'a>)>,
     ) -> Self {
         let (stage, generation) = generated.unzip();
         let dir = args.output.parent().unwrap_or_else(|| Path::new("."));
@@ -77,8 +82,10 @@ pub(super) fn stage_manifest(
     args: &cli::EvidencePacketArgs,
     stage: &Path,
     global: &cli::GlobalArgs,
+    profile: Option<&str>,
 ) -> Result<EvidencePacketManifest> {
-    let manifest = build_manifest(args, Inputs::new(args, Some((stage, global))))?;
+    let settings = GenerationSettings { global, profile };
+    let manifest = build_manifest(args, Inputs::new(args, Some((stage, settings))))?;
     // A failed check on newly built evidence must leave the last known
     // generation intact. Only the standalone index reports failures on disk.
     check_status(&manifest)?;
@@ -201,7 +208,7 @@ fn build_manifest(
         errors,
         non_claims: non_claims_for_preset(preset),
         reproduce: match generation {
-            Some(global) => vec![generation_command(args, global, preset, &paths, &cwd)],
+            Some(settings) => vec![generation_command(args, settings, preset, &cwd)?],
             None => reproduce_commands(
                 args,
                 preset,
@@ -704,11 +711,10 @@ fn non_claims_for_preset(preset: &str) -> Vec<String> {
 /// selection. Standalone analyze --output-dir writes different filenames.
 fn generation_command(
     args: &cli::EvidencePacketArgs,
-    global: &cli::GlobalArgs,
+    settings: GenerationSettings<'_>,
     preset: &str,
-    paths: &[String],
     cwd: &Path,
-) -> String {
+) -> Result<String> {
     // Keep each path and repeated exclusion a single literal POSIX shell word.
     fn word(value: &str) -> String {
         if !value.is_empty()
@@ -722,6 +728,7 @@ fn generation_command(
         }
     }
 
+    let GenerationSettings { global, profile } = settings;
     let out = args.output.parent().unwrap_or_else(|| Path::new("."));
     let syntax = if args.syntax_json.is_some() {
         "--syntax"
@@ -737,9 +744,13 @@ fn generation_command(
          --output-dir={} --context-budget={} {syntax} --config={config}",
         word(&args.base),
         word(&args.head),
-        word(&manifest_path(out, cwd)),
+        word(&scope_label(out, cwd)?),
         word(&args.context_budget),
     );
+    if let Some(name) = profile {
+        command.push_str(" --profile=");
+        command.push_str(&word(name));
+    }
     for (enabled, option) in [
         (global.hidden, "--hidden"),
         (global.no_ignore, "--no-ignore"),
@@ -762,11 +773,13 @@ fn generation_command(
         command.push_str(&word(pattern));
     }
     command.push_str(" --");
-    for path in paths {
+    // Portable labels identify the packet scope. Analysis also measures
+    // path depth, so replay the actual CLI operands, including any roots.
+    for path in &args.paths {
         command.push(' ');
-        command.push_str(&word(path));
+        command.push_str(&word(tokmd_io_port::validate_source_path(path)?));
     }
-    command
+    Ok(command)
 }
 
 fn reproduce_commands(
@@ -972,7 +985,7 @@ mod tests {
         for name in ["analyze.md", "context.md", "analyze.json"] {
             std::fs::write(generation.path().join(name), "broken")?;
         }
-        let error = stage_manifest(&args, generation.path(), &cli::GlobalArgs::default())
+        let error = stage_manifest(&args, generation.path(), &cli::GlobalArgs::default(), None)
             .err()
             .context("accepted invalid JSON")?;
         assert!(error.to_string().contains("failed to parse analyze_json"));

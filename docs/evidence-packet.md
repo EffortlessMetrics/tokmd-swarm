@@ -177,11 +177,18 @@ and its backups if the previous writer reported a recovery failure.
 
 **To take a new measurement**, inspect the command in `reproduce` first.
 A packet from this generator records one `tokmd packet generate` command,
-including the scan flags, exclusions, syntax choice and context budget.
-It uses POSIX shell quoting. Supply the same argument values in your shell.
-Use the same binary, configuration, working directory and checkout, including
-local edits. Check the resolved commits if either ref can move. Choose an
-unused output directory to keep the previous packet intact.
+including the scan flags, exclusions, explicit profile, syntax choice and
+context budget. It uses POSIX shell quoting. Supply the same argument values
+in your shell. Use the same binary, configuration, environment, working
+directory and checkout, including local edits. Check the resolved commits
+if either ref can move.
+
+The manifest lists paths relative to the working directory. The command
+retains the actual input arguments because an absolute path can change
+module names and nesting measurements. For a packet you plan to share, use
+relative inputs and inspect the command for local paths and profile names.
+Choose an unused output directory to keep the previous packet intact. Its
+name must be valid UTF-8.
 
 Older packets and standalone indexes can list individual commands. In
 particular, `tokmd analyze --output-dir` writes `analysis.md` and
