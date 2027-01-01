@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Count the Mozilla Public License 2.0 HTTP URL regardless of letter case when analyzing licenses. A full text match now ranks ahead of conflicting package metadata."

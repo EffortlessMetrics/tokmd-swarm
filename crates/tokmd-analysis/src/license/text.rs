@@ -87,7 +87,7 @@ const PATTERNS: &[LicensePattern] = &[
         phrases: &[
             "mozilla public license",
             "version 2.0",
-            "http://mozilla.org/MPL/2.0/",
+            "http://mozilla.org/mpl/2.0/",
         ],
         min_hits: 2,
     },

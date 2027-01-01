@@ -494,16 +494,63 @@ fn mpl2_with_all_phrases_yields_high_confidence() -> anyhow::Result<()> {
     let files = vec![PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
 
-    let mpl = report
-        .findings
-        .iter()
-        .find(|f| f.spdx == "MPL-2.0")
-        .context("expected MPL-2.0 finding")?;
-    assert!(
-        mpl.confidence > 0.8,
-        "MPL-2.0 phrase hits should yield >0.8 confidence, got {}",
-        mpl.confidence
+    assert_findings(
+        &report,
+        &[("MPL-2.0", "LICENSE", LicenseSourceKind::Text, 1.0)],
     );
+
+    fs::write(
+        dir.path().join("Cargo.toml"),
+        "[package]\nname = \"sample\"\nlicense = \"MIT\"\n",
+    )?;
+    let files = [PathBuf::from("Cargo.toml"), PathBuf::from("LICENSE")];
+    let ranked = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_findings(
+        &ranked,
+        &[
+            ("MPL-2.0", "LICENSE", LicenseSourceKind::Text, 1.0),
+            ("MIT", "Cargo.toml", LicenseSourceKind::Metadata, 0.95),
+        ],
+    );
+    Ok(())
+}
+
+#[test]
+fn mpl2_url_counts_as_one_phrase_regardless_of_case() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let files = [PathBuf::from("LICENSE")];
+    for url in [
+        "http://mozilla.org/MPL/2.0/",
+        "http://mozilla.org/mpl/2.0/",
+        "HTTP://MOZILLA.ORG/MpL/2.0/",
+    ] {
+        for phrase in ["Mozilla Public License", "Version 2.0"] {
+            fs::write(dir.path().join("LICENSE"), format!("{phrase}\n{url}\n"))?;
+            let report = build_license_report(dir.path(), &files, &default_limits())?;
+            assert_findings(
+                &report,
+                &[("MPL-2.0", "LICENSE", LicenseSourceKind::Text, 0.866_666_7)],
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn mpl2_requires_two_distinct_phrases() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let files = [PathBuf::from("LICENSE")];
+    for input in [
+        "Mozilla Public License",
+        "Version 2.0",
+        "http://mozilla.org/MPL/2.0/",
+        "http://mozilla.org/MPL/2.0/\nhttp://mozilla.org/mpl/2.0/",
+        "Mozilla Public License\nhttp://mozilla.org/MPL/1.1/",
+    ] {
+        fs::write(dir.path().join("LICENSE"), input)?;
+        let report = build_license_report(dir.path(), &files, &default_limits())?;
+        assert_findings(&report, &[]);
+    }
     Ok(())
 }
 
