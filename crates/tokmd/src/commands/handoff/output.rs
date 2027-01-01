@@ -596,10 +596,7 @@ fn push_missing_evidence_section(out: &mut String, summary: &LinkedEvidenceSumma
             out.push_str("- Evidence packet status is partial; acknowledge limitations before using it as complete evidence.\n");
             emitted = true;
         }
-        for warning in &packet.warnings {
-            out.push_str(&format!("- Evidence packet warning: {warning}\n"));
-            emitted = true;
-        }
+        emitted |= packet.push_warnings(out);
         for error in &packet.errors {
             out.push_str(&format!("- Evidence packet error: {error}\n"));
             emitted = true;
@@ -745,6 +742,95 @@ fn hash_bytes(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
     use tokmd_types::{ChildIncludeMode, FileRow};
+
+    fn render_packet_advice(status: &str, warnings: &[String], errors: &[&str]) -> Result<String> {
+        let dir = tempfile::tempdir()?;
+        let manifest = dir.path().join("manifest.json");
+        let packet = serde_json::json!({
+            "status": status,
+            "warnings": warnings,
+            "errors": errors,
+        });
+        fs::write(&manifest, serde_json::to_vec(&packet)?)?;
+        let links = HandoffLinkInputs {
+            review_packet_dir: None,
+            review_packet_check: None,
+            affected: None,
+            proof_plan: None,
+            proof_route: None,
+            evidence_packet: Some(&manifest),
+        };
+        let linked = linked_evidence::summarize(&links);
+        let mut out = String::new();
+        push_missing_evidence_section(&mut out, &linked);
+        push_agent_stop_conditions_section(&mut out, &links, &linked);
+        Ok(out)
+    }
+
+    fn unsupported_warning(n: usize) -> String {
+        format!(
+            "syntax_json warning: src/file-{n}.txt: unsupported_language: no locked Tree-sitter parser for file extension"
+        )
+    }
+
+    #[test]
+    fn handoff_limits_repeated_parser_warnings_and_links_the_full_list() -> Result<()> {
+        let mut warnings = (1..=939).map(unsupported_warning).collect::<Vec<_>>();
+        warnings.insert(1, "syntax_json status is partial".into());
+        warnings.push("complexity scan bounded".into());
+        let out = render_packet_advice("partial", &warnings, &[])?;
+        assert_eq!(out.matches("- Evidence packet warning: ").count(), 7);
+        for n in 1..=5 {
+            assert!(out.contains(&unsupported_warning(n)));
+        }
+        assert!(!out.contains(&unsupported_warning(6)));
+        assert!(!out.contains(&unsupported_warning(939)));
+        assert!(out.contains("934 more unsupported-language warnings"));
+        assert!(out.contains("evidence-packet-links.json"));
+        assert!(out.contains("syntax_json status is partial"));
+        assert!(out.contains("complexity scan bounded"));
+        assert!(out.contains("Evidence packet status is partial"));
+        assert!(out.contains("Stop before claiming complete review evidence"));
+        Ok(())
+    }
+
+    #[test]
+    fn handoff_preserves_small_warning_lists_in_order() -> Result<()> {
+        let warnings = (1..=5).map(unsupported_warning).collect::<Vec<_>>();
+        let out = render_packet_advice("complete", &warnings, &[])?;
+        let displayed: Vec<_> = out
+            .lines()
+            .filter_map(|line| line.strip_prefix("- Evidence packet warning: "))
+            .collect();
+        assert_eq!(displayed, warnings);
+        assert!(!out.contains("evidence-packet-links.json"));
+        assert!(out.contains("Stop before claiming complete review evidence"));
+        Ok(())
+    }
+
+    #[test]
+    fn handoff_keeps_other_reasons_malformed_warnings_and_all_errors() -> Result<()> {
+        let mut warnings = (1..=6).map(unsupported_warning).collect::<Vec<_>>();
+        let distinct = [
+            "syntax_json warning: src/x.cc: unsupported_language: different reason",
+            "syntax_json warning: y.rs: parse_degraded: Tree-sitter parsed with syntax errors",
+            "syntax_json warning: : unsupported_language: no locked Tree-sitter parser for file extension",
+            "syntax_json warning: z: other: unsupported_language: no locked Tree-sitter parser for file extension",
+            "other warning: x: unsupported_language: no locked Tree-sitter parser for file extension",
+        ];
+        warnings.extend(distinct.map(String::from));
+        let error = unsupported_warning(99);
+        let out = render_packet_advice("failed", &warnings, &[&error, "missing manifest"])?;
+        for warning in distinct {
+            assert!(out.contains(&format!("- Evidence packet warning: {warning}\n")));
+        }
+        assert!(out.contains("1 more unsupported-language warning"));
+        assert!(out.contains(&format!("- Evidence packet error: {error}\n")));
+        assert!(out.contains("- Evidence packet error: missing manifest"));
+        assert!(out.contains("Evidence packet status is failed"));
+        assert!(out.contains("Stop before claiming review evidence is usable"));
+        Ok(())
+    }
 
     fn render_required_fixture(
         dir: &Path,

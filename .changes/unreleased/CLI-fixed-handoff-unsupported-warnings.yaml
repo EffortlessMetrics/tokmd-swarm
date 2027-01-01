@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "The handoff work order shows up to five examples of files without a locked syntax parser, counts the remaining warnings of this kind and links to the full external manifest. Other warnings and all errors stay visible."

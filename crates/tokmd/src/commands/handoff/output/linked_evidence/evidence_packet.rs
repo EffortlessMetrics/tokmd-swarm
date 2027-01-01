@@ -32,6 +32,43 @@ impl EvidencePacketSummary {
     pub(in crate::commands::handoff) fn is_partial(&self) -> bool {
         self.status.as_deref() == Some("partial")
     }
+
+    // Only abbreviate the repeated advisory emitted for a missing parser.
+    // Other diagnostics (including future reasons for the same status) stay visible.
+    pub(in crate::commands::handoff) fn push_warnings(&self, out: &mut String) -> bool {
+        const EXAMPLES: usize = 5;
+        let mut unsupported = 0;
+        for warning in &self.warnings {
+            if is_missing_parser(warning) {
+                unsupported += 1;
+                if unsupported > EXAMPLES {
+                    continue;
+                }
+            }
+            out.push_str(&format!("- Evidence packet warning: {warning}\n"));
+        }
+        if unsupported > EXAMPLES {
+            let omitted = unsupported - EXAMPLES;
+            let plural = if omitted == 1 { "" } else { "s" };
+            out.push_str(&format!(
+                "- {omitted} more unsupported-language warning{plural} omitted here (showing {EXAMPLES} of {unsupported}). Open the external manifest linked by `evidence-packet-links.json` for the full `warnings` list.\n"
+            ));
+        }
+        !self.warnings.is_empty()
+    }
+}
+
+fn is_missing_parser(warning: &str) -> bool {
+    warning
+        .strip_prefix("syntax_json warning: ")
+        .and_then(|message| {
+            message.strip_suffix(
+                ": unsupported_language: no locked Tree-sitter parser for file extension",
+            )
+        })
+        .is_some_and(|path| {
+            !path.trim().is_empty() && !path.contains(": ") && !path.chars().any(char::is_control)
+        })
 }
 
 pub(super) fn summarize(value: &Value) -> EvidencePacketSummary {

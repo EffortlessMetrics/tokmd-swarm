@@ -105,6 +105,12 @@ When the linked proof route comes from `--review-packet-dir`, the route remains
 owned by the cockpit review packet and should be verified with the packet
 manifest/checker before relying on it.
 
+When many files lack a locked Tree-sitter parser, the work order shows the
+first five warnings of that kind and counts the rest. Other warnings and
+all errors stay visible. Follow `evidence-packet-links.json` to the
+external manifest for the full `warnings` list. A partial packet remains
+partial even if every example is expected.
+
 ## Related Docs
 
 - `docs/handoff.md` — user-facing overview and CLI usage
