@@ -1,6 +1,8 @@
 #![cfg(feature = "analysis")]
 
 mod common;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
 
 use assert_cmd::Command;
 use serde_json::Value;
@@ -519,8 +521,6 @@ fn expect_effort_git_requirement(output: &std::process::Output) -> anyhow::Resul
 
 #[test]
 fn analyze_effort_bad_base_ref_fails_with_ref_name() -> anyhow::Result<()> {
-    #[path = "support/receipt_cmd.rs"]
-    mod receipt_cmd;
     use anyhow::Context as _;
 
     if cfg!(feature = "git") && !common::git_available() {
@@ -568,8 +568,6 @@ fn analyze_effort_bad_base_ref_fails_with_ref_name() -> anyhow::Result<()> {
 
 #[test]
 fn analyze_effort_valid_refs_emit_delta() -> anyhow::Result<()> {
-    #[path = "support/receipt_cmd.rs"]
-    mod receipt_cmd;
     use anyhow::Context as _;
 
     if cfg!(feature = "git") && !common::git_available() {
@@ -633,8 +631,6 @@ fn analyze_effort_valid_refs_emit_delta() -> anyhow::Result<()> {
 
 #[test]
 fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() -> anyhow::Result<()> {
-    #[path = "support/receipt_cmd.rs"]
-    mod receipt_cmd;
     use anyhow::Context as _;
 
     if cfg!(feature = "git") && !common::git_available() {
@@ -716,8 +712,6 @@ fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() -> anyhow::Result<()> {
 
 #[test]
 fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() -> anyhow::Result<()> {
-    #[path = "support/receipt_cmd.rs"]
-    mod receipt_cmd;
     use anyhow::Context as _;
 
     if cfg!(feature = "git") && !common::git_available() {
