@@ -2,7 +2,6 @@
 #[path = "support/git.rs"]
 mod fixture_git;
 
-use anyhow::Context as _;
 use tokmd_analysis::{
     AnalysisContext, AnalysisLimits, AnalysisPreset, AnalysisRequest, ImportGranularity,
     NearDupScope, analyze,
@@ -133,6 +132,8 @@ fn export_with_paths(rows: Vec<(&str, &str, &str, usize)>) -> ExportData {
 #[cfg(feature = "archetype")]
 #[test]
 fn archetype_feature_is_included() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+
     // Given: an export that looks like a Rust workspace
     // When: Identity analysis runs with archetype detection enabled
     // Then: archetype should resolve to Rust workspace
@@ -175,6 +176,8 @@ fn archetype_feature_is_reported_when_disabled() -> anyhow::Result<()> {
 #[cfg(feature = "topics")]
 #[test]
 fn topics_feature_is_included() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+
     // Given: an export with multiple module file patterns
     // When: Topics preset runs with topic extractor enabled
     // Then: per-module topics should include representative term tokens
@@ -202,6 +205,8 @@ fn topics_feature_is_included() -> anyhow::Result<()> {
 #[cfg(feature = "fun")]
 #[test]
 fn fun_feature_is_included() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+
     // Given: a repo-like export with a few non-zero file bytes
     // When: Fun preset runs with the fun feature enabled
     // Then: fun data and eco-label should be present
