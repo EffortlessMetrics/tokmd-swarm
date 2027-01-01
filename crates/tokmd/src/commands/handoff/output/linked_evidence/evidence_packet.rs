@@ -51,7 +51,7 @@ impl EvidencePacketSummary {
             let omitted = unsupported - EXAMPLES;
             let plural = if omitted == 1 { "" } else { "s" };
             out.push_str(&format!(
-                "- {omitted} more unsupported-language warning{plural} omitted here (showing {EXAMPLES} of {unsupported}). Open the external manifest linked by `evidence-packet-links.json` for the full `warnings` list.\n"
+                "- {omitted} more unsupported-language warning{plural} omitted here (showing {EXAMPLES} of {unsupported} standard messages). Open the external manifest linked by `evidence-packet-links.json` for the full `warnings` list.\n"
             ));
         }
         !self.warnings.is_empty()

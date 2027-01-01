@@ -815,6 +815,8 @@ mod tests {
             "syntax_json warning: src/x.cc: unsupported_language: different reason",
             "syntax_json warning: y.rs: parse_degraded: Tree-sitter parsed with syntax errors",
             "syntax_json warning: : unsupported_language: no locked Tree-sitter parser for file extension",
+            "syntax_json warning: 90: notes.md: unsupported_language: no locked Tree-sitter parser for file extension",
+            "syntax_json warning: 91\tname.md: unsupported_language: no locked Tree-sitter parser for file extension",
             "syntax_json warning: z: other: unsupported_language: no locked Tree-sitter parser for file extension",
             "other warning: x: unsupported_language: no locked Tree-sitter parser for file extension",
         ];
@@ -824,7 +826,9 @@ mod tests {
         for warning in distinct {
             assert!(out.contains(&format!("- Evidence packet warning: {warning}\n")));
         }
-        assert!(out.contains("1 more unsupported-language warning"));
+        assert!(out.contains(
+            "1 more unsupported-language warning omitted here (showing 5 of 6 standard messages)."
+        ));
         assert!(out.contains(&format!("- Evidence packet error: {error}\n")));
         assert!(out.contains("- Evidence packet error: missing manifest"));
         assert!(out.contains("Evidence packet status is failed"));
