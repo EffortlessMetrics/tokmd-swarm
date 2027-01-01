@@ -3205,6 +3205,23 @@ mutation = false
 coverage = false
 
 [[scope]]
+name = "contributor_cli_recipe"
+kind = "rust"
+paths = [
+  "docs/contributor-guide.md",
+  "crates/tokmd/Cargo.toml",
+  "crates/tokmd/tests/cli_error_help_w73.rs",
+]
+packages = ["tokmd", "xtask"]
+proof = [
+  "cargo test --locked -p xtask --test docs_w43 contributor_cli_recipe --verbose",
+  "cargo test --locked -p tokmd --test cli_error_help_w73 --features analysis help_lang_mentions_format_and_children -- --exact",
+]
+reason = "Changes to the contributor recipe, feature declaration or CLI test can leave the exact command running zero tests. Check registration and run the documented case."
+mutation = false
+coverage = false
+
+[[scope]]
 name = "docs_recipe_tests"
 kind = "rust"
 paths = [

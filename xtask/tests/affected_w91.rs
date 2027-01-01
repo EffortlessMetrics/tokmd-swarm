@@ -3201,6 +3201,25 @@ fn nix_check_inputs_select_source_closure_tests() -> Result<()> {
 }
 
 #[test]
+fn contributor_cli_recipe_checks_each_input() -> Result<()> {
+    for path in [
+        "docs/contributor-guide.md",
+        "crates/tokmd/Cargo.toml",
+        "crates/tokmd/tests/cli_error_help_w73.rs",
+    ] {
+        require_proofs_once(
+            &[path],
+            "contributor_cli_recipe",
+            &[
+                "cargo test --locked -p xtask --test docs_w43 contributor_cli_recipe --verbose",
+                "cargo test --locked -p tokmd --test cli_error_help_w73 --features analysis help_lang_mentions_format_and_children -- --exact",
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn shared_documentation_reader_selects_both_test_targets() -> Result<()> {
     require_proof_once(
         &["xtask/tests/support/docs.rs"],
