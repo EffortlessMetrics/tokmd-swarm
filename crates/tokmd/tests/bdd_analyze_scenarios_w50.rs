@@ -23,10 +23,13 @@ fn tokmd_cmd() -> Command {
 
 #[test]
 fn given_project_when_analyze_receipt_then_derived_metrics_present() -> anyhow::Result<()> {
+    #[path = "support/receipt_cmd.rs"]
+    mod receipt_cmd;
     use anyhow::Context as _;
+
     // Given: a project with source files
     // When: I analyze with `receipt` preset and JSON format
-    let output = tokmd_cmd()
+    let output = receipt_cmd::command(common::fixture_root())
         .args(["analyze", ".", "--preset", "receipt", "--format", "json"])
         .output()
         .context("failed to execute tokmd analyze --preset receipt")?;

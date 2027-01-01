@@ -195,7 +195,11 @@ fn pipeline_lang_with_files_includes_avg() -> anyhow::Result<()> {
 #[test]
 fn pipeline_lang_separate_children_has_embedded() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
+    let options = ScanOptions {
+        no_ignore_parent: true,
+        ..default_scan_options()
+    };
+    let langs = scan(&[fixture_path()], &options).context("scan")?;
     let collapse = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let separate = create_lang_report(&langs, 0, false, ChildrenMode::Separate);
     assert!(separate.rows.len() > collapse.rows.len());

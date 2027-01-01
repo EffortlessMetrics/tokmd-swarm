@@ -710,8 +710,11 @@ fn redacted_export_is_deterministic() -> anyhow::Result<()> {
 
 #[test]
 fn redacted_paths_are_hashed_not_plaintext() -> anyhow::Result<()> {
+    #[path = "support/receipt_cmd.rs"]
+    mod receipt_cmd;
     use anyhow::Context as _;
-    let o = tokmd_cmd()
+
+    let o = receipt_cmd::command(common::fixture_root())
         .args(["export", "--format", "json", "--redact", "paths"])
         .output()
         .context("run")?;
@@ -722,7 +725,9 @@ fn redacted_paths_are_hashed_not_plaintext() -> anyhow::Result<()> {
         .and_then(|v| v.as_array())
         .context("rows array")?;
 
-    let raw = tokmd_cmd().args(["export", "--format", "json"]).output()?;
+    let raw = receipt_cmd::command(common::fixture_root())
+        .args(["export", "--format", "json"])
+        .output()?;
     assert_cmd_ok(&raw);
     let plain: serde_json::Value = serde_json::from_slice(&raw.stdout)?;
     let original = plain

@@ -232,8 +232,11 @@ fn w51_export_jsonl_output_stable() -> anyhow::Result<()> {
 
 #[test]
 fn w51_json_output_contains_no_backslashes_in_paths() -> anyhow::Result<()> {
+    #[path = "support/receipt_cmd.rs"]
+    mod receipt_cmd;
     use anyhow::Context as _;
-    let o = tokmd_cmd()
+
+    let o = receipt_cmd::command(common::fixture_root())
         .args(["export", "--format", "json"])
         .output()
         .context("run")?;
