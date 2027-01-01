@@ -161,7 +161,7 @@ fn snapshot_v2_json_with_complexity() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_v2_md_with_topics() {
+fn snapshot_v2_md_with_topics() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut per_module = std::collections::BTreeMap::new();
     per_module.insert(
@@ -198,8 +198,10 @@ fn snapshot_v2_md_with_topics() {
         ],
         per_module,
     });
-    let rendered = text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Md)?);
     insta::assert_snapshot!("v2_md_topics", rendered);
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -207,7 +209,7 @@ fn snapshot_v2_md_with_topics() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_v2_md_with_duplicates() {
+fn snapshot_v2_md_with_duplicates() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.dup = Some(DuplicateReport {
         groups: vec![DuplicateGroup {
@@ -220,12 +222,14 @@ fn snapshot_v2_md_with_duplicates() {
         density: None,
         near: None,
     });
-    let rendered = text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Md)?);
     insta::assert_snapshot!("v2_md_duplicates", rendered);
+
+    Ok(())
 }
 
 #[test]
-fn snapshot_v2_json_with_duplicates() {
+fn snapshot_v2_json_with_duplicates() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.dup = Some(DuplicateReport {
         groups: vec![
@@ -245,8 +249,10 @@ fn snapshot_v2_json_with_duplicates() {
         density: None,
         near: None,
     });
-    let rendered = text(render(&receipt, AnalysisFormat::Json).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Json)?);
     insta::assert_snapshot!("v2_json_duplicates", rendered);
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -254,7 +260,7 @@ fn snapshot_v2_json_with_duplicates() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_v2_md_with_license() {
+fn snapshot_v2_md_with_license() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.license = Some(LicenseReport {
         effective: Some("Apache-2.0".into()),
@@ -273,8 +279,10 @@ fn snapshot_v2_md_with_license() {
             },
         ],
     });
-    let rendered = text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Md)?);
     insta::assert_snapshot!("v2_md_license", rendered);
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -282,14 +290,16 @@ fn snapshot_v2_md_with_license() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_v2_md_with_warnings() {
+fn snapshot_v2_md_with_warnings() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.warnings = vec![
         "Skipped 3 files exceeding max_file_bytes".into(),
         "Git history unavailable".into(),
     ];
-    let rendered = text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Md)?);
     insta::assert_snapshot!("v2_md_warnings", rendered);
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -325,7 +335,7 @@ fn snapshot_v2_xml_with_complexity() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_v2_jsonld_with_eco_label() {
+fn snapshot_v2_jsonld_with_eco_label() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.fun = Some(FunReport {
         eco_label: Some(EcoLabel {
@@ -335,6 +345,8 @@ fn snapshot_v2_jsonld_with_eco_label() {
             notes: "Size-based eco label (0.24 MB)".into(),
         }),
     });
-    let rendered = text(render(&receipt, AnalysisFormat::Jsonld).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Jsonld)?);
     insta::assert_snapshot!("v2_jsonld_eco_label", rendered);
+
+    Ok(())
 }

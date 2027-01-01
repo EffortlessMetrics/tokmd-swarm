@@ -238,36 +238,41 @@ fn sample_derived() -> DerivedReport {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn json_roundtrip_minimal() {
+fn json_roundtrip_minimal() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let output = render(&receipt, AnalysisFormat::Json).unwrap();
+    let output = render(&receipt, AnalysisFormat::Json)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
-    let parsed: AnalysisReceipt = serde_json::from_str(&text).unwrap();
+    let parsed: AnalysisReceipt = serde_json::from_str(&text)?;
     assert_eq!(parsed.schema_version, receipt.schema_version);
     assert_eq!(parsed.mode, "analyze");
     assert!(parsed.derived.is_none());
+
+    Ok(())
 }
 
 #[test]
-fn json_roundtrip_with_derived() {
+fn json_roundtrip_with_derived() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let output = render(&receipt, AnalysisFormat::Json).unwrap();
+    let output = render(&receipt, AnalysisFormat::Json)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
-    let parsed: AnalysisReceipt = serde_json::from_str(&text).unwrap();
-    let d = parsed.derived.unwrap();
+    let parsed: AnalysisReceipt = serde_json::from_str(&text)?;
+    let d = parsed.derived.context("missing derived report")?;
     assert_eq!(d.totals.files, 5);
     assert_eq!(d.totals.code, 500);
+
+    Ok(())
 }
 
 #[test]
-fn json_includes_all_optional_sections() {
+fn json_includes_all_optional_sections() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
     receipt.archetype = Some(Archetype {
@@ -282,14 +287,16 @@ fn json_includes_all_optional_sections() {
             count: 3,
         }],
     });
-    let output = render(&receipt, AnalysisFormat::Json).unwrap();
+    let output = render(&receipt, AnalysisFormat::Json)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("\"archetype\""));
     assert!(text.contains("\"imports\""));
     assert!(text.contains("\"library\""));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -297,40 +304,46 @@ fn json_includes_all_optional_sections() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn jsonld_has_schema_context() {
+fn jsonld_has_schema_context() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let output = render(&receipt, AnalysisFormat::Jsonld).unwrap();
+    let output = render(&receipt, AnalysisFormat::Jsonld)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("\"@context\": \"https://schema.org\""));
     assert!(text.contains("\"@type\": \"SoftwareSourceCode\""));
+
+    Ok(())
 }
 
 #[test]
-fn jsonld_reflects_totals() {
+fn jsonld_reflects_totals() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let output = render(&receipt, AnalysisFormat::Jsonld).unwrap();
+    let output = render(&receipt, AnalysisFormat::Jsonld)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("\"codeLines\": 500"));
     assert!(text.contains("\"lineCount\": 620"));
     assert!(text.contains("\"fileSize\": 5000"));
+
+    Ok(())
 }
 
 #[test]
-fn jsonld_zero_totals_when_no_derived() {
+fn jsonld_zero_totals_when_no_derived() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let output = render(&receipt, AnalysisFormat::Jsonld).unwrap();
+    let output = render(&receipt, AnalysisFormat::Jsonld)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("\"codeLines\": 0"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -338,13 +351,13 @@ fn jsonld_zero_totals_when_no_derived() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn xml_with_derived_has_all_attributes() {
+fn xml_with_derived_has_all_attributes() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let output = render(&receipt, AnalysisFormat::Xml).unwrap();
+    let output = render(&receipt, AnalysisFormat::Xml)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("files=\"5\""));
     assert!(text.contains("code=\"500\""));
@@ -353,17 +366,21 @@ fn xml_with_derived_has_all_attributes() {
     assert!(text.contains("lines=\"620\""));
     assert!(text.contains("bytes=\"5000\""));
     assert!(text.contains("tokens=\"1200\""));
+
+    Ok(())
 }
 
 #[test]
-fn xml_empty_without_derived() {
+fn xml_empty_without_derived() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let output = render(&receipt, AnalysisFormat::Xml).unwrap();
+    let output = render(&receipt, AnalysisFormat::Xml)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert_eq!(text, "<analysis></analysis>");
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -371,7 +388,7 @@ fn xml_empty_without_derived() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn svg_with_context_window_shows_pct() {
+fn svg_with_context_window_shows_pct() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut d = sample_derived();
     d.context_window = Some(ContextWindowReport {
@@ -381,26 +398,30 @@ fn svg_with_context_window_shows_pct() {
         fits: true,
     });
     receipt.derived = Some(d);
-    let output = render(&receipt, AnalysisFormat::Svg).unwrap();
+    let output = render(&receipt, AnalysisFormat::Svg)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("context"));
     assert!(text.contains("0.9%"));
+
+    Ok(())
 }
 
 #[test]
-fn svg_without_context_window_shows_tokens() {
+fn svg_without_context_window_shows_tokens() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let output = render(&receipt, AnalysisFormat::Svg).unwrap();
+    let output = render(&receipt, AnalysisFormat::Svg)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("tokens"));
     assert!(text.contains("1200"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -408,7 +429,7 @@ fn svg_without_context_window_shows_tokens() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn mermaid_with_multiple_edges() {
+fn mermaid_with_multiple_edges() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.imports = Some(ImportReport {
         granularity: "module".into(),
@@ -430,19 +451,21 @@ fn mermaid_with_multiple_edges() {
             },
         ],
     });
-    let output = render(&receipt, AnalysisFormat::Mermaid).unwrap();
+    let output = render(&receipt, AnalysisFormat::Mermaid)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.starts_with("graph TD\n"));
     assert!(text.contains("mod_a -->|2| mod_b"));
     assert!(text.contains("mod_b -->|7| mod_c"));
     assert!(text.contains("mod_a -->|1| mod_c"));
+
+    Ok(())
 }
 
 #[test]
-fn mermaid_sanitizes_special_chars() {
+fn mermaid_sanitizes_special_chars() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.imports = Some(ImportReport {
         granularity: "file".into(),
@@ -452,14 +475,16 @@ fn mermaid_sanitizes_special_chars() {
             count: 1,
         }],
     });
-    let output = render(&receipt, AnalysisFormat::Mermaid).unwrap();
+    let output = render(&receipt, AnalysisFormat::Mermaid)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     // Slashes and dashes become underscores
     assert!(text.contains("src_foo_rs"));
     assert!(text.contains("src_bar_baz_rs"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -467,29 +492,33 @@ fn mermaid_sanitizes_special_chars() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn tree_with_tree_string() {
+fn tree_with_tree_string() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut d = sample_derived();
     d.tree = Some("root\n  src/\n    lib.rs".into());
     receipt.derived = Some(d);
-    let output = render(&receipt, AnalysisFormat::Tree).unwrap();
+    let output = render(&receipt, AnalysisFormat::Tree)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("root"));
     assert!(text.contains("lib.rs"));
+
+    Ok(())
 }
 
 #[test]
-fn tree_unavailable_fallback() {
+fn tree_unavailable_fallback() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let output = render(&receipt, AnalysisFormat::Tree).unwrap();
+    let output = render(&receipt, AnalysisFormat::Tree)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert_eq!(text, "(tree unavailable)");
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -497,24 +526,26 @@ fn tree_unavailable_fallback() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_renders_archetype_section() {
+fn md_renders_archetype_section() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.archetype = Some(Archetype {
         kind: "monorepo".into(),
         evidence: vec!["Cargo.toml".into(), "package.json".into()],
     });
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("## Archetype"));
     assert!(text.contains("monorepo"));
     assert!(text.contains("Cargo.toml`, `package.json"));
+
+    Ok(())
 }
 
 #[test]
-fn md_renders_topics_section() {
+fn md_renders_topics_section() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.topics = Some(TopicClouds {
         overall: vec![
@@ -533,17 +564,19 @@ fn md_renders_topics_section() {
         ],
         per_module: BTreeMap::new(),
     });
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("## Topics"));
     assert!(text.contains("async, http"));
+
+    Ok(())
 }
 
 #[test]
-fn md_renders_entropy_section_with_suspects() {
+fn md_renders_entropy_section_with_suspects() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.entropy = Some(EntropyReport {
         suspects: vec![EntropyFinding {
@@ -554,30 +587,34 @@ fn md_renders_entropy_section_with_suspects() {
             class: EntropyClass::High,
         }],
     });
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("## Entropy profiling"));
     assert!(text.contains("secrets.bin"));
     assert!(text.contains("High"));
+
+    Ok(())
 }
 
 #[test]
-fn md_renders_entropy_section_no_suspects() {
+fn md_renders_entropy_section_no_suspects() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.entropy = Some(EntropyReport { suspects: vec![] });
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("No entropy outliers detected"));
+
+    Ok(())
 }
 
 #[test]
-fn md_renders_license_section() {
+fn md_renders_license_section() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.license = Some(LicenseReport {
         effective: Some("MIT".into()),
@@ -588,18 +625,20 @@ fn md_renders_license_section() {
             source_kind: LicenseSourceKind::Text,
         }],
     });
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("## License radar"));
     assert!(text.contains("Effective: `MIT`"));
     assert!(text.contains("0.95"));
+
+    Ok(())
 }
 
 #[test]
-fn md_renders_corporate_fingerprint() {
+fn md_renders_corporate_fingerprint() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.corporate_fingerprint = Some(CorporateFingerprint {
         domains: vec![
@@ -615,30 +654,34 @@ fn md_renders_corporate_fingerprint() {
             },
         ],
     });
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("## Corporate fingerprint"));
     assert!(text.contains("example.com"));
     assert!(text.contains("other.org"));
+
+    Ok(())
 }
 
 #[test]
-fn md_renders_corporate_fingerprint_empty() {
+fn md_renders_corporate_fingerprint_empty() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.corporate_fingerprint = Some(CorporateFingerprint { domains: vec![] });
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("No commit domains detected"));
+
+    Ok(())
 }
 
 #[test]
-fn md_renders_predictive_churn() {
+fn md_renders_predictive_churn() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut per_module = BTreeMap::new();
     per_module.insert(
@@ -651,18 +694,20 @@ fn md_renders_predictive_churn() {
         },
     );
     receipt.predictive_churn = Some(PredictiveChurnReport { per_module });
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("## Predictive churn"));
     assert!(text.contains("src"));
     assert!(text.contains("Rising"));
+
+    Ok(())
 }
 
 #[test]
-fn md_renders_assets_section() {
+fn md_renders_assets_section() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.assets = Some(AssetReport {
         total_files: 2,
@@ -680,19 +725,21 @@ fn md_renders_assets_section() {
             extension: "png".into(),
         }],
     });
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("## Assets"));
     assert!(text.contains("Total files: `2`"));
     assert!(text.contains("images"));
     assert!(text.contains("logo.png"));
+
+    Ok(())
 }
 
 #[test]
-fn md_renders_deps_section() {
+fn md_renders_deps_section() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.deps = Some(DependencyReport {
         total: 42,
@@ -702,14 +749,16 @@ fn md_renders_deps_section() {
             dependencies: 42,
         }],
     });
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("## Dependencies"));
     assert!(text.contains("Total: `42`"));
     assert!(text.contains("Cargo.lock"));
+
+    Ok(())
 }
 
 #[test]
@@ -790,7 +839,7 @@ fn md_renders_complexity_without_optional_fields() {
 }
 
 #[test]
-fn md_renders_api_surface() {
+fn md_renders_api_surface() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut by_language = BTreeMap::new();
     by_language.insert(
@@ -822,10 +871,10 @@ fn md_renders_api_surface() {
             total_items: 40,
         }],
     });
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("## API surface"));
     assert!(text.contains("|Total items|100|"));
@@ -834,10 +883,12 @@ fn md_renders_api_surface() {
     assert!(text.contains("|Rust|100|40|60|40.0%|"));
     assert!(text.contains("### By module"));
     assert!(text.contains("### Top exporters"));
+
+    Ok(())
 }
 
 #[test]
-fn md_renders_git_section() {
+fn md_renders_git_section() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.git = Some(GitReport {
         commits_scanned: 100,
@@ -863,10 +914,10 @@ fn md_renders_git_section() {
         age_distribution: None,
         intent: None,
     });
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("## Git metrics"));
     assert!(text.contains("Commits scanned: `100`"));
@@ -874,10 +925,12 @@ fn md_renders_git_section() {
     assert!(text.contains("src/hot.rs"));
     assert!(text.contains("### Bus factor"));
     assert!(text.contains("### Freshness"));
+
+    Ok(())
 }
 
 #[test]
-fn md_renders_imports_section() {
+fn md_renders_imports_section() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.imports = Some(ImportReport {
         granularity: "file".into(),
@@ -894,18 +947,20 @@ fn md_renders_imports_section() {
             },
         ],
     });
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("## Imports"));
     assert!(text.contains("Granularity: `file`"));
     assert!(text.contains("|src/a.rs|src/b.rs|3|"));
+
+    Ok(())
 }
 
 #[test]
-fn md_renders_dup_section() {
+fn md_renders_dup_section() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.dup = Some(DuplicateReport {
         groups: vec![DuplicateGroup {
@@ -918,18 +973,20 @@ fn md_renders_dup_section() {
         density: None,
         near: None,
     });
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("## Duplicates"));
     assert!(text.contains("Wasted bytes: `500`"));
     assert!(text.contains("abc123"));
+
+    Ok(())
 }
 
 #[test]
-fn md_renders_eco_label() {
+fn md_renders_eco_label() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.fun = Some(FunReport {
         eco_label: Some(EcoLabel {
@@ -939,14 +996,16 @@ fn md_renders_eco_label() {
             notes: "Clean and green".into(),
         }),
     });
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("## Eco label"));
     assert!(text.contains("Label: `A`"));
     assert!(text.contains("Score: `85.0`"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -954,7 +1013,7 @@ fn md_renders_eco_label() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_derived_cocomo_present() {
+fn md_derived_cocomo_present() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut d = sample_derived();
     d.cocomo = Some(CocomoReport {
@@ -969,10 +1028,10 @@ fn md_derived_cocomo_present() {
         d: 0.38,
     });
     receipt.derived = Some(d);
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("## Effort estimate"));
     assert!(text.contains("### Size basis"));
@@ -981,10 +1040,12 @@ fn md_derived_cocomo_present() {
     assert!(text.contains("### Delta"));
     assert!(text.contains("KLOC: `0.5000`"));
     assert!(text.contains("Effort: `1.08` person-months"));
+
+    Ok(())
 }
 
 #[test]
-fn md_derived_context_window_present() {
+fn md_derived_context_window_present() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut d = sample_derived();
     d.context_window = Some(ContextWindowReport {
@@ -994,17 +1055,19 @@ fn md_derived_context_window_present() {
         fits: true,
     });
     receipt.derived = Some(d);
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("## Context window"));
     assert!(text.contains("Fits: `true`"));
+
+    Ok(())
 }
 
 #[test]
-fn md_derived_todo_present() {
+fn md_derived_todo_present() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut d = sample_derived();
     d.todo = Some(TodoReport {
@@ -1022,42 +1085,48 @@ fn md_derived_todo_present() {
         ],
     });
     receipt.derived = Some(d);
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("## TODOs"));
     assert!(text.contains("Total: `12`"));
     assert!(text.contains("|TODO|8|"));
     assert!(text.contains("|FIXME|4|"));
+
+    Ok(())
 }
 
 #[test]
-fn md_derived_doc_density_by_lang() {
+fn md_derived_doc_density_by_lang() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("### Doc density by language"));
     assert!(text.contains("|Rust|14.9%|"));
     assert!(text.contains("|TOML|9.1%|"));
+
+    Ok(())
 }
 
 #[test]
-fn md_derived_verbosity_by_lang() {
+fn md_derived_verbosity_by_lang() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("### Verbosity by language"));
     assert!(text.contains("|Rust|8.18|4500|550|"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1065,33 +1134,37 @@ fn md_derived_verbosity_by_lang() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_no_inputs_skips_section() {
+fn md_no_inputs_skips_section() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.source.inputs.clear();
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(!text.contains("## Inputs"));
+
+    Ok(())
 }
 
 #[test]
-fn md_multiple_inputs_listed() {
+fn md_multiple_inputs_listed() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.source.inputs = vec!["src/".into(), "lib/".into(), "tests/".into()];
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     assert!(text.contains("- `src/`"));
     assert!(text.contains("- `lib/`"));
     assert!(text.contains("- `tests/`"));
+
+    Ok(())
 }
 
 #[test]
-fn md_histogram_unbounded_max() {
+fn md_histogram_unbounded_max() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut d = sample_derived();
     d.histogram = vec![HistogramBucket {
@@ -1102,13 +1175,15 @@ fn md_histogram_unbounded_max() {
         pct: 1.0,
     }];
     receipt.derived = Some(d);
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     // Unbounded max renders as ∞
     assert!(text.contains("|Huge|1001|∞|1|100.0%|"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1116,7 +1191,7 @@ fn md_histogram_unbounded_max() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn all_text_formats_succeed_on_minimal_receipt() {
+fn all_text_formats_succeed_on_minimal_receipt() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
     for fmt in [
         AnalysisFormat::Md,
@@ -1135,13 +1210,15 @@ fn all_text_formats_succeed_on_minimal_receipt() {
             fmt,
             result.err()
         );
-        match result.unwrap() {
+        match result? {
             RenderedOutput::Text(s) => {
                 assert!(!s.is_empty(), "format {:?} produced empty output", fmt)
             }
-            RenderedOutput::Binary(_) => panic!("format {:?} should produce text", fmt),
+            RenderedOutput::Binary(_) => anyhow::bail!("format {:?} should produce text", fmt),
         }
     }
+
+    Ok(())
 }
 
 #[test]
@@ -1190,22 +1267,36 @@ fn all_text_formats_succeed_on_full_receipt() {
 
 #[cfg(not(feature = "fun"))]
 #[test]
-fn obj_format_requires_fun_feature() {
+fn obj_format_requires_fun_feature() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let receipt = minimal_receipt();
     let result = render(&receipt, AnalysisFormat::Obj);
     assert!(result.is_err());
-    let err = result.err().unwrap();
-    assert!(err.to_string().contains("fun"));
+    let err = result.err().context("rendering without fun must fail")?;
+    assert!(
+        err.to_string()
+            .contains("OBJ format requires the `fun` feature"),
+        "wrong disabled-format error {err}"
+    );
+
+    Ok(())
 }
 
 #[cfg(not(feature = "fun"))]
 #[test]
-fn midi_format_requires_fun_feature() {
+fn midi_format_requires_fun_feature() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let receipt = minimal_receipt();
     let result = render(&receipt, AnalysisFormat::Midi);
     assert!(result.is_err());
-    let err = result.err().unwrap();
-    assert!(err.to_string().contains("fun"));
+    let err = result.err().context("rendering without fun must fail")?;
+    assert!(
+        err.to_string()
+            .contains("MIDI format requires the `fun` feature"),
+        "wrong disabled-format error {err}"
+    );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1307,15 +1398,16 @@ fn full_effort_report() -> EffortEstimateReport {
 }
 
 #[test]
-fn md_renders_effort_section_when_effort_present() {
+fn md_renders_effort_section_when_effort_present() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
     receipt.effort = Some(full_effort_report());
 
-    let rendered = render(&receipt, AnalysisFormat::Md).expect("render md");
+    let rendered = render(&receipt, AnalysisFormat::Md).context("render md")?;
     let text = match rendered {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
 
     assert!(text.contains("## Effort estimate"));
@@ -1357,10 +1449,13 @@ fn md_renders_effort_section_when_effort_present() {
     assert!(text.contains("Reference window: `HEAD~1`..`HEAD`"));
     assert!(text.contains("Files changed: `3`"));
     assert!(text.contains("Classification: `low`"));
+
+    Ok(())
 }
 
 #[test]
-fn md_renders_effort_without_drivers_or_delta() {
+fn md_renders_effort_without_drivers_or_delta() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
     let mut effort = full_effort_report();
@@ -1373,10 +1468,10 @@ fn md_renders_effort_without_drivers_or_delta() {
     effort.confidence.data_coverage_pct = None;
     receipt.effort = Some(effort);
 
-    let rendered = render(&receipt, AnalysisFormat::Md).expect("render md");
+    let rendered = render(&receipt, AnalysisFormat::Md).context("render md")?;
     let text = match rendered {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
 
     assert!(text.contains("### Drivers"));
@@ -1388,10 +1483,13 @@ fn md_renders_effort_without_drivers_or_delta() {
     assert!(!text.contains("- Reasons:"));
     assert!(text.contains("### Delta"));
     assert!(text.contains("Baseline comparison is not available"));
+
+    Ok(())
 }
 
 #[test]
-fn md_renders_legacy_cocomo_block_when_effort_absent_but_cocomo_present() {
+fn md_renders_legacy_cocomo_block_when_effort_absent_but_cocomo_present() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let mut receipt = minimal_receipt();
     let mut derived = sample_derived();
     derived.cocomo = Some(CocomoReport {
@@ -1409,10 +1507,10 @@ fn md_renders_legacy_cocomo_block_when_effort_absent_but_cocomo_present() {
     // No effort section; legacy fallback should render.
     receipt.effort = None;
 
-    let rendered = render(&receipt, AnalysisFormat::Md).expect("render md");
+    let rendered = render(&receipt, AnalysisFormat::Md).context("render md")?;
     let text = match rendered {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
 
     assert!(text.contains("## Effort estimate"));
@@ -1427,4 +1525,6 @@ fn md_renders_legacy_cocomo_block_when_effort_absent_but_cocomo_present() {
     assert!(text.contains("Coefficients: `a=2.40`"));
     assert!(text.contains("### Delta"));
     assert!(text.contains("Baseline comparison is not available"));
+
+    Ok(())
 }

@@ -558,20 +558,24 @@ fn w58_analysis_md_imports_section() {
 // ===========================================================================
 
 #[test]
-fn w58_analysis_json_empty() {
+fn w58_analysis_json_empty() -> anyhow::Result<()> {
     let r = base_receipt();
-    let rendered = text(render(&r, AnalysisFormat::Json).unwrap());
-    let v: serde_json::Value = serde_json::from_str(&rendered).unwrap();
+    let rendered = text(render(&r, AnalysisFormat::Json)?);
+    let v: serde_json::Value = serde_json::from_str(&rendered)?;
     insta::assert_json_snapshot!("w58_analysis_json_empty", v);
+
+    Ok(())
 }
 
 #[test]
-fn w58_analysis_json_with_derived() {
+fn w58_analysis_json_with_derived() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.derived = Some(make_derived());
-    let rendered = text(render(&r, AnalysisFormat::Json).unwrap());
-    let v: serde_json::Value = serde_json::from_str(&rendered).unwrap();
+    let rendered = text(render(&r, AnalysisFormat::Json)?);
+    let v: serde_json::Value = serde_json::from_str(&rendered)?;
     insta::assert_json_snapshot!("w58_analysis_json_with_derived", v);
+
+    Ok(())
 }
 
 // ===========================================================================
