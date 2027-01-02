@@ -10,7 +10,7 @@ use tokmd_settings::*;
 // =============================================================================
 
 #[test]
-fn gate_rule_roundtrip_with_all_fields() {
+fn gate_rule_roundtrip_with_all_fields() -> Result<(), Box<dyn std::error::Error>> {
     let rule = GateRule {
         name: "max-complexity".to_string(),
         pointer: "/complexity/max_cyclomatic".to_string(),
@@ -21,8 +21,8 @@ fn gate_rule_roundtrip_with_all_fields() {
         level: Some("error".to_string()),
         message: Some("Cyclomatic complexity must not exceed 25".to_string()),
     };
-    let json = serde_json::to_string(&rule).unwrap();
-    let back: GateRule = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&rule)?;
+    let back: GateRule = serde_json::from_str(&json)?;
     assert_eq!(back.name, "max-complexity");
     assert_eq!(back.pointer, "/complexity/max_cyclomatic");
     assert_eq!(back.op, "<=");
@@ -33,10 +33,11 @@ fn gate_rule_roundtrip_with_all_fields() {
         back.message.as_deref(),
         Some("Cyclomatic complexity must not exceed 25")
     );
+    Ok(())
 }
 
 #[test]
-fn gate_rule_with_values_list_roundtrip() {
+fn gate_rule_with_values_list_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let rule = GateRule {
         name: "lang-allowlist".to_string(),
         pointer: "/dominant_lang".to_string(),
@@ -47,15 +48,16 @@ fn gate_rule_with_values_list_roundtrip() {
         level: Some("warn".to_string()),
         message: None,
     };
-    let json = serde_json::to_string(&rule).unwrap();
-    let back: GateRule = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&rule)?;
+    let back: GateRule = serde_json::from_str(&json)?;
     assert!(back.negate);
-    assert_eq!(back.values.as_ref().unwrap().len(), 2);
+    assert_eq!(back.values.as_ref().ok_or("expected value")?.len(), 2);
     assert!(back.message.is_none());
+    Ok(())
 }
 
 #[test]
-fn ratchet_rule_config_all_fields_roundtrip() {
+fn ratchet_rule_config_all_fields_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let rule = RatchetRuleConfig {
         pointer: "/complexity/avg_cyclomatic".to_string(),
         max_increase_pct: Some(10.0),
@@ -63,19 +65,20 @@ fn ratchet_rule_config_all_fields_roundtrip() {
         level: Some("error".to_string()),
         description: Some("Average cyclomatic must not exceed 50".to_string()),
     };
-    let json = serde_json::to_string(&rule).unwrap();
-    let back: RatchetRuleConfig = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&rule)?;
+    let back: RatchetRuleConfig = serde_json::from_str(&json)?;
     assert_eq!(back.pointer, "/complexity/avg_cyclomatic");
-    assert!((back.max_increase_pct.unwrap() - 10.0).abs() < f64::EPSILON);
-    assert!((back.max_value.unwrap() - 50.0).abs() < f64::EPSILON);
+    assert!((back.max_increase_pct.ok_or("missing max_increase_pct")? - 10.0).abs() < f64::EPSILON);
+    assert!((back.max_value.ok_or("missing max_value")? - 50.0).abs() < f64::EPSILON);
     assert_eq!(
         back.description.as_deref(),
         Some("Average cyclomatic must not exceed 50")
     );
+    Ok(())
 }
 
 #[test]
-fn ratchet_rule_config_minimal_roundtrip() {
+fn ratchet_rule_config_minimal_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let rule = RatchetRuleConfig {
         pointer: "/derived/totals/code".to_string(),
         max_increase_pct: None,
@@ -83,12 +86,13 @@ fn ratchet_rule_config_minimal_roundtrip() {
         level: None,
         description: None,
     };
-    let json = serde_json::to_string(&rule).unwrap();
-    let back: RatchetRuleConfig = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&rule)?;
+    let back: RatchetRuleConfig = serde_json::from_str(&json)?;
     assert_eq!(back.pointer, "/derived/totals/code");
     assert!(back.max_increase_pct.is_none());
     assert!(back.max_value.is_none());
     assert!(back.level.is_none());
+    Ok(())
 }
 
 // =============================================================================
@@ -96,7 +100,7 @@ fn ratchet_rule_config_minimal_roundtrip() {
 // =============================================================================
 
 #[test]
-fn gate_config_with_rules_and_ratchet_toml_roundtrip() {
+fn gate_config_with_rules_and_ratchet_toml_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [gate]
 policy = "strict.json"
@@ -119,20 +123,21 @@ max_value = 30.0
 level = "error"
 description = "Keep average cyclomatic complexity under control"
 "#;
-    let config: TomlConfig = toml::from_str(toml_str).expect("parse gate config");
+    let config: TomlConfig = toml::from_str(toml_str)?;
     assert_eq!(config.gate.policy.as_deref(), Some("strict.json"));
     assert_eq!(config.gate.baseline.as_deref(), Some("baseline.json"));
     assert_eq!(config.gate.fail_fast, Some(true));
     assert_eq!(config.gate.allow_missing_current, Some(true));
 
-    let rules = config.gate.rules.as_ref().unwrap();
+    let rules = config.gate.rules.as_ref().ok_or("expected value")?;
     assert_eq!(rules.len(), 1);
     assert_eq!(rules[0].name, "max-loc");
     assert_eq!(rules[0].op, "<=");
 
-    let ratchet = config.gate.ratchet.as_ref().unwrap();
+    let ratchet = config.gate.ratchet.as_ref().ok_or("expected value")?;
     assert_eq!(ratchet.len(), 1);
     assert_eq!(ratchet[0].pointer, "/complexity/avg_cyclomatic");
+    Ok(())
 }
 
 // =============================================================================
@@ -140,7 +145,7 @@ description = "Keep average cyclomatic complexity under control"
 // =============================================================================
 
 #[test]
-fn view_profile_all_fields_toml_roundtrip() {
+fn view_profile_all_fields_toml_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [view.ci]
 format = "json"
@@ -162,12 +167,12 @@ output = "bundle"
 compress = true
 metric = "code"
 "#;
-    let config: TomlConfig = toml::from_str(toml_str).expect("parse");
-    let ci = config.view.get("ci").expect("ci profile");
+    let config: TomlConfig = toml::from_str(toml_str)?;
+    let ci = config.view.get("ci").ok_or("ci profile")?;
     assert_eq!(ci.format.as_deref(), Some("json"));
     assert_eq!(ci.top, Some(5));
     assert_eq!(ci.files, Some(true));
-    assert_eq!(ci.module_roots.as_ref().unwrap().len(), 2);
+    assert_eq!(ci.module_roots.as_ref().ok_or("expected value")?.len(), 2);
     assert_eq!(ci.module_depth, Some(3));
     assert_eq!(ci.min_code, Some(10));
     assert_eq!(ci.max_rows, Some(100));
@@ -182,6 +187,7 @@ metric = "code"
     assert_eq!(ci.output.as_deref(), Some("bundle"));
     assert_eq!(ci.compress, Some(true));
     assert_eq!(ci.metric.as_deref(), Some("code"));
+    Ok(())
 }
 
 // =============================================================================
@@ -206,7 +212,7 @@ fn toml_from_file_nonexistent_returns_io_error() {
 // =============================================================================
 
 #[test]
-fn analyze_settings_json_key_order_is_deterministic() {
+fn analyze_settings_json_key_order_is_deterministic() -> Result<(), Box<dyn std::error::Error>> {
     let s = AnalyzeSettings {
         preset: "deep".to_string(),
         window: Some(128000),
@@ -219,14 +225,15 @@ fn analyze_settings_json_key_order_is_deterministic() {
         granularity: "file".to_string(),
         ..Default::default()
     };
-    let json1 = serde_json::to_string(&s).unwrap();
-    let json2 = serde_json::to_string(&s).unwrap();
+    let json1 = serde_json::to_string(&s)?;
+    let json2 = serde_json::to_string(&s)?;
     assert_eq!(json1, json2, "Serialization must be deterministic");
 
     // Verify deserialize-reserialize stability
-    let back: AnalyzeSettings = serde_json::from_str(&json1).unwrap();
-    let json3 = serde_json::to_string(&back).unwrap();
+    let back: AnalyzeSettings = serde_json::from_str(&json1)?;
+    let json3 = serde_json::to_string(&back)?;
     assert_eq!(json1, json3, "Double roundtrip must be stable");
+    Ok(())
 }
 
 // =============================================================================
@@ -234,7 +241,7 @@ fn analyze_settings_json_key_order_is_deterministic() {
 // =============================================================================
 
 #[test]
-fn export_settings_fully_populated_roundtrip() {
+fn export_settings_fully_populated_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let s = ExportSettings {
         format: ExportFormat::Csv,
         module_roots: vec!["src".into(), "tests".into()],
@@ -246,8 +253,8 @@ fn export_settings_fully_populated_roundtrip() {
         meta: false,
         strip_prefix: Some("project/".into()),
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: ExportSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: ExportSettings = serde_json::from_str(&json)?;
     assert!(matches!(back.format, ExportFormat::Csv));
     assert_eq!(back.module_roots, vec!["src", "tests"]);
     assert_eq!(back.module_depth, 3);
@@ -257,6 +264,7 @@ fn export_settings_fully_populated_roundtrip() {
     assert!(matches!(back.redact, RedactMode::All));
     assert!(!back.meta);
     assert_eq!(back.strip_prefix.as_deref(), Some("project/"));
+    Ok(())
 }
 
 // =============================================================================
@@ -264,7 +272,7 @@ fn export_settings_fully_populated_roundtrip() {
 // =============================================================================
 
 #[test]
-fn toml_config_full_sections_roundtrip() {
+fn toml_config_full_sections_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [scan]
 paths = ["src", "lib"]
@@ -311,7 +319,7 @@ compress = true
 [badge]
 metric = "code"
 "#;
-    let config: TomlConfig = toml::from_str(toml_str).expect("parse full config");
+    let config: TomlConfig = toml::from_str(toml_str)?;
 
     // Verify scan section
     assert_eq!(
@@ -342,6 +350,7 @@ metric = "code"
 
     // Verify badge section
     assert_eq!(config.badge.metric.as_deref(), Some("code"));
+    Ok(())
 }
 
 // =============================================================================
@@ -349,27 +358,30 @@ metric = "code"
 // =============================================================================
 
 #[test]
-fn scan_config_deserialize_from_empty_toml() {
-    let cfg: ScanConfig = toml::from_str("").expect("empty TOML");
+fn scan_config_deserialize_from_empty_toml() -> Result<(), Box<dyn std::error::Error>> {
+    let cfg: ScanConfig = toml::from_str("")?;
     assert!(cfg.paths.is_none());
     assert!(cfg.exclude.is_none());
     assert!(cfg.hidden.is_none());
+    Ok(())
 }
 
 #[test]
-fn module_config_deserialize_from_empty_toml() {
-    let cfg: ModuleConfig = toml::from_str("").expect("empty TOML");
+fn module_config_deserialize_from_empty_toml() -> Result<(), Box<dyn std::error::Error>> {
+    let cfg: ModuleConfig = toml::from_str("")?;
     assert!(cfg.roots.is_none());
     assert!(cfg.depth.is_none());
     assert!(cfg.children.is_none());
+    Ok(())
 }
 
 #[test]
-fn context_config_deserialize_from_empty_toml() {
-    let cfg: ContextConfig = toml::from_str("").expect("empty TOML");
+fn context_config_deserialize_from_empty_toml() -> Result<(), Box<dyn std::error::Error>> {
+    let cfg: ContextConfig = toml::from_str("")?;
     assert!(cfg.budget.is_none());
     assert!(cfg.strategy.is_none());
     assert!(cfg.compress.is_none());
+    Ok(())
 }
 
 // =============================================================================
@@ -377,17 +389,18 @@ fn context_config_deserialize_from_empty_toml() {
 // =============================================================================
 
 #[test]
-fn cockpit_settings_custom_range_mode_roundtrip() {
+fn cockpit_settings_custom_range_mode_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let s = CockpitSettings {
         base: "v2.0.0".into(),
         head: "feature/new-api".into(),
         range_mode: "three-dot".into(),
         baseline: Some("baselines/v2.json".into()),
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: CockpitSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: CockpitSettings = serde_json::from_str(&json)?;
     assert_eq!(back.base, "v2.0.0");
     assert_eq!(back.head, "feature/new-api");
     assert_eq!(back.range_mode, "three-dot");
     assert_eq!(back.baseline.as_deref(), Some("baselines/v2.json"));
+    Ok(())
 }
