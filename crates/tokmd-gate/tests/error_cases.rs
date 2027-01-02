@@ -98,7 +98,7 @@ fn evaluate_missing_field_with_allow_missing_passes() {
 }
 
 #[test]
-fn evaluate_missing_field_without_allow_missing_fails() {
+fn evaluate_missing_field_without_allow_missing_fails() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = json!({"a": 1});
     let policy = make_policy(vec![make_rule(
         "check",
@@ -108,11 +108,16 @@ fn evaluate_missing_field_without_allow_missing_fails() {
     )]);
     let result = evaluate_policy(&receipt, &policy);
     assert!(!result.passed);
-    let msg = result.rule_results[0].message.as_deref().unwrap();
+    let msg = result
+        .rule_results
+        .first()
+        .and_then(|r| r.message.as_deref())
+        .ok_or("expected missing-pointer message")?;
     assert!(
         msg.contains("not found"),
         "error message should indicate missing pointer: {msg}"
     );
+    Ok(())
 }
 
 #[test]

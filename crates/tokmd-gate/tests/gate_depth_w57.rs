@@ -434,7 +434,7 @@ fn ratchet_warn_level_does_not_fail() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn policy_from_toml_multiple_rules() {
+fn policy_from_toml_multiple_rules() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 fail_fast = true
 allow_missing = false
@@ -452,15 +452,16 @@ op = "gte"
 value = 80
 level = "warn"
 "#;
-    let p = PolicyConfig::from_toml(toml).unwrap();
+    let p = PolicyConfig::from_toml(toml)?;
     assert!(p.fail_fast);
     assert!(!p.allow_missing);
     assert_eq!(p.rules.len(), 2);
     assert_eq!(p.rules[1].level, RuleLevel::Warn);
+    Ok(())
 }
 
 #[test]
-fn ratchet_from_toml() {
+fn ratchet_from_toml() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 allow_missing_baseline = true
 
@@ -471,10 +472,11 @@ max_value = 20.0
 level = "error"
 description = "Keep complexity low"
 "#;
-    let c = RatchetConfig::from_toml(toml).unwrap();
+    let c = RatchetConfig::from_toml(toml)?;
     assert!(c.allow_missing_baseline);
     assert_eq!(c.rules.len(), 1);
     assert_eq!(c.rules[0].max_value, Some(20.0));
+    Ok(())
 }
 
 #[test]
@@ -488,7 +490,7 @@ fn policy_from_toml_invalid() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn gate_result_serde_roundtrip() {
+fn gate_result_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let gr = GateResult::from_results(vec![RuleResult {
         name: "check".into(),
         passed: true,
@@ -497,14 +499,15 @@ fn gate_result_serde_roundtrip() {
         expected: "<= 100".into(),
         message: None,
     }]);
-    let json = serde_json::to_string(&gr).unwrap();
-    let parsed: GateResult = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&gr)?;
+    let parsed: GateResult = serde_json::from_str(&json)?;
     assert_eq!(parsed.passed, gr.passed);
     assert_eq!(parsed.rule_results.len(), 1);
+    Ok(())
 }
 
 #[test]
-fn ratchet_result_serde_roundtrip() {
+fn ratchet_result_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let rr = RatchetResult {
         rule: RatchetRule {
             pointer: "/complexity".into(),
@@ -519,14 +522,15 @@ fn ratchet_result_serde_roundtrip() {
         change_pct: Some(5.0),
         message: "OK".into(),
     };
-    let json = serde_json::to_string(&rr).unwrap();
-    let parsed: RatchetResult = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&rr)?;
+    let parsed: RatchetResult = serde_json::from_str(&json)?;
     assert_eq!(parsed.current_value, 10.5);
     assert!(parsed.passed);
+    Ok(())
 }
 
 #[test]
-fn rule_operator_serde_roundtrip() {
+fn rule_operator_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let ops = [
         RuleOperator::Gt,
         RuleOperator::Gte,
@@ -539,19 +543,21 @@ fn rule_operator_serde_roundtrip() {
         RuleOperator::Exists,
     ];
     for op in &ops {
-        let json = serde_json::to_value(op).unwrap();
-        let parsed: RuleOperator = serde_json::from_value(json).unwrap();
+        let json = serde_json::to_value(op)?;
+        let parsed: RuleOperator = serde_json::from_value(json)?;
         assert_eq!(&parsed, op);
     }
+    Ok(())
 }
 
 #[test]
-fn rule_level_serde_roundtrip() {
+fn rule_level_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     for level in &[RuleLevel::Error, RuleLevel::Warn] {
-        let json = serde_json::to_value(level).unwrap();
-        let parsed: RuleLevel = serde_json::from_value(json).unwrap();
+        let json = serde_json::to_value(level)?;
+        let parsed: RuleLevel = serde_json::from_value(json)?;
         assert_eq!(&parsed, level);
     }
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════

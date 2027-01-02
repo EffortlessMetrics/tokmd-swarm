@@ -527,11 +527,12 @@ fn same_input_same_output_property() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn parse_empty_toml_gives_default_policy() {
-    let p = PolicyConfig::from_toml("").unwrap();
+fn parse_empty_toml_gives_default_policy() -> Result<(), Box<dyn std::error::Error>> {
+    let p = PolicyConfig::from_toml("")?;
     assert!(p.rules.is_empty());
     assert!(!p.fail_fast);
     assert!(!p.allow_missing);
+    Ok(())
 }
 
 #[test]
@@ -541,7 +542,7 @@ fn parse_invalid_toml_returns_error() {
 }
 
 #[test]
-fn parse_multiple_rules_toml() {
+fn parse_multiple_rules_toml() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 fail_fast = true
 allow_missing = true
@@ -558,21 +559,23 @@ pointer = "/b"
 op = "eq"
 value = "hello"
 "#;
-    let p = PolicyConfig::from_toml(toml).unwrap();
+    let p = PolicyConfig::from_toml(toml)?;
     assert!(p.fail_fast);
     assert!(p.allow_missing);
     assert_eq!(p.rules.len(), 2);
     assert_eq!(p.rules[0].op, RuleOperator::Lte);
     assert_eq!(p.rules[1].op, RuleOperator::Eq);
+    Ok(())
 }
 
 #[test]
-fn parse_ratchet_config_empty_toml() {
-    let cfg = RatchetConfig::from_toml("").unwrap();
+fn parse_ratchet_config_empty_toml() -> Result<(), Box<dyn std::error::Error>> {
+    let cfg = RatchetConfig::from_toml("")?;
     assert!(cfg.rules.is_empty());
     assert!(!cfg.fail_fast);
     assert!(!cfg.allow_missing_baseline);
     assert!(!cfg.allow_missing_current);
+    Ok(())
 }
 
 #[test]
@@ -771,14 +774,15 @@ fn ratchet_gate_result_empty_passes() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn custom_message_appears_on_failure() {
+fn custom_message_appears_on_failure() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = json!({"v": 100});
     let mut r = rule("r", "/v", RuleOperator::Lt, json!(10));
     r.message = Some("Custom failure message".into());
     let result = evaluate_policy(&receipt, &policy(vec![r]));
-    let rr = &result.rule_results[0];
+    let rr = result.rule_results.first().ok_or("expected rule result")?;
     assert!(!rr.passed);
     assert_eq!(rr.message.as_deref(), Some("Custom failure message"));
+    Ok(())
 }
 
 #[test]
@@ -937,20 +941,21 @@ fn string_eq_comparison_exact() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn policy_config_serde_roundtrip() {
+fn policy_config_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let p = policy(vec![
         rule("r1", "/a", RuleOperator::Lte, json!(100)),
         rule("r2", "/b", RuleOperator::Eq, json!("test")),
     ]);
-    let json_str = serde_json::to_string(&p).unwrap();
-    let p2: PolicyConfig = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&p)?;
+    let p2: PolicyConfig = serde_json::from_str(&json_str)?;
     assert_eq!(p2.rules.len(), 2);
     assert_eq!(p2.rules[0].name, "r1");
     assert_eq!(p2.rules[1].name, "r2");
+    Ok(())
 }
 
 #[test]
-fn gate_result_serde_roundtrip() {
+fn gate_result_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let g = GateResult::from_results(vec![RuleResult {
         name: "test".into(),
         passed: true,
@@ -959,10 +964,11 @@ fn gate_result_serde_roundtrip() {
         expected: "/x <= 100".into(),
         message: None,
     }]);
-    let json_str = serde_json::to_string(&g).unwrap();
-    let g2: GateResult = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&g)?;
+    let g2: GateResult = serde_json::from_str(&json_str)?;
     assert_eq!(g2.passed, g.passed);
     assert_eq!(g2.rule_results.len(), 1);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

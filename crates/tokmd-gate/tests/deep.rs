@@ -44,7 +44,19 @@ fn eval_single(receipt: &serde_json::Value, rule: &PolicyRule) -> RuleResult {
         allow_missing: false,
     };
     let result = evaluate_policy(receipt, &policy);
-    result.rule_results.into_iter().next().unwrap()
+    assert_eq!(result.rule_results.len(), 1);
+    result
+        .rule_results
+        .into_iter()
+        .next()
+        .unwrap_or(RuleResult {
+            name: rule.name.clone(),
+            passed: false,
+            level: rule.level,
+            actual: None,
+            expected: String::new(),
+            message: Some("missing rule result".into()),
+        })
 }
 
 fn make_ratchet_rule(
@@ -847,7 +859,7 @@ mod ratchet_deep {
     }
 
     #[test]
-    fn ratchet_percentage_calculation_accuracy() {
+    fn ratchet_percentage_calculation_accuracy() -> Result<(), Box<dyn std::error::Error>> {
         let baseline = json!({"val": 200.0});
         let current = json!({"val": 210.0}); // 5% increase
 
@@ -860,11 +872,15 @@ mod ratchet_deep {
         let result = evaluate_ratchet_policy(&config, &baseline, &current);
         assert!(result.passed);
 
-        let rr = &result.ratchet_results[0];
+        let rr = result
+            .ratchet_results
+            .first()
+            .ok_or("expected ratchet result")?;
         assert_eq!(rr.baseline_value, Some(200.0));
         assert_eq!(rr.current_value, 210.0);
-        let pct = rr.change_pct.unwrap();
+        let pct = rr.change_pct.ok_or("expected change_pct")?;
         assert!((pct - 5.0).abs() < 0.001, "Expected ~5%, got {}", pct);
+        Ok(())
     }
 
     #[test]
@@ -947,7 +963,7 @@ mod serde_deep {
     use super::*;
 
     #[test]
-    fn policy_rule_all_operators_roundtrip_json() {
+    fn policy_rule_all_operators_roundtrip_json() -> Result<(), Box<dyn std::error::Error>> {
         let operators = [
             RuleOperator::Gt,
             RuleOperator::Gte,
@@ -960,23 +976,25 @@ mod serde_deep {
             RuleOperator::Exists,
         ];
         for op in &operators {
-            let json_str = serde_json::to_string(op).unwrap();
-            let back: RuleOperator = serde_json::from_str(&json_str).unwrap();
+            let json_str = serde_json::to_string(op)?;
+            let back: RuleOperator = serde_json::from_str(&json_str)?;
             assert_eq!(*op, back, "roundtrip failed for {:?}", op);
         }
+        Ok(())
     }
 
     #[test]
-    fn rule_level_roundtrip_json() {
+    fn rule_level_roundtrip_json() -> Result<(), Box<dyn std::error::Error>> {
         for level in &[RuleLevel::Error, RuleLevel::Warn] {
-            let json_str = serde_json::to_string(level).unwrap();
-            let back: RuleLevel = serde_json::from_str(&json_str).unwrap();
+            let json_str = serde_json::to_string(level)?;
+            let back: RuleLevel = serde_json::from_str(&json_str)?;
             assert_eq!(*level, back);
         }
+        Ok(())
     }
 
     #[test]
-    fn full_policy_config_roundtrip_toml_json() {
+    fn full_policy_config_roundtrip_toml_json() -> Result<(), Box<dyn std::error::Error>> {
         let toml = r#"
 fail_fast = true
 allow_missing = true
@@ -997,11 +1015,11 @@ op = "in"
 values = ["x", "y"]
 level = "warn"
 "#;
-        let config = PolicyConfig::from_toml(toml).unwrap();
+        let config = PolicyConfig::from_toml(toml)?;
 
         // Roundtrip through JSON
-        let json_str = serde_json::to_string(&config).unwrap();
-        let back: PolicyConfig = serde_json::from_str(&json_str).unwrap();
+        let json_str = serde_json::to_string(&config)?;
+        let back: PolicyConfig = serde_json::from_str(&json_str)?;
 
         assert_eq!(back.fail_fast, config.fail_fast);
         assert_eq!(back.allow_missing, config.allow_missing);
@@ -1011,10 +1029,11 @@ level = "warn"
         assert!(back.rules[0].negate);
         assert_eq!(back.rules[1].op, RuleOperator::In);
         assert_eq!(back.rules[1].level, RuleLevel::Warn);
+        Ok(())
     }
 
     #[test]
-    fn ratchet_config_roundtrip_toml_json() {
+    fn ratchet_config_roundtrip_toml_json() -> Result<(), Box<dyn std::error::Error>> {
         let toml = r#"
 fail_fast = false
 allow_missing_baseline = true
@@ -1027,9 +1046,9 @@ max_value = 20.0
 level = "error"
 description = "Keep it low"
 "#;
-        let config = RatchetConfig::from_toml(toml).unwrap();
-        let json_str = serde_json::to_string(&config).unwrap();
-        let back: RatchetConfig = serde_json::from_str(&json_str).unwrap();
+        let config = RatchetConfig::from_toml(toml)?;
+        let json_str = serde_json::to_string(&config)?;
+        let back: RatchetConfig = serde_json::from_str(&json_str)?;
 
         assert_eq!(back.rules.len(), 1);
         assert!(back.allow_missing_baseline);
@@ -1037,10 +1056,11 @@ description = "Keep it low"
         assert_eq!(back.rules[0].max_increase_pct, Some(5.0));
         assert_eq!(back.rules[0].max_value, Some(20.0));
         assert_eq!(back.rules[0].description.as_deref(), Some("Keep it low"));
+        Ok(())
     }
 
     #[test]
-    fn gate_result_with_mixed_results_roundtrip() {
+    fn gate_result_with_mixed_results_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
         let gate = GateResult::from_results(vec![
             RuleResult {
                 name: "pass_err".into(),
@@ -1068,12 +1088,13 @@ description = "Keep it low"
             },
         ]);
 
-        let json_str = serde_json::to_string(&gate).unwrap();
-        let back: GateResult = serde_json::from_str(&json_str).unwrap();
+        let json_str = serde_json::to_string(&gate)?;
+        let back: GateResult = serde_json::from_str(&json_str)?;
         assert!(!back.passed);
         assert_eq!(back.errors, 1);
         assert_eq!(back.warnings, 1);
         assert_eq!(back.rule_results.len(), 3);
+        Ok(())
     }
 }
 
@@ -1086,7 +1107,7 @@ mod ratchet_file {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
-    fn ratchet_config_from_file_roundtrip() {
+    fn ratchet_config_from_file_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
         let toml = r#"
 fail_fast = true
 allow_missing_baseline = false
@@ -1098,14 +1119,11 @@ max_increase_pct = 15.0
 level = "warn"
 description = "LOC growth"
 "#;
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let path = std::env::temp_dir().join(format!("tokmd-gate-ratchet-deep-{nanos}.toml"));
-        std::fs::write(&path, toml).unwrap();
+        std::fs::write(&path, toml)?;
 
-        let config = RatchetConfig::from_file(&path).unwrap();
+        let config = RatchetConfig::from_file(&path)?;
         let _ = std::fs::remove_file(&path);
 
         assert!(config.fail_fast);
@@ -1114,6 +1132,7 @@ description = "LOC growth"
         assert_eq!(config.rules.len(), 1);
         assert_eq!(config.rules[0].pointer, "/loc");
         assert_eq!(config.rules[0].level, RuleLevel::Warn);
+        Ok(())
     }
 }
 

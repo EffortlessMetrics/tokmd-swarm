@@ -386,7 +386,7 @@ fn ratchet_gate_result_empty_passes() {
 // =========================================================================
 
 #[test]
-fn policy_config_from_toml_multiple_rules() {
+fn policy_config_from_toml_multiple_rules() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 fail_fast = true
 allow_missing = true
@@ -403,17 +403,18 @@ pointer = "/b"
 op = "exists"
 level = "warn"
 "#;
-    let cfg = PolicyConfig::from_toml(toml).unwrap();
+    let cfg = PolicyConfig::from_toml(toml)?;
     assert!(cfg.fail_fast);
     assert!(cfg.allow_missing);
     assert_eq!(cfg.rules.len(), 2);
     assert_eq!(cfg.rules[0].op, RuleOperator::Gt);
     assert_eq!(cfg.rules[1].op, RuleOperator::Exists);
     assert_eq!(cfg.rules[1].level, RuleLevel::Warn);
+    Ok(())
 }
 
 #[test]
-fn ratchet_config_from_toml_with_max_value() {
+fn ratchet_config_from_toml_with_max_value() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 allow_missing_baseline = true
 allow_missing_current = true
@@ -424,7 +425,7 @@ max_value = 50.0
 level = "error"
 description = "absolute ceiling"
 "#;
-    let cfg = RatchetConfig::from_toml(toml).unwrap();
+    let cfg = RatchetConfig::from_toml(toml)?;
     assert!(cfg.allow_missing_baseline);
     assert!(cfg.allow_missing_current);
     assert_eq!(cfg.rules[0].max_value, Some(50.0));
@@ -432,6 +433,7 @@ description = "absolute ceiling"
         cfg.rules[0].description.as_deref(),
         Some("absolute ceiling")
     );
+    Ok(())
 }
 
 // =========================================================================

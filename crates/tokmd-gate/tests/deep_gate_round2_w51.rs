@@ -83,7 +83,7 @@ fn eval_ratchet(
 // =========================================================================
 
 #[test]
-fn toml_policy_single_rule_pass() {
+fn toml_policy_single_rule_pass() -> Result<(), Box<dyn std::error::Error>> {
     let policy = PolicyConfig::from_toml(
         r#"
 [[rules]]
@@ -92,16 +92,16 @@ pointer = "/tokens"
 op = "lte"
 value = 1000
 "#,
-    )
-    .unwrap();
+    )?;
     let receipt = json!({"tokens": 500});
     let result = evaluate_policy(&receipt, &policy);
     assert!(result.passed);
     assert_eq!(result.errors, 0);
+    Ok(())
 }
 
 #[test]
-fn toml_policy_single_rule_fail() {
+fn toml_policy_single_rule_fail() -> Result<(), Box<dyn std::error::Error>> {
     let policy = PolicyConfig::from_toml(
         r#"
 [[rules]]
@@ -110,16 +110,16 @@ pointer = "/tokens"
 op = "lte"
 value = 100
 "#,
-    )
-    .unwrap();
+    )?;
     let receipt = json!({"tokens": 500});
     let result = evaluate_policy(&receipt, &policy);
     assert!(!result.passed);
     assert_eq!(result.errors, 1);
+    Ok(())
 }
 
 #[test]
-fn toml_policy_multiple_rules_mixed() {
+fn toml_policy_multiple_rules_mixed() -> Result<(), Box<dyn std::error::Error>> {
     let policy = PolicyConfig::from_toml(
         r#"
 [[rules]]
@@ -134,16 +134,16 @@ pointer = "/files"
 op = "gte"
 value = 5
 "#,
-    )
-    .unwrap();
+    )?;
     let receipt = json!({"tokens": 500, "files": 3});
     let result = evaluate_policy(&receipt, &policy);
     assert!(!result.passed);
     assert_eq!(result.errors, 1); // files < 5 fails
+    Ok(())
 }
 
 #[test]
-fn toml_policy_fail_fast_stops_on_first_error() {
+fn toml_policy_fail_fast_stops_on_first_error() -> Result<(), Box<dyn std::error::Error>> {
     let policy = PolicyConfig::from_toml(
         r#"
 fail_fast = true
@@ -160,17 +160,17 @@ pointer = "/b"
 op = "eq"
 value = 999
 "#,
-    )
-    .unwrap();
+    )?;
     let receipt = json!({"a": 1, "b": 2});
     let result = evaluate_policy(&receipt, &policy);
     assert!(!result.passed);
     // fail_fast should stop after first error
     assert_eq!(result.rule_results.len(), 1);
+    Ok(())
 }
 
 #[test]
-fn toml_policy_allow_missing_treats_absent_as_pass() {
+fn toml_policy_allow_missing_treats_absent_as_pass() -> Result<(), Box<dyn std::error::Error>> {
     let policy = PolicyConfig::from_toml(
         r#"
 allow_missing = true
@@ -181,15 +181,15 @@ pointer = "/nonexistent"
 op = "lte"
 value = 100
 "#,
-    )
-    .unwrap();
+    )?;
     let receipt = json!({"tokens": 42});
     let result = evaluate_policy(&receipt, &policy);
     assert!(result.passed);
+    Ok(())
 }
 
 #[test]
-fn toml_ratchet_config_parse() {
+fn toml_ratchet_config_parse() -> Result<(), Box<dyn std::error::Error>> {
     let config = RatchetConfig::from_toml(
         r#"
 fail_fast = true
@@ -203,13 +203,13 @@ max_value = 50.0
 level = "error"
 description = "Complexity must not regress"
 "#,
-    )
-    .unwrap();
+    )?;
     assert!(config.fail_fast);
     assert!(config.allow_missing_baseline);
     assert!(!config.allow_missing_current);
     assert_eq!(config.rules.len(), 1);
     assert_eq!(config.rules[0].pointer, "/complexity");
+    Ok(())
 }
 
 // =========================================================================
@@ -609,7 +609,7 @@ fn pointer_invalid_no_leading_slash() {
 // =========================================================================
 
 #[test]
-fn gate_result_deterministic_json() {
+fn gate_result_deterministic_json() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = json!({"tokens": 500, "files": 10, "complexity": 8.5});
     let rules = vec![
         rule("max_tokens", "/tokens", RuleOperator::Lte, json!(1000)),
@@ -624,16 +624,17 @@ fn gate_result_deterministic_json() {
     let r1 = eval(&receipt, rules.clone());
     let r2 = eval(&receipt, rules);
 
-    let j1 = serde_json::to_string(&r1).unwrap();
-    let j2 = serde_json::to_string(&r2).unwrap();
+    let j1 = serde_json::to_string(&r1)?;
+    let j2 = serde_json::to_string(&r2)?;
     assert_eq!(
         j1, j2,
         "Same inputs must produce identical gate result JSON"
     );
+    Ok(())
 }
 
 #[test]
-fn ratchet_result_deterministic_json() {
+fn ratchet_result_deterministic_json() -> Result<(), Box<dyn std::error::Error>> {
     let baseline = json!({"complexity": 10.0, "tokens": 500});
     let current = json!({"complexity": 10.5, "tokens": 520});
     let rules = vec![
@@ -643,28 +644,30 @@ fn ratchet_result_deterministic_json() {
     let r1 = eval_ratchet(rules.clone(), &baseline, &current);
     let r2 = eval_ratchet(rules, &baseline, &current);
 
-    let j1 = serde_json::to_string(&r1).unwrap();
-    let j2 = serde_json::to_string(&r2).unwrap();
+    let j1 = serde_json::to_string(&r1)?;
+    let j2 = serde_json::to_string(&r2)?;
     assert_eq!(j1, j2);
+    Ok(())
 }
 
 #[test]
-fn gate_result_serde_roundtrip() {
+fn gate_result_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = json!({"tokens": 500});
     let result = eval(
         &receipt,
         vec![rule("check", "/tokens", RuleOperator::Lte, json!(1000))],
     );
-    let json = serde_json::to_string(&result).unwrap();
-    let back: GateResult = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&result)?;
+    let back: GateResult = serde_json::from_str(&json)?;
     assert_eq!(back.passed, result.passed);
     assert_eq!(back.errors, result.errors);
     assert_eq!(back.warnings, result.warnings);
     assert_eq!(back.rule_results.len(), result.rule_results.len());
+    Ok(())
 }
 
 #[test]
-fn ratchet_gate_result_serde_roundtrip() {
+fn ratchet_gate_result_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let baseline = json!({"complexity": 10.0});
     let current = json!({"complexity": 10.5});
     let result = eval_ratchet(
@@ -672,11 +675,12 @@ fn ratchet_gate_result_serde_roundtrip() {
         &baseline,
         &current,
     );
-    let json = serde_json::to_string(&result).unwrap();
-    let back: RatchetGateResult = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&result)?;
+    let back: RatchetGateResult = serde_json::from_str(&json)?;
     assert_eq!(back.passed, result.passed);
     assert_eq!(back.errors, result.errors);
     assert_eq!(back.ratchet_results.len(), result.ratchet_results.len());
+    Ok(())
 }
 
 // =========================================================================

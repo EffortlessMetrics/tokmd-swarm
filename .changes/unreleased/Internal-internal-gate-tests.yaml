@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Check for missing rules and results when testing gate and ratchet behavior."

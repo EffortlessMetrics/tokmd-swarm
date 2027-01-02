@@ -330,11 +330,12 @@ fn gate_numeric_op_on_string_fails() {
 // ── PolicyConfig parsing edge cases ──────────────────────────────────
 
 #[test]
-fn policy_config_from_toml_empty() {
-    let policy = PolicyConfig::from_toml("").unwrap();
+fn policy_config_from_toml_empty() -> Result<(), Box<dyn std::error::Error>> {
+    let policy = PolicyConfig::from_toml("")?;
     assert!(policy.rules.is_empty());
     assert!(!policy.fail_fast);
     assert!(!policy.allow_missing);
+    Ok(())
 }
 
 #[test]

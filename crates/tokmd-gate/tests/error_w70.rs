@@ -67,7 +67,8 @@ fn pointer_with_out_of_bounds_array_index_returns_none() {
 }
 
 #[test]
-fn rule_on_missing_pointer_fails_when_allow_missing_false() {
+fn rule_on_missing_pointer_fails_when_allow_missing_false() -> Result<(), Box<dyn std::error::Error>>
+{
     let receipt = json!({"tokens": 100});
     let result = eval(
         &receipt,
@@ -81,11 +82,16 @@ fn rule_on_missing_pointer_fails_when_allow_missing_false() {
     assert!(!result.passed);
     assert_eq!(result.errors, 1);
     // The rule result should mention the pointer not being found
-    let msg = result.rule_results[0].message.as_deref().unwrap_or("");
+    let msg = result
+        .rule_results
+        .first()
+        .and_then(|r| r.message.as_deref())
+        .unwrap_or("");
     assert!(
         msg.contains("not found"),
         "error message should mention 'not found', got: {msg}"
     );
+    Ok(())
 }
 
 #[test]
