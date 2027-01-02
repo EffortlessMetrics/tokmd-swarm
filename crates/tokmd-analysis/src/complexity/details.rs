@@ -59,12 +59,12 @@ pub(super) fn extract_function_details(lang: &str, text: &str) -> Vec<FunctionCo
                 None
             };
 
-            let signature = if mapped_lang == "rust" {
-                crate::source_complexity::rust_signature(signature).unwrap_or(signature)
+            let param_count = if mapped_lang == "rust" {
+                rust::parameter_count(&fn_text, &name)
             } else {
-                signature
+                let count = count_params(signature);
+                (count > 0).then_some(count)
             };
-            let param_count = count_params(signature);
 
             Some(FunctionComplexityDetail {
                 name,
@@ -74,11 +74,7 @@ pub(super) fn extract_function_details(lang: &str, text: &str) -> Vec<FunctionCo
                 cyclomatic,
                 cognitive,
                 max_nesting,
-                param_count: if param_count > 0 {
-                    Some(param_count)
-                } else {
-                    None
-                },
+                param_count,
             })
         })
         .collect()
