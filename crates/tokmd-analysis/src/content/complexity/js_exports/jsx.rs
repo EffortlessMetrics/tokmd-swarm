@@ -4,7 +4,14 @@
 pub(super) struct Markup {
     typescript: bool,
     member_start: bool,
+    block_next: bool,
+    groups: Vec<Group>,
     stack: Vec<Part>,
+}
+
+enum Group {
+    Members,
+    ExpressionsOrStatements,
 }
 
 enum Part {
@@ -19,14 +26,41 @@ impl Markup {
         matches!(language, "jsx" | "tsx").then_some(Self {
             typescript: language == "tsx",
             member_start: false,
+            block_next: false,
+            groups: Vec::new(),
             stack: Vec::new(),
         })
     }
 
     pub(super) fn observe(&mut self, token: &[u8]) {
-        // A call signature with a return colon belongs to an interface or
-        // object type. In an embedded JSX expression, braces introduce a value.
-        self.member_start = self.stack.is_empty() && matches!(token, b"{" | b"," | b";");
+        if !self.typescript {
+            return;
+        }
+        // In TSX a colon can finish a call or construct signature inside
+        // a type member list. A comma in an array or call cannot introduce
+        // such a member. Restore the enclosing group on every close.
+        match token {
+            b"(" | b"[" => self.groups.push(Group::ExpressionsOrStatements),
+            b"{" if self.block_next || matches!(self.stack.last(), Some(Part::Expr(1))) => {
+                self.groups.push(Group::ExpressionsOrStatements)
+            }
+            b"{" => self.groups.push(Group::Members),
+            b")" | b"]" | b"}" => {
+                self.groups.pop();
+            }
+            _ => {}
+        }
+        self.block_next = matches!(token, b")" | b"do" | b"else" | b"try" | b"finally");
+        self.member_start = matches!(self.groups.last(), Some(Group::Members))
+            && matches!(token, b"{" | b"," | b";" | b"new");
+    }
+
+    pub(super) fn enter_body(&mut self) {
+        // A return annotation can separate the parameter list and body.
+        if let Some(group) = self.groups.last_mut() {
+            *group = Group::ExpressionsOrStatements;
+        }
+        self.member_start = false;
     }
 
     pub(super) fn outside_code(&self) -> bool {

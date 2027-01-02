@@ -449,3 +449,52 @@ fn tsx_text_after_a_return_or_assignment_is_not_an_interface_member() {
         &[("Wall", 1, 1), ("keep", 2, 2)],
     );
 }
+
+#[test]
+fn generic_constructors_and_nested_type_members_stay_in_code() {
+    for declaration in [
+        "interface Factory { new <T>(initial: T): T; }",
+        "type Factory = { new <T>(initial: T): T };",
+        "interface Factory extends Base { new <T>(): T; }",
+        "type Factory = { tuple: [number, string], new <T>(initial: T): T };",
+        "type Factory = { make: { <T>(): T }, <T>(item: T): T };",
+    ] {
+        let source = format!(
+            "{declaration}\nexport function create(make: Factory) {{ return new make(1); }}"
+        );
+        check("TSX", &source, &[("create", 2, 2)]);
+    }
+    check(
+        "TSX",
+        "export function create(make: { new <T>(initial: T): T }) { return new make(1); }\nfunction keep() {}",
+        &[("create", 1, 1), ("keep", 2, 2)],
+    );
+}
+
+#[test]
+fn value_list_separators_do_not_start_type_members() {
+    for value in [
+        "[null, <b>(UTC): https://example.org</b>]",
+        "choose(false, <b>(UTC): https://example.org</b>)",
+        "choose({a: [1, 2]}, <b>(UTC): https://example.org</b>)",
+        "[[0], <T>(time: now): https://example.org</T>]",
+        "wrap([1, <T>(): https://example.org</T>])",
+    ] {
+        let source = format!("export function Label() {{ return {value}; }}\nfunction keep() {{}}");
+        check("TSX", &source, &[("Label", 1, 1), ("keep", 2, 2)]);
+    }
+}
+
+#[test]
+fn a_statement_block_is_not_a_type_member_list() {
+    check(
+        "TSX",
+        "export function Widget() { consume(); <b>(UTC): https://example.org</b>; }\nfunction keep() {}",
+        &[("Widget", 1, 1), ("keep", 2, 2)],
+    );
+    check(
+        "TSX",
+        "export function Widget(show: boolean) { if (show) { <T>(info): https://example.org</T>; } }\nfunction keep() {}",
+        &[("Widget", 1, 1), ("keep", 2, 2)],
+    );
+}

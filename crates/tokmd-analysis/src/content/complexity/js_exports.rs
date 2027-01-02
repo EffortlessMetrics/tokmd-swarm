@@ -76,6 +76,9 @@ impl Exports {
             while let Some(token) = self.lexer.token(&mut input, following) {
                 if depth == 0 {
                     if signature.opens_body(token) {
+                        if let Some(jsx) = &mut self.lexer.jsx {
+                            jsx.enter_body();
+                        }
                         depth = 1;
                     } else if token == b";" && signature.nested.is_empty() {
                         self.lexer.finish(input, following);
