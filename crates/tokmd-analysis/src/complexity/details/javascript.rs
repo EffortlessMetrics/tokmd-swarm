@@ -1,12 +1,25 @@
 //! JavaScript and TypeScript function span detection for complexity details.
 
 use super::find_brace_end_at;
+use crate::content::complexity::js_exports::Exports;
 
 pub(in crate::complexity) fn detect_fn_spans_js(lines: &[&str]) -> Vec<(usize, usize, String)> {
+    detect_js_spans(lines, "javascript")
+}
+
+pub(super) fn detect_js_spans(lines: &[&str], language: &str) -> Vec<(usize, usize, String)> {
     let mut spans = Vec::new();
+    let mut exports = Exports::new(language);
     let mut i = 0;
     while let Some(line) = lines.get(i) {
         let trimmed = line.trim();
+        if let Some(export) = exports.at(lines, i) {
+            if let Some(name) = export.name {
+                spans.push((i, export.end, name.to_owned()));
+            }
+            i = export.end + 1;
+            continue;
+        }
         let is_fn = trimmed.starts_with("function ")
             || trimmed.starts_with("async function ")
             || trimmed.starts_with("export function ")
