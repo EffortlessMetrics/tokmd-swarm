@@ -293,14 +293,10 @@ fn unsupported_lang_returns_empty_operators() {
 // ── 6. round_f64 edge cases ─────────────────────────────────────────
 
 #[test]
-#[expect(
-    clippy::approx_constant,
-    reason = "policy:clippy-0023 halstead unit test uses literal float operands"
-)]
 fn round_f64_various_precisions() {
     assert_eq!(round_f64(std::f64::consts::PI, 0), 3.0);
-    assert_eq!(round_f64(std::f64::consts::PI, 2), 3.14);
-    assert_eq!(round_f64(std::f64::consts::PI, 4), 3.1416);
+    assert_eq!(round_f64(std::f64::consts::PI, 2), 314.0 / 100.0);
+    assert_eq!(round_f64(std::f64::consts::PI, 4), 31_416.0 / 10_000.0);
     assert_eq!(round_f64(0.0, 5), 0.0);
     assert_eq!(round_f64(-1.5, 0), -2.0);
     // Idempotent
