@@ -22,11 +22,9 @@ pub(super) fn build_distribution_report(rows: &[&FileRow]) -> DistributionReport
     let count = sizes.len();
     let sum: usize = sizes.iter().sum();
     let mean = sum as f64 / count as f64;
-    let median = if count % 2 == 1 {
-        sizes[count / 2] as f64
-    } else {
-        (sizes[count / 2 - 1] as f64 + sizes[count / 2] as f64) / 2.0
-    };
+    // The two middle positions coincide when the count is odd.
+    let size_at = |index: usize| sizes.get(index).copied().unwrap_or(0) as f64;
+    let median = (size_at((count - 1) / 2) + size_at(count / 2)) / 2.0;
     let p90 = percentile(&sizes, 0.90);
     let p99 = percentile(&sizes, 0.99);
     let gini = gini_coefficient(&sizes);

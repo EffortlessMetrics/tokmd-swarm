@@ -52,7 +52,7 @@ pub fn sparkline(values: &[f64]) -> String {
         .map(|v| {
             let norm = ((v - min) / span).clamp(0.0, 1.0);
             let idx = (norm * (BARS.len() as f64 - 1.0)).round() as usize;
-            BARS[idx]
+            BARS.get(idx).copied().unwrap_or(MIDDLE_BAR)
         })
         .collect()
 }
