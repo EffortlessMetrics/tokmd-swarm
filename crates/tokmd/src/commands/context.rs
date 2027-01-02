@@ -238,6 +238,11 @@ fn write_selection(
 ) -> Result<()> {
     let selected = &select_result.selected;
     let (used_tokens, utilization) = context_pack::budget_usage(selected, budget);
+    let usage = context_pack::BudgetSummary {
+        budget,
+        used_tokens,
+        utilization,
+    };
 
     // Determine output destination for logging
     let output_destination = context_pack::determine_output_destination(args);
@@ -249,10 +254,7 @@ fn write_selection(
             bundle_dir,
             args,
             sources,
-            budget,
-            used_tokens,
-            utilization,
-            args.force,
+            usage,
             &destinations.excluded_paths,
             &destinations.excluded_patterns,
             select_result,
@@ -284,9 +286,7 @@ fn write_selection(
         context_pack::append_context_log_record(
             log_path,
             args,
-            budget,
-            used_tokens,
-            utilization,
+            usage,
             selected.len(),
             total_bytes,
             output_destination,

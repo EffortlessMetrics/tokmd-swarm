@@ -14,24 +14,6 @@ updated = "2026-06-23"
 # `policy:clippy-NNNN` id present in this file.
 
 [[exception]]
-id = "clippy-0001"
-lint = "clippy::too_many_arguments"
-path = "crates/tokmd/src/context_pack/output.rs"
-classification = "production"
-owner = "core/cli"
-reason = "Context log append records receipt metadata in one call site."
-expires = "2027-06-22"
-
-[[exception]]
-id = "clippy-0002"
-lint = "clippy::too_many_arguments"
-path = "crates/tokmd/src/context_pack/manifest.rs"
-classification = "production"
-owner = "core/cli"
-reason = "Bundle directory writer threads manifest fields at one boundary."
-expires = "2027-06-22"
-
-[[exception]]
 id = "clippy-0003"
 lint = "clippy::too_many_arguments"
 path = "crates/tokmd-analysis/src/near_dup/mod.rs"
