@@ -498,3 +498,50 @@ fn a_statement_block_is_not_a_type_member_list() {
         &[("Widget", 1, 1), ("keep", 2, 2)],
     );
 }
+
+#[test]
+fn a_render_callback_contains_statements_not_type_members() {
+    for expression in [
+        "<Box render={() => { return log(), <b>(UTC): https://example.org</b>; }} />",
+        "<Box render={(v: Date) => { return log(v), <b>(date): https://example.org</b>; }} />",
+        "<Box>{() => { return record(), <T>(state): https://example.org</T>; }}</Box>",
+    ] {
+        let source =
+            format!("export function Page() {{ return {expression}; }}\nfunction keep() {{}}");
+        check("TSX", &source, &[("Page", 1, 1), ("keep", 2, 2)]);
+    }
+}
+
+#[test]
+fn a_function_type_can_return_a_generic_member_list() {
+    check(
+        "TSX",
+        "type F = () => { <T>(): T };\nexport function create(fn: F) { return fn(); }",
+        &[("create", 2, 2)],
+    );
+    check(
+        "TSX",
+        "export function Page() { return <Box render={(fn: () => { <T>(): T }) => fn()} />; }\nfunction keep() {}",
+        &[("Page", 1, 1), ("keep", 2, 2)],
+    );
+}
+
+#[test]
+fn a_type_alias_is_not_an_arrow_implementation() {
+    for language in ["TypeScript", "TSX"] {
+        for alias in [
+            "type Mapper<T> = (value: T) => { result: T };",
+            "export type Mapper<T> = (value: T) => { result: T };",
+            "declare type Mapper<T>=(value:T) => { result: T };",
+        ] {
+            let source =
+                format!("{alias}\nexport function type(value: string) {{ return value; }}");
+            check(language, &source, &[("type", 2, 2)]);
+        }
+    }
+    check(
+        "JavaScript",
+        "export function type(value) { return { result: value }; }",
+        &[("type", 1, 1)],
+    );
+}

@@ -17,18 +17,32 @@ pub(crate) struct Export<'a> {
 #[derive(Default)]
 pub(crate) struct Exports {
     next: usize,
+    typescript: bool,
     lexer: Lexer,
 }
 
 impl Exports {
     pub(crate) fn new(language: &str) -> Self {
-        let mut exports = Self::default();
+        let mut exports = Self {
+            typescript: matches!(language, "typescript" | "tsx"),
+            ..Self::default()
+        };
         exports.lexer.jsx = jsx::Markup::new(language);
         exports
     }
 
     pub(crate) fn at<'a>(&mut self, lines: &[&'a str], start: usize) -> Option<Export<'a>> {
-        let name = export_name(lines.get(start)?)?;
+        let line = lines.get(start)?;
+        // An arrow returning an object type has no implementation. Keep the
+        // alias out of the ordinary JavaScript arrow fallback. The lexer still
+        // reads this line on its way to the next function export.
+        if self.typescript && type_alias(line) {
+            return Some(Export {
+                name: None,
+                end: start,
+            });
+        }
+        let name = export_name(line)?;
         for (offset, text) in lines.get(self.next..start)?.iter().enumerate() {
             let following = lines.get(self.next + offset + 1..).unwrap_or_default();
             self.lexer.finish(text.as_bytes(), following);
@@ -105,6 +119,23 @@ impl Exports {
             end: lines.len().saturating_sub(1),
         })
     }
+}
+
+fn type_alias(text: &str) -> bool {
+    let mut words = text.split_whitespace();
+    let mut first = words.next();
+    if first == Some("export") {
+        first = words.next();
+    }
+    if first == Some("declare") {
+        first = words.next();
+    }
+    first == Some("type")
+        && words
+            .next()
+            .and_then(|word| word.chars().next())
+            .is_some_and(|c| c.is_alphabetic() || matches!(c, '_' | '$'))
+        && text.contains('=')
 }
 
 pub(crate) fn export_name(text: &str) -> Option<&str> {

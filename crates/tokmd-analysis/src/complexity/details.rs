@@ -23,8 +23,8 @@ pub(super) fn extract_function_details(lang: &str, text: &str) -> Vec<FunctionCo
 
     let fn_spans: Vec<(usize, usize, String)> = match mapped_lang {
         "rust" => detect_fn_spans_rust(&lines),
-        "javascript" | "typescript" => detect_fn_spans_js(&lines),
-        "jsx" | "tsx" => javascript::detect_js_spans(&lines, mapped_lang),
+        "javascript" => detect_fn_spans_js(&lines),
+        "typescript" | "jsx" | "tsx" => javascript::detect_js_spans(&lines, mapped_lang),
         "python" => detect_fn_spans_python(&lines),
         "go" => detect_fn_spans_go(&lines),
         "c" | "c++" | "java" | "c#" | "php" => detect_fn_spans_c_style(&lines),

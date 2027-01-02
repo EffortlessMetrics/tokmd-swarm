@@ -11,6 +11,7 @@ pub(super) struct Markup {
 
 enum Group {
     Members,
+    JsxExpression,
     ExpressionsOrStatements,
 }
 
@@ -41,16 +42,20 @@ impl Markup {
         // such a member. Restore the enclosing group on every close.
         match token {
             b"(" | b"[" => self.groups.push(Group::ExpressionsOrStatements),
-            b"{" if self.block_next || matches!(self.stack.last(), Some(Part::Expr(1))) => {
-                self.groups.push(Group::ExpressionsOrStatements)
+            b"{" if matches!(self.stack.last(), Some(Part::Expr(1))) => {
+                self.groups.push(Group::JsxExpression)
             }
+            b"{" if self.block_next => self.groups.push(Group::ExpressionsOrStatements),
             b"{" => self.groups.push(Group::Members),
             b")" | b"]" | b"}" => {
                 self.groups.pop();
             }
             _ => {}
         }
-        self.block_next = matches!(token, b")" | b"do" | b"else" | b"try" | b"finally");
+        // A direct JSX callback starts a statement block. A nested arrow
+        // in its parameter type may instead return an object type.
+        self.block_next = matches!(token, b")" | b"do" | b"else" | b"try" | b"finally")
+            || (token == b"=>" && matches!(self.groups.last(), Some(Group::JsxExpression)));
         self.member_start = matches!(self.groups.last(), Some(Group::Members))
             && matches!(token, b"{" | b"," | b";" | b"new");
     }
