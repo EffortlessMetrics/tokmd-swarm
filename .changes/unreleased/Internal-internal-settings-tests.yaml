@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Propagate parsing and serialization errors in settings tests and check named views before reading them."

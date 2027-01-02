@@ -120,7 +120,7 @@ fn diff_settings_default_has_empty_refs() {
 // ── Serde roundtrips (JSON) ─────────────────────────────────────────
 
 #[test]
-fn roundtrip_module_settings_json() {
+fn roundtrip_module_settings_json() -> Result<(), Box<dyn std::error::Error>> {
     let s = ModuleSettings {
         top: 5,
         module_roots: vec!["src".into(), "lib".into()],
@@ -128,15 +128,16 @@ fn roundtrip_module_settings_json() {
         children: ChildIncludeMode::ParentsOnly,
         redact: Some(RedactMode::Paths),
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: ModuleSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: ModuleSettings = serde_json::from_str(&json)?;
     assert_eq!(back.top, 5);
     assert_eq!(back.module_depth, 4);
     assert_eq!(back.module_roots, vec!["src", "lib"]);
+    Ok(())
 }
 
 #[test]
-fn roundtrip_export_settings_all_fields() {
+fn roundtrip_export_settings_all_fields() -> Result<(), Box<dyn std::error::Error>> {
     let s = ExportSettings {
         format: ExportFormat::Csv,
         module_roots: vec!["packages".into()],
@@ -148,24 +149,26 @@ fn roundtrip_export_settings_all_fields() {
         meta: false,
         strip_prefix: Some("/repo/".into()),
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: ExportSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: ExportSettings = serde_json::from_str(&json)?;
     assert_eq!(back.min_code, 10);
     assert_eq!(back.max_rows, 500);
     assert!(!back.meta);
     assert_eq!(back.strip_prefix, Some("/repo/".into()));
+    Ok(())
 }
 
 #[test]
-fn roundtrip_diff_settings_json() {
+fn roundtrip_diff_settings_json() -> Result<(), Box<dyn std::error::Error>> {
     let s = DiffSettings {
         from: "v1.0.0".into(),
         to: "v2.0.0".into(),
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: DiffSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: DiffSettings = serde_json::from_str(&json)?;
     assert_eq!(back.from, "v1.0.0");
     assert_eq!(back.to, "v2.0.0");
+    Ok(())
 }
 
 // ── Clone / Debug ───────────────────────────────────────────────────
@@ -190,15 +193,16 @@ fn debug_format_contains_field_names() {
 // ── TOML parsing ────────────────────────────────────────────────────
 
 #[test]
-fn toml_empty_string_produces_defaults() {
-    let config = TomlConfig::parse("").unwrap();
+fn toml_empty_string_produces_defaults() -> Result<(), Box<dyn std::error::Error>> {
+    let config = TomlConfig::parse("")?;
     assert!(config.scan.hidden.is_none());
     assert!(config.module.depth.is_none());
     assert!(config.view.is_empty());
+    Ok(())
 }
 
 #[test]
-fn toml_full_scan_section() {
+fn toml_full_scan_section() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [scan]
 hidden = true
@@ -208,7 +212,7 @@ exclude = ["target", "node_modules"]
 config = "none"
 doc_comments = true
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.scan.hidden, Some(true));
     assert_eq!(config.scan.no_ignore, Some(true));
     assert_eq!(config.scan.no_ignore_parent, Some(false));
@@ -217,10 +221,11 @@ doc_comments = true
         Some(vec!["target".to_string(), "node_modules".to_string()])
     );
     assert_eq!(config.scan.doc_comments, Some(true));
+    Ok(())
 }
 
 #[test]
-fn toml_multiple_view_profiles() {
+fn toml_multiple_view_profiles() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [view.llm]
 format = "json"
@@ -232,18 +237,19 @@ format = "jsonl"
 top = 0
 compress = true
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.view.len(), 2);
-    let llm = config.view.get("llm").unwrap();
+    let llm = config.view.get("llm").ok_or("expected value")?;
     assert_eq!(llm.format.as_deref(), Some("json"));
     assert_eq!(llm.top, Some(20));
     assert_eq!(llm.budget.as_deref(), Some("128k"));
-    let ci = config.view.get("ci").unwrap();
+    let ci = config.view.get("ci").ok_or("expected value")?;
     assert_eq!(ci.compress, Some(true));
+    Ok(())
 }
 
 #[test]
-fn toml_analyze_section() {
+fn toml_analyze_section() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [analyze]
 preset = "deep"
@@ -253,16 +259,17 @@ max_files = 5000
 max_bytes = 10000000
 granularity = "file"
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.analyze.preset.as_deref(), Some("deep"));
     assert_eq!(config.analyze.window, Some(128000));
     assert_eq!(config.analyze.git, Some(true));
     assert_eq!(config.analyze.max_files, Some(5000));
     assert_eq!(config.analyze.granularity.as_deref(), Some("file"));
+    Ok(())
 }
 
 #[test]
-fn toml_gate_with_inline_rules() {
+fn toml_gate_with_inline_rules() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [gate]
 fail_fast = true
@@ -273,13 +280,14 @@ pointer = "/coverage"
 op = ">="
 value = 80.0
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.gate.fail_fast, Some(true));
-    let rules = config.gate.rules.as_ref().unwrap();
+    let rules = config.gate.rules.as_ref().ok_or("expected value")?;
     assert_eq!(rules.len(), 1);
     assert_eq!(rules[0].name, "min-coverage");
     assert_eq!(rules[0].pointer, "/coverage");
     assert_eq!(rules[0].op, ">=");
+    Ok(())
 }
 
 // ── Edge cases ──────────────────────────────────────────────────────
@@ -308,7 +316,7 @@ fn view_profile_all_none_by_default() {
 }
 
 #[test]
-fn toml_roundtrip_via_toml_crate() {
+fn toml_roundtrip_via_toml_crate() -> Result<(), Box<dyn std::error::Error>> {
     let config = TomlConfig::parse(
         r#"
 [scan]
@@ -320,11 +328,11 @@ depth = 3
 [analyze]
 preset = "health"
 "#,
-    )
-    .unwrap();
-    let serialized = toml::to_string(&config).unwrap();
-    let back: TomlConfig = toml::from_str(&serialized).unwrap();
+    )?;
+    let serialized = toml::to_string(&config)?;
+    let back: TomlConfig = toml::from_str(&serialized)?;
     assert_eq!(back.scan.hidden, Some(true));
     assert_eq!(back.module.depth, Some(3));
     assert_eq!(back.analyze.preset.as_deref(), Some("health"));
+    Ok(())
 }

@@ -73,42 +73,46 @@ fn cockpit_settings_default_values() {
 // ── Serde roundtrips ──────────────────────────────────────────────────
 
 #[test]
-fn scan_options_serde_roundtrip() {
+fn scan_options_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let opts = ScanOptions {
         excluded: vec!["target".into()],
         hidden: true,
         ..ScanOptions::default()
     };
-    let json = serde_json::to_string(&opts).unwrap();
-    let restored: ScanOptions = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&opts)?;
+    let restored: ScanOptions = serde_json::from_str(&json)?;
     assert_eq!(restored.excluded, vec!["target".to_string()]);
     assert!(restored.hidden);
+    Ok(())
 }
 
 #[test]
-fn lang_settings_serde_roundtrip() {
+fn lang_settings_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let s = LangSettings::default();
-    let json = serde_json::to_string(&s).unwrap();
-    let restored: LangSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let restored: LangSettings = serde_json::from_str(&json)?;
     assert_eq!(restored.top, s.top);
     assert_eq!(restored.files, s.files);
+    Ok(())
 }
 
 #[test]
-fn toml_config_default_construction() {
+fn toml_config_default_construction() -> Result<(), Box<dyn std::error::Error>> {
     let cfg = TomlConfig::default();
-    let toml_str = toml::to_string(&cfg).unwrap();
-    let restored: TomlConfig = toml::from_str(&toml_str).unwrap();
+    let toml_str = toml::to_string(&cfg)?;
+    let restored: TomlConfig = toml::from_str(&toml_str)?;
     // Round-trip through TOML produces equivalent defaults
     assert_eq!(
-        serde_json::to_string(&cfg).unwrap(),
-        serde_json::to_string(&restored).unwrap()
+        serde_json::to_string(&cfg)?,
+        serde_json::to_string(&restored)?
     );
+    Ok(())
 }
 
 #[test]
-fn toml_config_parse_empty_string() {
-    let cfg = TomlConfig::parse("").unwrap();
+fn toml_config_parse_empty_string() -> Result<(), Box<dyn std::error::Error>> {
+    let cfg = TomlConfig::parse("")?;
     // Parsing empty TOML yields defaults
     assert!(cfg.scan.paths.is_none());
+    Ok(())
 }
