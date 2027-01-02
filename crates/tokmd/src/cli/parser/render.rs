@@ -57,7 +57,7 @@ mod tests {
     use crate::cli::parser::{Cli, Commands};
 
     #[test]
-    fn render_requires_from_packets_and_preset() {
+    fn render_requires_from_packets_and_preset() -> anyhow::Result<()> {
         let cli = Cli::try_parse_from([
             "tokmd",
             "render",
@@ -65,15 +65,18 @@ mod tests {
             "./bundle",
             "--preset",
             "bun-ub-handoff",
-        ])
-        .unwrap();
-        match cli.command.unwrap() {
+        ])?;
+        match cli
+            .command
+            .ok_or_else(|| anyhow::anyhow!("expected a parsed subcommand"))?
+        {
             Commands::Render(args) => {
                 assert_eq!(args.from_packets, PathBuf::from("./bundle"));
                 assert_eq!(args.preset, PacketRenderPreset::BunUbHandoff);
                 assert!(args.output.is_none());
             }
-            other => panic!("unexpected command: {other:?}"),
+            other => anyhow::bail!("unexpected command: {other:?}"),
         }
+        Ok(())
     }
 }

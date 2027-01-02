@@ -231,8 +231,8 @@ mod tests {
     use crate::support::git_in as test_git;
     use std::collections::{BTreeMap, BTreeSet};
 
-    fn run_git(dir: &Path, args: &[&str]) {
-        let output = test_git(dir).args(args).output().unwrap();
+    fn run_git(dir: &Path, args: &[&str]) -> Result<()> {
+        let output = test_git(dir).args(args).output()?;
         assert!(
             output.status.success(),
             "git {:?} failed\nstdout: {}\nstderr: {}",
@@ -240,19 +240,21 @@ mod tests {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
+        Ok(())
     }
 
-    fn init_repo() -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        run_git(dir.path(), &["init", "-b", "main"]);
-        run_git(dir.path(), &["config", "user.email", "test@test.com"]);
-        run_git(dir.path(), &["config", "user.name", "Test"]);
-        dir
+    fn init_repo() -> Result<tempfile::TempDir> {
+        let dir = tempfile::tempdir()?;
+        run_git(dir.path(), &["init", "-b", "main"])?;
+        run_git(dir.path(), &["config", "user.email", "test@test.com"])?;
+        run_git(dir.path(), &["config", "user.name", "Test"])?;
+        Ok(dir)
     }
 
-    fn commit_all(dir: &Path, message: &str) {
-        run_git(dir, &["add", "."]);
-        run_git(dir, &["commit", "-m", message]);
+    fn commit_all(dir: &Path, message: &str) -> Result<()> {
+        run_git(dir, &["add", "."])?;
+        run_git(dir, &["commit", "-m", message])?;
+        Ok(())
     }
 
     #[test]
@@ -271,67 +273,68 @@ mod tests {
     }
 
     #[test]
-    fn collect_history_preserves_commit_metadata_and_limits_files() {
+    fn collect_history_preserves_commit_metadata_and_limits_files() -> Result<()> {
         if !git_available() {
-            return;
+            return Ok(());
         }
-        let dir = init_repo();
+        let dir = init_repo()?;
 
-        std::fs::write(dir.path().join("alpha.txt"), "alpha\n").unwrap();
-        std::fs::write(dir.path().join("beta.txt"), "beta\n").unwrap();
-        commit_all(dir.path(), "feat: add fixtures");
+        std::fs::write(dir.path().join("alpha.txt"), "alpha\n")?;
+        std::fs::write(dir.path().join("beta.txt"), "beta\n")?;
+        commit_all(dir.path(), "feat: add fixtures")?;
 
-        let commits = collect_history(dir.path(), None, Some(1)).unwrap();
+        let commits = collect_history(dir.path(), None, Some(1))?;
 
         assert_eq!(commits.len(), 1);
-        let commit = &commits[0];
+        let commit = commits.first().context("expected first commit")?;
         assert_eq!(commit.author, "test@test.com");
         assert_eq!(commit.subject, "feat: add fixtures");
         assert!(commit.hash.as_deref().is_some_and(|hash| hash.len() == 40));
         assert_eq!(commit.files.len(), 1);
         assert!(["alpha.txt", "beta.txt"].contains(&commit.files[0].as_str()));
+        Ok(())
     }
 
     #[test]
-    fn collect_history_respects_commit_and_file_limits() {
+    fn collect_history_respects_commit_and_file_limits() -> Result<()> {
         if !git_available() {
-            return;
+            return Ok(());
         }
-        let dir = init_repo();
+        let dir = init_repo()?;
 
-        std::fs::write(dir.path().join("first.txt"), "first\n").unwrap();
-        commit_all(dir.path(), "chore: first");
-        std::fs::write(dir.path().join("second.txt"), "second\n").unwrap();
-        std::fs::write(dir.path().join("third.txt"), "third\n").unwrap();
-        commit_all(dir.path(), "fix: second");
+        std::fs::write(dir.path().join("first.txt"), "first\n")?;
+        commit_all(dir.path(), "chore: first")?;
+        std::fs::write(dir.path().join("second.txt"), "second\n")?;
+        std::fs::write(dir.path().join("third.txt"), "third\n")?;
+        commit_all(dir.path(), "fix: second")?;
 
-        let commits = collect_history(dir.path(), Some(1), Some(0)).unwrap();
+        let commits = collect_history(dir.path(), Some(1), Some(0))?;
 
         assert_eq!(commits.len(), 1);
         assert_eq!(commits[0].subject, "fix: second");
         assert!(commits[0].files.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn get_added_lines_reports_new_line_numbers_per_file() {
+    fn get_added_lines_reports_new_line_numbers_per_file() -> Result<()> {
         if !git_available() {
-            return;
+            return Ok(());
         }
-        let dir = init_repo();
+        let dir = init_repo()?;
 
-        std::fs::create_dir(dir.path().join("src")).unwrap();
-        std::fs::write(dir.path().join("src/lib.rs"), "fn a() {}\nfn d() {}\n").unwrap();
-        commit_all(dir.path(), "base");
-        run_git(dir.path(), &["tag", "base"]);
+        std::fs::create_dir(dir.path().join("src"))?;
+        std::fs::write(dir.path().join("src/lib.rs"), "fn a() {}\nfn d() {}\n")?;
+        commit_all(dir.path(), "base")?;
+        run_git(dir.path(), &["tag", "base"])?;
 
         std::fs::write(
             dir.path().join("src/lib.rs"),
             "fn a() {}\nfn b() {}\nfn c() {}\nfn d() {}\n",
-        )
-        .unwrap();
-        commit_all(dir.path(), "add middle functions");
+        )?;
+        commit_all(dir.path(), "add middle functions")?;
 
-        let added = get_added_lines(dir.path(), "base", "HEAD", GitRangeMode::TwoDot).unwrap();
+        let added = get_added_lines(dir.path(), "base", "HEAD", GitRangeMode::TwoDot)?;
 
         let mut expected = BTreeMap::new();
         expected.insert(
@@ -339,6 +342,7 @@ mod tests {
             BTreeSet::from([2_usize, 3_usize]),
         );
         assert_eq!(added, expected);
+        Ok(())
     }
 }
 

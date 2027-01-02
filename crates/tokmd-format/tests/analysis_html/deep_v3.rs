@@ -274,7 +274,7 @@ fn render_escapes_single_quotes_in_lang() {
 }
 
 #[test]
-fn render_json_escapes_all_angle_brackets() {
+fn render_json_escapes_all_angle_brackets() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let files = vec![
         make_file_row("<script>", ".", "JS", 10),
@@ -284,16 +284,12 @@ fn render_json_escapes_all_angle_brackets() {
     let html = render(&receipt);
 
     // In the REPORT_DATA JSON section, no raw < or > should appear
-    let json_start = html.find("REPORT_DATA").unwrap();
-    let json_section = &html[json_start..];
-    let json_end = json_section.find(';').unwrap_or(json_section.len());
-    let json_data = &json_section[..json_end];
-
-    // The JSON itself uses \u003c and \u003e
+    let json_data = crate::report_json(&html)?;
     assert!(
-        !json_data.contains('<') || json_data.contains("\\u003c"),
-        "JSON section must not contain raw <"
+        !json_data.contains(['<', '>']),
+        "JSON section must not contain raw angle brackets"
     );
+    Ok(())
 }
 
 // ── Render: special characters in paths ─────────────────────────────

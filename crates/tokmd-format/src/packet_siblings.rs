@@ -332,6 +332,7 @@ fn missing_handoff_sections(sections: &BTreeMap<String, String>) -> Vec<String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Context as _;
     use tokmd_types::{
         CardsFile, MANUAL_CANDIDATES_SCHEMA, ManualCandidatesFile, PacketSiblingInputs,
         ReviewCardRecord, TOKMD_PACKETS_SCHEMA, TokmdPacketsManifest,
@@ -352,7 +353,7 @@ mod tests {
     }
 
     #[test]
-    fn derives_handoff_from_manual_candidates_when_manifest_empty() {
+    fn derives_handoff_from_manual_candidates_when_manifest_empty() -> anyhow::Result<()> {
         let manifest = TokmdPacketsManifest {
             schema: TOKMD_PACKETS_SCHEMA.into(),
             producer: None,
@@ -369,7 +370,7 @@ mod tests {
             ..PacketSiblingInputs::default()
         };
         let (input, notes) = resolve_preset_input(&manifest, &siblings, "bun-ub-handoff");
-        let input = input.expect("derived input");
+        let input = input.context("derived input")?;
         assert!(input.sections.contains_key("candidate_identity"));
         assert!(
             notes
@@ -377,10 +378,11 @@ mod tests {
                 .any(|note| note.contains("manual-candidates.json"))
         );
         assert!(!input.missing_sections.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn manifest_preset_inputs_take_precedence_over_siblings() {
+    fn manifest_preset_inputs_take_precedence_over_siblings() -> anyhow::Result<()> {
         let mut sections = BTreeMap::new();
         sections.insert("candidate_identity".into(), "from manifest".into());
         let manifest = TokmdPacketsManifest {
@@ -406,12 +408,13 @@ mod tests {
             ..PacketSiblingInputs::default()
         };
         let (input, notes) = resolve_preset_input(&manifest, &siblings, "bun-ub-handoff");
-        let input = input.expect("manifest input");
+        let input = input.context("manifest input")?;
         assert_eq!(
             input.sections.get("candidate_identity").map(String::as_str),
             Some("from manifest")
         );
         assert!(notes.is_empty());
+        Ok(())
     }
 
     #[test]

@@ -387,13 +387,10 @@ mod tests {
     use tempfile::tempdir;
 
     fn workspace_root() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("workspace root")
-            .to_path_buf()
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
     }
 
-    fn test_policy() -> super::FixtureBlobPolicy {
+    fn test_policy() -> anyhow::Result<super::FixtureBlobPolicy> {
         let policy = parse_policy_str(
             r#"
 schema = "tokmd.proof_policy.v1"
@@ -405,15 +402,14 @@ markers = ["BEGIN PRIVATE KEY"]
 allow = [".claude/**", ".jules/**", "vendor/**", "xtask/src/tasks/fixture_blobs_check.rs"]
 reason = "Crypto material should be generated at runtime or explicitly documented."
 "#,
-        )
-        .expect("policy should parse");
+        )?;
 
-        fixture_blob_policy(&policy).expect("fixture policy should build")
+        fixture_blob_policy(&policy)
     }
 
     #[test]
     fn detects_forbidden_extension() -> anyhow::Result<()> {
-        let policy = test_policy();
+        let policy = test_policy()?;
         let rule = &policy.rules.first().context("test rule")?.spec;
 
         assert_eq!(
@@ -429,87 +425,86 @@ reason = "Crypto material should be generated at runtime or explicitly documente
     }
 
     #[test]
-    fn skips_allowlisted_vendor_paths() {
-        let policy = test_policy();
-        let dir = tempdir().expect("tempdir");
+    fn skips_allowlisted_vendor_paths() -> anyhow::Result<()> {
+        let policy = test_policy()?;
+        let dir = tempdir()?;
         let vendor_file = dir.path().join("vendor").join("fixture.pem");
-        fs::create_dir_all(vendor_file.parent().unwrap()).expect("vendor dir");
-        fs::write(&vendor_file, "BEGIN PRIVATE KEY").expect("write");
+        fs::create_dir_all(vendor_file.parent().context("vendor fixture directory")?)?;
+        fs::write(&vendor_file, "BEGIN PRIVATE KEY")?;
 
-        let violation =
-            evaluate_candidate(&policy, dir.path(), "vendor/fixture.pem").expect("check");
+        let violation = evaluate_candidate(&policy, dir.path(), "vendor/fixture.pem")?;
         assert!(violation.is_none());
+        Ok(())
     }
 
     #[test]
-    fn skips_allowlisted_jules_and_claude_paths() {
-        let policy = test_policy();
-        let dir = tempdir().expect("tempdir");
+    fn skips_allowlisted_jules_and_claude_paths() -> anyhow::Result<()> {
+        let policy = test_policy()?;
+        let dir = tempdir()?;
 
         for rel_path in [".jules/run/fixture.pem", ".claude/context/fixture.pem"] {
             let abs_path = dir.path().join(rel_path);
-            fs::create_dir_all(abs_path.parent().unwrap()).expect("allowlist dir");
-            fs::write(&abs_path, "BEGIN PRIVATE KEY").expect("write");
+            fs::create_dir_all(abs_path.parent().context("allowlisted fixture directory")?)?;
+            fs::write(&abs_path, "BEGIN PRIVATE KEY")?;
 
-            let violation = evaluate_candidate(&policy, dir.path(), rel_path).expect("check");
+            let violation = evaluate_candidate(&policy, dir.path(), rel_path)?;
             assert!(violation.is_none(), "{rel_path} should be allowlisted");
         }
+        Ok(())
     }
 
     #[test]
-    fn detects_forbidden_marker_in_text_file() {
-        let policy = test_policy();
-        let dir = tempdir().expect("tempdir");
+    fn detects_forbidden_marker_in_text_file() -> anyhow::Result<()> {
+        let policy = test_policy()?;
+        let dir = tempdir()?;
         let manifest = dir.path().join("docs").join("example.md");
-        fs::create_dir_all(manifest.parent().unwrap()).expect("docs dir");
-        fs::write(&manifest, "-----BEGIN PRIVATE KEY-----").expect("write");
+        fs::create_dir_all(manifest.parent().context("documentation directory")?)?;
+        fs::write(&manifest, "-----BEGIN PRIVATE KEY-----")?;
 
-        let violation = evaluate_candidate(&policy, dir.path(), "docs/example.md")
-            .expect("check")
-            .expect("violation");
+        let violation = evaluate_candidate(&policy, dir.path(), "docs/example.md")?
+            .context("missing text marker violation")?;
 
         assert_eq!(violation.path, "docs/example.md");
         assert!(violation.reason.contains("BEGIN PRIVATE KEY"));
+        Ok(())
     }
 
     #[test]
-    fn allows_checker_source_file() {
-        let policy = test_policy();
-        let dir = tempdir().expect("tempdir");
+    fn allows_checker_source_file() -> anyhow::Result<()> {
+        let policy = test_policy()?;
+        let dir = tempdir()?;
 
-        let violation = evaluate_candidate(
-            &policy,
-            dir.path(),
-            "xtask/src/tasks/fixture_blobs_check.rs",
-        )
-        .expect("check");
-
+        let checker = std::path::Path::new("xtask/src/tasks/fixture_blobs_check.rs");
+        // A missing target also yields no violation. Check the rule before file lookup.
+        assert!(policy.applicable(checker).next().is_none());
+        let violation = evaluate_candidate(&policy, dir.path(), checker)?;
         assert!(violation.is_none());
+        Ok(())
     }
 
     #[test]
-    fn collects_violations_across_multiple_paths() {
-        let policy = test_policy();
-        let dir = tempdir().expect("tempdir");
+    fn collects_violations_across_multiple_paths() -> anyhow::Result<()> {
+        let policy = test_policy()?;
+        let dir = tempdir()?;
         let pem = dir.path().join("fixtures").join("bad.pem");
         let readme = dir.path().join("README.md");
-        fs::create_dir_all(pem.parent().unwrap()).expect("fixtures dir");
-        fs::write(&pem, "ignored due to extension").expect("write pem");
-        fs::write(&readme, "no secrets here").expect("write readme");
+        fs::create_dir_all(pem.parent().context("fixture directory")?)?;
+        fs::write(&pem, "ignored due to extension")?;
+        fs::write(&readme, "no secrets here")?;
 
         let tracked = vec!["fixtures/bad.pem".to_string(), "README.md".to_string()];
-        let violations = collect_violations(&policy, dir.path(), &tracked).expect("collect");
+        let violations = collect_violations(&policy, dir.path(), &tracked)?;
 
         assert_eq!(violations.len(), 1);
-        assert_eq!(violations[0].path, "fixtures/bad.pem");
+        let violation = violations.first().context("forbidden fixture")?;
+        assert_eq!(violation.path, "fixtures/bad.pem");
+        Ok(())
     }
 
     #[test]
-    fn repo_policy_loads_fixture_blob_rule() {
-        let policy = load_checked_policy(&workspace_root().join("ci/proof.toml"))
-            .expect("repo proof policy should load");
-        let fixture_policy =
-            fixture_blob_policy(&policy).expect("repo fixture policy should build");
+    fn repo_policy_loads_fixture_blob_rule() -> anyhow::Result<()> {
+        let policy = load_checked_policy(&workspace_root().join("ci/proof.toml"))?;
+        let fixture_policy = fixture_blob_policy(&policy)?;
 
         assert!(fixture_policy.rules.iter().any(|checked| {
             let rule = &checked.spec;
@@ -520,26 +515,29 @@ reason = "Crypto material should be generated at runtime or explicitly documente
                     .iter()
                     .any(|marker| marker == "BEGIN PRIVATE KEY")
         }));
+        Ok(())
     }
 
     #[test]
-    fn missing_policy_is_reported() {
-        let dir = tempdir().expect("tempdir");
+    fn missing_policy_is_reported() -> anyhow::Result<()> {
+        let dir = tempdir()?;
         let err = load_checked_policy(&dir.path().join("missing.toml"))
             .expect_err("missing policy should fail");
 
         assert!(err.to_string().contains("failed to read"));
+        Ok(())
     }
 
     #[test]
-    fn malformed_policy_is_reported() {
-        let dir = tempdir().expect("tempdir");
+    fn malformed_policy_is_reported() -> anyhow::Result<()> {
+        let dir = tempdir()?;
         let path = dir.path().join("proof.toml");
-        fs::write(&path, "schema = [").expect("write malformed policy");
+        fs::write(&path, "schema = [")?;
 
         let err = load_checked_policy(&path).expect_err("malformed policy should fail");
 
         assert!(err.to_string().contains("failed to parse"));
+        Ok(())
     }
 
     #[test]
@@ -595,7 +593,7 @@ reason = "Test the second exception."
     #[test]
     fn checker_source_exemption_is_exact_even_with_a_marker() -> anyhow::Result<()> {
         let dir = tempdir()?;
-        let policy = test_policy();
+        let policy = test_policy()?;
         fs::create_dir_all(dir.path().join("xtask/src/tasks"))?;
         for suffix in ["", ".copy"] {
             let path = format!("xtask/src/tasks/fixture_blobs_check.rs{suffix}");
@@ -662,7 +660,7 @@ reason = "A malformed exception must stop the checker."
     #[test]
     fn non_utf8_tracked_file_cannot_be_redirected_to_a_namesake() -> anyhow::Result<()> {
         let dir = tempdir()?;
-        let policy = test_policy();
+        let policy = test_policy()?;
         let paths = super::tracked_paths(b"a-\xff.dat\0")?;
         let [path] = paths.as_slice() else {
             anyhow::bail!("missing native path");
@@ -717,7 +715,7 @@ reason = "A malformed exception must stop the checker."
         use std::os::unix::fs::symlink;
 
         let dir = tempdir()?;
-        let policy = test_policy();
+        let policy = test_policy()?;
         fs::write(dir.path().join("source"), "BEGIN PRIVATE KEY")?;
         symlink("source", dir.path().join("link"))?;
         symlink("BEGIN PRIVATE KEY", dir.path().join("dangling"))?;
@@ -736,7 +734,7 @@ reason = "A malformed exception must stop the checker."
         fs::write(external.path().join("case.dat"), "plain")?;
         fs::create_dir(root.path().join("nested"))?;
         symlink(external.path(), root.path().join("nested/sub"))?;
-        let policy = test_policy();
+        let policy = test_policy()?;
         let result = evaluate_candidate(&policy, root.path(), "nested/sub/case.dat");
         assert!(result.is_err());
         Ok(())
@@ -745,7 +743,7 @@ reason = "A malformed exception must stop the checker."
     #[test]
     fn refuses_paths_outside_the_worktree() -> anyhow::Result<()> {
         let dir = tempdir()?;
-        let policy = test_policy();
+        let policy = test_policy()?;
         for path in ["../foreign", "local/../../foreign", "/foreign"] {
             assert!(evaluate_candidate(&policy, dir.path(), path).is_err());
         }

@@ -3,12 +3,15 @@
 
 mod common;
 
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
+#[path = "support/selection.rs"]
+mod selection;
+use anyhow::Context as _;
 use assert_cmd::Command;
 
 fn tokmd_cmd() -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(common::fixture_root());
-    cmd
+    Command::from_std(receipt_cmd::command(common::fixture_root()))
 }
 
 // ---------------------------------------------------------------------------
@@ -24,18 +27,37 @@ fn context_list_mode_succeeds() {
 }
 
 #[test]
-fn context_list_mode_contains_file_paths() {
+fn context_list_mode_contains_file_paths() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["context", "--mode", "list", "--budget", "50000"])
         .output()
-        .expect("failed to run");
+        .context("failed to run")?;
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    // list mode should contain at least one path with a file extension
+    let paths: Vec<_> = stdout
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix('|')?
+                .split_once('|')
+                .map(|(name, _)| name)
+        })
+        .filter(|name| *name != "Path" && !name.starts_with("---"))
+        .collect();
+    let expected = [
+        "Cargo.toml",
+        "README.md",
+        "large.rs",
+        "mixed.md",
+        "script.js",
+        "space file.rs",
+        "src/main.rs",
+    ];
+    assert_eq!(paths.len(), expected.len());
     assert!(
-        stdout.contains('.'),
-        "list output should contain file paths: {stdout}"
+        expected.iter().all(|path| paths.contains(path)),
+        "unexpected list {paths:?}"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -43,47 +65,53 @@ fn context_list_mode_contains_file_paths() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn context_json_mode_produces_valid_json() {
+fn context_json_mode_produces_valid_json() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["context", "--mode", "json", "--budget", "50000"])
         .output()
-        .expect("failed to run");
+        .context("failed to run")?;
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout)
-        .unwrap_or_else(|e| panic!("invalid JSON: {e}\nstdout: {stdout}"));
+    let parsed: serde_json::Value =
+        serde_json::from_str(&stdout).with_context(|| format!("invalid JSON, stdout {stdout}"))?;
     assert!(parsed.is_object());
+
+    Ok(())
 }
 
 #[test]
-fn context_json_has_schema_version() {
+fn context_json_has_schema_version() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["context", "--mode", "json", "--budget", "50000"])
         .output()
-        .expect("failed to run");
+        .context("failed to run")?;
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&stdout)?;
     assert_eq!(
         parsed["schema_version"].as_u64(),
         Some(4),
         "context schema_version should be 4"
     );
+
+    Ok(())
 }
 
 #[test]
-fn context_json_has_required_fields() {
+fn context_json_has_required_fields() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["context", "--mode", "json", "--budget", "50000"])
         .output()
-        .expect("failed to run");
+        .context("failed to run")?;
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&stdout)?;
     assert!(parsed["budget_tokens"].is_number());
     assert!(parsed["used_tokens"].is_number());
     assert!(parsed["files"].is_array());
     assert!(parsed["mode"].as_str() == Some("context"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -91,32 +119,31 @@ fn context_json_has_required_fields() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn context_budget_limits_tokens() {
+fn context_budget_limits_tokens() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["context", "--mode", "json", "--budget", "500"])
         .output()
-        .expect("failed to run");
+        .context("failed to run")?;
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    let used = parsed["used_tokens"].as_u64().unwrap_or(0);
-    let budget = parsed["budget_tokens"].as_u64().unwrap_or(0);
-    assert!(
-        used <= budget,
-        "used_tokens ({used}) should not exceed budget_tokens ({budget})"
-    );
+    let parsed: serde_json::Value = serde_json::from_str(&stdout)?;
+    assert_eq!(parsed["budget_tokens"], 500);
+    selection::selected(&parsed, false)?;
+    Ok(())
 }
 
 #[test]
-fn context_budget_k_suffix_works() {
+fn context_budget_k_suffix_works() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["context", "--mode", "json", "--budget", "2k"])
         .output()
-        .expect("failed to run");
+        .context("failed to run")?;
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&stdout)?;
     assert_eq!(parsed["budget_tokens"].as_u64(), Some(2000));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -124,11 +151,11 @@ fn context_budget_k_suffix_works() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn context_exclude_filter_reduces_output() {
+fn context_exclude_filter_reduces_output() -> anyhow::Result<()> {
     let with_all = tokmd_cmd()
         .args(["context", "--mode", "json", "--budget", "50000"])
         .output()
-        .expect("failed to run");
+        .context("failed to run")?;
     let with_exclude = tokmd_cmd()
         .args([
             "context",
@@ -140,20 +167,18 @@ fn context_exclude_filter_reduces_output() {
             "*.md",
         ])
         .output()
-        .expect("failed to run");
+        .context("failed to run")?;
 
     assert!(with_all.status.success());
     assert!(with_exclude.status.success());
 
-    let all_json: serde_json::Value = serde_json::from_slice(&with_all.stdout).unwrap();
-    let excl_json: serde_json::Value = serde_json::from_slice(&with_exclude.stdout).unwrap();
+    let all_json: serde_json::Value = serde_json::from_slice(&with_all.stdout)?;
+    let excl_json: serde_json::Value = serde_json::from_slice(&with_exclude.stdout)?;
 
-    let all_count = all_json["file_count"].as_u64().unwrap_or(0);
-    let excl_count = excl_json["file_count"].as_u64().unwrap_or(0);
-    assert!(
-        excl_count <= all_count,
-        "excluding *.md should not increase file_count ({excl_count} vs {all_count})"
-    );
+    let all = selection::selected(&all_json, false)?;
+    let excluded = selection::selected(&excl_json, true)?;
+    assert_eq!(all.len(), excluded.len() + 2);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -161,8 +186,8 @@ fn context_exclude_filter_reduces_output() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn handoff_minimal_preset_succeeds() {
-    let tmp = tempfile::tempdir().expect("create temp dir");
+fn handoff_minimal_preset_succeeds() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir().context("create temp dir")?;
     tokmd_cmd()
         .args([
             "handoff",
@@ -175,11 +200,13 @@ fn handoff_minimal_preset_succeeds() {
         .arg(tmp.path().join("handoff"))
         .assert()
         .success();
+
+    Ok(())
 }
 
 #[test]
-fn handoff_creates_manifest_json() {
-    let tmp = tempfile::tempdir().expect("create temp dir");
+fn handoff_creates_manifest_json() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir().context("create temp dir")?;
     let out_dir = tmp.path().join("handoff");
     tokmd_cmd()
         .args([
@@ -197,18 +224,20 @@ fn handoff_creates_manifest_json() {
     let manifest_path = out_dir.join("manifest.json");
     assert!(manifest_path.exists(), "manifest.json should exist");
 
-    let manifest_str = std::fs::read_to_string(&manifest_path).unwrap();
-    let manifest: serde_json::Value = serde_json::from_str(&manifest_str).unwrap();
+    let manifest_str = std::fs::read_to_string(&manifest_path)?;
+    let manifest: serde_json::Value = serde_json::from_str(&manifest_str)?;
     assert_eq!(
         manifest["schema_version"].as_u64(),
         Some(5),
         "handoff schema_version should be 5"
     );
+
+    Ok(())
 }
 
 #[test]
-fn handoff_manifest_has_artifacts_list() {
-    let tmp = tempfile::tempdir().expect("create temp dir");
+fn handoff_manifest_has_artifacts_list() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir().context("create temp dir")?;
     let out_dir = tmp.path().join("handoff");
     tokmd_cmd()
         .args([
@@ -223,18 +252,24 @@ fn handoff_manifest_has_artifacts_list() {
         .assert()
         .success();
 
-    let manifest_str = std::fs::read_to_string(out_dir.join("manifest.json")).unwrap();
-    let manifest: serde_json::Value = serde_json::from_str(&manifest_str).unwrap();
+    let manifest_str = std::fs::read_to_string(out_dir.join("manifest.json"))?;
+    let manifest: serde_json::Value = serde_json::from_str(&manifest_str)?;
     assert!(manifest["artifacts"].is_array());
     assert!(
-        !manifest["artifacts"].as_array().unwrap().is_empty(),
+        !manifest
+            .get("artifacts")
+            .and_then(serde_json::Value::as_array)
+            .context("missing artifacts")?
+            .is_empty(),
         "handoff should produce at least one artifact"
     );
+
+    Ok(())
 }
 
 #[test]
-fn handoff_manifest_mode_is_handoff() {
-    let tmp = tempfile::tempdir().expect("create temp dir");
+fn handoff_manifest_mode_is_handoff() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir().context("create temp dir")?;
     let out_dir = tmp.path().join("handoff");
     tokmd_cmd()
         .args([
@@ -249,14 +284,16 @@ fn handoff_manifest_mode_is_handoff() {
         .assert()
         .success();
 
-    let manifest_str = std::fs::read_to_string(out_dir.join("manifest.json")).unwrap();
-    let manifest: serde_json::Value = serde_json::from_str(&manifest_str).unwrap();
+    let manifest_str = std::fs::read_to_string(out_dir.join("manifest.json"))?;
+    let manifest: serde_json::Value = serde_json::from_str(&manifest_str)?;
     assert_eq!(manifest["mode"].as_str(), Some("handoff"));
+
+    Ok(())
 }
 
 #[test]
-fn handoff_standard_preset_succeeds() {
-    let tmp = tempfile::tempdir().expect("create temp dir");
+fn handoff_standard_preset_succeeds() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir().context("create temp dir")?;
     tokmd_cmd()
         .args([
             "handoff",
@@ -269,11 +306,13 @@ fn handoff_standard_preset_succeeds() {
         .arg(tmp.path().join("handoff"))
         .assert()
         .success();
+
+    Ok(())
 }
 
 #[test]
-fn handoff_no_git_flag_accepted() {
-    let tmp = tempfile::tempdir().expect("create temp dir");
+fn handoff_no_git_flag_accepted() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir().context("create temp dir")?;
     tokmd_cmd()
         .args([
             "handoff",
@@ -287,4 +326,6 @@ fn handoff_no_git_flag_accepted() {
         .arg(tmp.path().join("handoff"))
         .assert()
         .success();
+
+    Ok(())
 }

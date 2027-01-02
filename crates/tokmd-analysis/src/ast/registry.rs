@@ -341,7 +341,8 @@ mod tests {
         SyntaxParseOptions, SyntaxParseStatus, parse_syntax_receipt, syntax_capabilities,
         syntax_capability_for_path,
     };
-    use serde_json::json;
+    use anyhow::{Context, Result};
+    use serde_json::Value;
 
     #[test]
     fn registry_locks_supported_parsers_and_extensions() {
@@ -383,40 +384,41 @@ mod tests {
     }
 
     #[test]
-    fn routes_paths_to_locked_capabilities() {
+    fn routes_paths_to_locked_capabilities() -> anyhow::Result<()> {
         assert_eq!(
             syntax_capability_for_path("src/main.rs")
-                .unwrap()
+                .context("missing syntax capability")?
                 .language
                 .as_str(),
             "rust"
         );
         assert_eq!(
             syntax_capability_for_path("src/app.TS")
-                .unwrap()
+                .context("missing syntax capability")?
                 .language
                 .as_str(),
             "typescript"
         );
         assert_eq!(
             syntax_capability_for_path("src/app.tsx")
-                .unwrap()
+                .context("missing syntax capability")?
                 .language
                 .as_str(),
             "tsx"
         );
         assert_eq!(
             syntax_capability_for_path("tools/script.py")
-                .unwrap()
+                .context("missing syntax capability")?
                 .language
                 .as_str(),
             "python"
         );
         assert!(syntax_capability_for_path("README.md").is_none());
+        Ok(())
     }
 
     #[test]
-    fn parses_supported_languages_without_network_or_global_state() {
+    fn parses_supported_languages_without_network_or_global_state() -> anyhow::Result<()> {
         let cases = [
             ("src/lib.rs", "fn main() {}\n", "rust", "source_file"),
             (
@@ -443,16 +445,20 @@ mod tests {
             let receipt = parse_syntax_receipt(path, source, SyntaxParseOptions::default());
 
             assert_eq!(receipt.status, SyntaxParseStatus::Complete, "{path}");
-            assert_eq!(receipt.language.unwrap().as_str(), language);
+            assert_eq!(
+                receipt.language.context("missing language")?.as_str(),
+                language
+            );
             assert_eq!(receipt.root_kind.as_deref(), Some(root_kind));
             assert!(!receipt.has_error);
             assert_eq!(receipt.to_value()["status"], "complete");
             assert_eq!(receipt.to_value()["advisory"], false);
         }
+        Ok(())
     }
 
     #[test]
-    fn extracts_typescript_review_facts_from_native_boundary_fixture() {
+    fn extracts_typescript_review_facts_from_native_boundary_fixture() -> Result<()> {
         let receipt = parse_syntax_receipt(
             "src/runtime/native_boundary.ts",
             include_str!("../../../../fixtures/syntax/typescript/native_boundary.ts"),
@@ -461,75 +467,74 @@ mod tests {
         let value = receipt.to_value();
 
         assert_eq!(receipt.status, SyntaxParseStatus::Complete);
-        let symbol_names = value["symbols"]
+        let symbol_names = value
+            .get("symbols")
+            .context("missing symbols")?
             .as_array()
-            .unwrap()
+            .context("TypeScript symbols")?
             .iter()
-            .filter_map(|entry| entry["name"].as_str())
-            .collect::<Vec<_>>();
+            .map(|entry| {
+                entry
+                    .get("name")
+                    .context("missing name")?
+                    .as_str()
+                    .context("TypeScript symbol name")
+            })
+            .collect::<Result<Vec<_>>>()?;
         for expected in ["bindNative", "loadPlugin", "RuntimeBridge", "main"] {
             assert!(symbol_names.contains(&expected), "{expected}");
         }
+        let imports = value
+            .get("imports")
+            .and_then(Value::as_array)
+            .context("missing imports")?;
         assert!(
-            value["imports"]
-                .as_array()
-                .unwrap()
+            imports
                 .iter()
                 .any(|entry| entry["module"] == "bun:ffi" && entry["dynamic"] == false)
         );
         assert!(
-            value["imports"]
-                .as_array()
-                .unwrap()
+            imports
                 .iter()
                 .any(|entry| entry["kind"] == "dynamic" && entry["dynamic"] == true)
         );
         assert!(
-            value["exports"]
-                .as_array()
-                .unwrap()
+            value
+                .get("exports")
+                .and_then(|v| v.as_array())
+                .context("missing exports")?
                 .iter()
                 .any(|entry| entry["name"] == "bindNative")
         );
         assert!(
-            value["call_sites"]
-                .as_array()
-                .unwrap()
+            value
+                .get("call_sites")
+                .and_then(|v| v.as_array())
+                .context("missing call_sites")?
                 .iter()
                 .any(|entry| entry["callee"] == "Bun.serve")
         );
+        let risk_seams = value
+            .get("risk_seams")
+            .and_then(Value::as_array)
+            .context("missing risk_seams")?;
+        assert!(risk_seams.iter().any(|entry| entry["kind"] == "risky_cast"));
         assert!(
-            value["risk_seams"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|entry| entry["kind"] == "risky_cast")
-        );
-        assert!(
-            value["risk_seams"]
-                .as_array()
-                .unwrap()
+            risk_seams
                 .iter()
                 .any(|entry| entry["kind"] == "dynamic_import")
         );
         assert!(
-            value["risk_seams"]
-                .as_array()
-                .unwrap()
+            risk_seams
                 .iter()
                 .any(|entry| entry["kind"] == "native_boundary_hint")
         );
-        assert!(
-            value["risk_seams"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|entry| entry["kind"] == "entrypoint")
-        );
+        assert!(risk_seams.iter().any(|entry| entry["kind"] == "entrypoint"));
+        Ok(())
     }
 
     #[test]
-    fn extracts_tsx_exports_and_cast_seams() {
+    fn extracts_tsx_exports_and_cast_seams() -> anyhow::Result<()> {
         let receipt = parse_syntax_receipt(
             "src/runtime/component.tsx",
             include_str!("../../../../fixtures/syntax/typescript/component.tsx"),
@@ -540,30 +545,34 @@ mod tests {
         assert_eq!(receipt.status, SyntaxParseStatus::Complete);
         assert_eq!(receipt.root_kind.as_deref(), Some("program"));
         assert!(
-            value["symbols"]
-                .as_array()
-                .unwrap()
+            value
+                .get("symbols")
+                .and_then(|v| v.as_array())
+                .context("missing symbols")?
                 .iter()
                 .any(|entry| entry["name"] == "NativeButton" && entry["public_surface"] == true)
         );
         assert!(
-            value["exports"]
-                .as_array()
-                .unwrap()
+            value
+                .get("exports")
+                .and_then(|v| v.as_array())
+                .context("missing exports")?
                 .iter()
                 .any(|entry| entry["name"] == "NativeButton")
         );
         assert!(
-            value["risk_seams"]
-                .as_array()
-                .unwrap()
+            value
+                .get("risk_seams")
+                .and_then(|v| v.as_array())
+                .context("missing risk_seams")?
                 .iter()
                 .any(|entry| entry["kind"] == "risky_cast")
         );
+        Ok(())
     }
 
     #[test]
-    fn extracts_rust_review_facts_from_panic_seam_fixture() {
+    fn extracts_rust_review_facts_from_panic_seam_fixture() -> Result<()> {
         let receipt = parse_syntax_receipt(
             "src/runtime/panic_seams.rs",
             include_str!("../../../../fixtures/syntax/rust/panic_seams.rs"),
@@ -574,30 +583,45 @@ mod tests {
         assert_eq!(receipt.status, SyntaxParseStatus::Complete);
         assert_eq!(receipt.root_kind.as_deref(), Some("source_file"));
         assert!(
-            value["symbols"]
-                .as_array()
-                .unwrap()
+            value
+                .get("symbols")
+                .and_then(|v| v.as_array())
+                .context("missing symbols")?
                 .iter()
                 .any(|entry| entry["name"] == "load_packet" && entry["public_surface"] == true)
         );
         assert!(
-            value["exports"]
-                .as_array()
-                .unwrap()
+            value
+                .get("exports")
+                .and_then(|v| v.as_array())
+                .context("missing exports")?
                 .iter()
                 .any(|entry| entry["name"] == "ffi_entry")
         );
-        assert!(value["imports"].as_array().unwrap().iter().any(|entry| {
-            entry["imported"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|name| name.as_str().is_some_and(|name| name.contains("TryFrom")))
-        }));
+        let imports = value
+            .get("imports")
+            .and_then(|v| v.as_array())
+            .context("missing imports")?;
+        let names = imports
+            .iter()
+            .map(|entry| {
+                entry
+                    .get("imported")
+                    .and_then(|v| v.as_array())
+                    .context("missing imported names")
+            })
+            .collect::<Result<Vec<_>>>()?;
         assert!(
-            value["call_sites"]
-                .as_array()
-                .unwrap()
+            names
+                .iter()
+                .flat_map(|values| values.iter())
+                .any(|name| name.as_str().is_some_and(|name| name.contains("TryFrom")))
+        );
+        assert!(
+            value
+                .get("call_sites")
+                .and_then(|v| v.as_array())
+                .context("missing call_sites")?
                 .iter()
                 .any(|entry| entry["callee"] == "panic!")
         );
@@ -612,48 +636,52 @@ mod tests {
             "guard_evidence",
         ] {
             assert!(
-                value["risk_seams"]
-                    .as_array()
-                    .unwrap()
+                value
+                    .get("risk_seams")
+                    .and_then(|v| v.as_array())
+                    .context("missing risk_seams")?
                     .iter()
                     .any(|entry| entry["kind"] == kind),
                 "{kind}"
             );
         }
 
-        let summary = value["panic_seam_summary"].as_object().expect("summary");
-        assert!(
-            summary["entries"]
-                .as_array()
-                .is_some_and(|entries| !entries.is_empty())
-        );
-        assert!(
-            summary["entries"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|entry| entry["guard_status"] == "guarded" && entry["kind"] == "indexing")
-        );
-        assert!(summary["entries"].as_array().unwrap().iter().any(|entry| {
-            entry["kind"] == "assert_macro"
-                && entry["entry_symbol"] == "ffi_entry"
-                && entry["input_source"] == "js_arg_suspect"
+        let summary = value
+            .get("panic_seam_summary")
+            .context("missing panic_seam_summary")?
+            .as_object()
+            .context("Rust panic seam summary")?;
+        let entries = summary
+            .get("entries")
+            .and_then(Value::as_array)
+            .context("Rust panic seam entries")?;
+        assert!(!entries.is_empty());
+        assert!(entries.iter().any(|entry| {
+            entry.get("guard_status").and_then(Value::as_str) == Some("guarded")
+                && entry.get("kind").and_then(Value::as_str) == Some("indexing")
         }));
+        assert!(entries.iter().any(|entry| {
+            entry.get("kind").and_then(Value::as_str) == Some("assert_macro")
+                && entry.get("entry_symbol").and_then(Value::as_str) == Some("ffi_entry")
+                && entry.get("input_source").and_then(Value::as_str) == Some("js_arg_suspect")
+        }));
+        let unguarded = entries
+            .iter()
+            .filter(|entry| entry.get("guard_status").and_then(Value::as_str) == Some("unguarded"))
+            .count();
+        assert!(unguarded > 0);
         assert_eq!(
-            summary["counts"]["unguarded"].as_u64(),
-            Some(
-                summary["entries"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .filter(|entry| entry["guard_status"] == "unguarded")
-                    .count() as u64
-            )
+            summary
+                .get("counts")
+                .and_then(|counts| counts.get("unguarded"))
+                .and_then(Value::as_u64),
+            Some(unguarded as u64)
         );
+        Ok(())
     }
 
     #[test]
-    fn extracts_python_review_facts_from_native_boundary_fixture() {
+    fn extracts_python_review_facts_from_native_boundary_fixture() -> anyhow::Result<()> {
         let receipt = parse_syntax_receipt(
             "tools/native_boundary.py",
             include_str!("../../../../fixtures/syntax/python/native_boundary.py"),
@@ -664,30 +692,45 @@ mod tests {
         assert_eq!(receipt.status, SyntaxParseStatus::Complete);
         assert_eq!(receipt.root_kind.as_deref(), Some("module"));
         assert!(
-            value["symbols"]
-                .as_array()
-                .unwrap()
+            value
+                .get("symbols")
+                .and_then(|v| v.as_array())
+                .context("missing symbols")?
                 .iter()
                 .any(|entry| entry["kind"] == "module" && entry["name"] == "<module>")
         );
         assert!(
-            value["symbols"]
-                .as_array()
-                .unwrap()
+            value
+                .get("symbols")
+                .and_then(|v| v.as_array())
+                .context("missing symbols")?
                 .iter()
                 .any(|entry| entry["name"] == "NativeBridge" && entry["public_surface"] == true)
         );
-        assert!(value["imports"].as_array().unwrap().iter().any(|entry| {
-            entry["imported"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|name| name == "ctypes")
-        }));
+        let imports = value
+            .get("imports")
+            .and_then(|v| v.as_array())
+            .context("missing imports")?;
+        let names = imports
+            .iter()
+            .map(|entry| {
+                entry
+                    .get("imported")
+                    .and_then(|v| v.as_array())
+                    .context("missing imported names")
+            })
+            .collect::<Result<Vec<_>>>()?;
         assert!(
-            value["call_sites"]
-                .as_array()
-                .unwrap()
+            names
+                .iter()
+                .flat_map(|values| values.iter())
+                .any(|name| name == "ctypes")
+        );
+        assert!(
+            value
+                .get("call_sites")
+                .and_then(|v| v.as_array())
+                .context("missing call_sites")?
                 .iter()
                 .any(|entry| entry["callee"] == "subprocess.run")
         );
@@ -704,18 +747,20 @@ mod tests {
             "guard_evidence",
         ] {
             assert!(
-                value["risk_seams"]
-                    .as_array()
-                    .unwrap()
+                value
+                    .get("risk_seams")
+                    .and_then(|v| v.as_array())
+                    .context("missing risk_seams")?
                     .iter()
                     .any(|entry| entry["kind"] == kind),
                 "{kind}"
             );
         }
+        Ok(())
     }
 
     #[test]
-    fn normalizes_review_signals_across_supported_languages() {
+    fn normalizes_review_signals_across_supported_languages() -> Result<()> {
         let cases = [
             (
                 "src/runtime/native_boundary.ts",
@@ -752,14 +797,22 @@ mod tests {
         for (path, source, expected_categories) in cases {
             let receipt = parse_syntax_receipt(path, source, SyntaxParseOptions::default());
             let value = receipt.to_value();
-            let review_signals = value["review_signals"].as_array().unwrap();
-            assert!(!review_signals.is_empty(), "{path}");
+            let review_signals = value
+                .get("review_signals")
+                .context("missing review_signals")?
+                .as_array()
+                .with_context(|| format!("review signals for {path}"))?;
+            let first = review_signals
+                .first()
+                .with_context(|| format!("no signals for {path}"))?;
             assert_eq!(
-                review_signals[0]["severity"], "high",
+                first.get("severity").and_then(Value::as_str),
+                Some("high"),
                 "highest-priority signal should sort first for {path}"
             );
             assert_eq!(
-                review_signals[0]["score"], 90,
+                first.get("score").and_then(Value::as_u64),
+                Some(90),
                 "highest-priority score should sort first for {path}"
             );
 
@@ -767,40 +820,68 @@ mod tests {
                 assert!(
                     review_signals
                         .iter()
-                        .any(|entry| entry["category"] == category),
-                    "{path} missing {category}: {}",
-                    serde_json::to_string_pretty(&review_signals).unwrap()
+                        .any(
+                            |entry| entry.get("category").and_then(Value::as_str) == Some(category)
+                        ),
+                    "{path} missing {category} in {review_signals:#?}"
                 );
             }
         }
+        Ok(())
+    }
+
+    fn review_signals(receipt: &Value) -> Result<&[Value]> {
+        let signals = receipt
+            .get("review_signals")
+            .and_then(Value::as_array)
+            .context("expected review signals")?;
+        for signal in signals {
+            anyhow::ensure!(
+                signal.get("kind").is_some_and(Value::is_string),
+                "missing kind in {signal}"
+            );
+            anyhow::ensure!(
+                signal.get("test_context").is_none_or(Value::is_boolean),
+                "invalid test context in {signal}"
+            );
+        }
+        Ok(signals)
     }
 
     #[test]
-    fn deprioritizes_test_assertion_noise_for_panic_review_ranking() {
+    fn deprioritizes_test_assertion_noise_for_panic_review_ranking() -> Result<()> {
         let mixed = parse_syntax_receipt(
             "src/runtime/mixed_panic_and_tests.rs",
             include_str!("../../../../fixtures/syntax/rust/mixed_panic_and_tests.rs"),
             SyntaxParseOptions::default(),
         );
         let mixed_value = mixed.to_value();
-        let mixed_signals = mixed_value["review_signals"].as_array().unwrap();
-        assert_eq!(mixed_signals[0]["category"], "panic_seam");
-        assert_ne!(mixed_signals[0]["kind"], "assert_macro");
-        assert_eq!(mixed_signals[0]["score"], 90);
+        let mixed_signals = review_signals(&mixed_value)?;
+        let first = mixed_signals.first().context("mixed fixture top signal")?;
+        assert_eq!(
+            first.get("category").and_then(Value::as_str),
+            Some("panic_seam")
+        );
+        assert_ne!(
+            first.get("kind").and_then(Value::as_str),
+            Some("assert_macro")
+        );
+        assert_eq!(first.get("score").and_then(Value::as_u64), Some(90));
 
         let test_assert_index = mixed_signals
             .iter()
-            .position(|signal| signal["kind"] == "assert_macro" && signal["test_context"] == true)
-            .expect("test assertion signal");
+            .position(|signal| {
+                signal.get("kind").and_then(Value::as_str) == Some("assert_macro")
+                    && signal.get("test_context").and_then(Value::as_bool) == Some(true)
+            })
+            .context("test assertion signal")?;
         let production_expect_index = mixed_signals
             .iter()
             .position(|signal| {
-                signal["kind"] == "expect"
-                    && signal
-                        .get("test_context")
-                        .is_none_or(|value| value != &json!(true))
+                signal.get("kind").and_then(Value::as_str) == Some("expect")
+                    && signal.get("test_context").and_then(Value::as_bool) != Some(true)
             })
-            .expect("production expect signal");
+            .context("production expect signal")?;
         assert!(
             production_expect_index < test_assert_index,
             "production panic seams should rank above test assertion noise"
@@ -812,13 +893,14 @@ mod tests {
             SyntaxParseOptions::default(),
         );
         let panic_value = panic_seams.to_value();
-        let signals = panic_value["review_signals"].as_array().unwrap();
-        assert_eq!(signals[0]["severity"], "high");
-        assert_eq!(signals[0]["score"], 90);
+        let signals = review_signals(&panic_value)?;
+        let first = signals.first().context("panic fixture top signal")?;
+        assert_eq!(first.get("severity").and_then(Value::as_str), Some("high"));
+        assert_eq!(first.get("score").and_then(Value::as_u64), Some(90));
         assert!(
             signals
                 .iter()
-                .all(|signal| signal.get("test_context") != Some(&json!(true)))
+                .all(|signal| signal.get("test_context").and_then(Value::as_bool) != Some(true))
         );
 
         let parser = parse_syntax_receipt(
@@ -827,16 +909,25 @@ mod tests {
             SyntaxParseOptions::default(),
         );
         let parser_value = parser.to_value();
-        let parser_signals = parser_value["review_signals"].as_array().unwrap();
-        assert_ne!(parser_signals[0]["kind"], "assert_macro");
+        let parser_signals = review_signals(&parser_value)?;
+        let first = parser_signals.first().context("parser source top signal")?;
+        assert_ne!(
+            first.get("kind").and_then(Value::as_str),
+            Some("assert_macro")
+        );
+        let score = first
+            .get("score")
+            .and_then(Value::as_u64)
+            .context("parser source score")?;
         assert!(
-            parser_signals[0]["score"].as_u64().unwrap() >= 60,
+            score >= 60,
             "parser source top rank should stay production-relevant"
         );
+        Ok(())
     }
 
     #[test]
-    fn malformed_syntax_degrades_explicitly() {
+    fn malformed_syntax_degrades_explicitly() -> anyhow::Result<()> {
         let receipt = parse_syntax_receipt(
             "src/lib.rs",
             "fn ok() {}\nfn broken(",
@@ -847,11 +938,17 @@ mod tests {
         assert!(receipt.has_error);
         assert_eq!(receipt.to_value()["status"], "parse_degraded");
         assert_eq!(receipt.to_value()["advisory"], true);
-        assert!(receipt.reason.unwrap().contains("syntax errors"));
+        assert!(
+            receipt
+                .reason
+                .context("missing reason")?
+                .contains("syntax errors")
+        );
+        Ok(())
     }
 
     #[test]
-    fn unsupported_language_is_an_advisory_receipt() {
+    fn unsupported_language_is_an_advisory_receipt() -> anyhow::Result<()> {
         let receipt = parse_syntax_receipt("README.md", "# docs\n", SyntaxParseOptions::default());
 
         assert_eq!(receipt.status, SyntaxParseStatus::UnsupportedLanguage);
@@ -860,15 +957,18 @@ mod tests {
         assert_eq!(receipt.to_value()["status"], "unsupported_language");
         assert_eq!(receipt.to_value()["advisory"], true);
         assert!(
-            receipt.to_value()["review_signals"]
-                .as_array()
-                .unwrap()
+            receipt
+                .to_value()
+                .get("review_signals")
+                .and_then(|v| v.as_array())
+                .context("missing review_signals")?
                 .is_empty()
         );
+        Ok(())
     }
 
     #[test]
-    fn generated_or_vendor_files_are_skipped_by_policy() {
+    fn generated_or_vendor_files_are_skipped_by_policy() -> anyhow::Result<()> {
         for path in [
             "vendor/crate/src/lib.rs",
             "node_modules/pkg/index.ts",
@@ -885,12 +985,13 @@ mod tests {
                 "{path}"
             );
             assert_eq!(receipt.to_value()["advisory"], true);
-            assert!(receipt.reason.unwrap().contains("policy"));
+            assert!(receipt.reason.context("missing reason")?.contains("policy"));
         }
+        Ok(())
     }
 
     #[test]
-    fn huge_files_are_skipped_with_limit_evidence() {
+    fn huge_files_are_skipped_with_limit_evidence() -> anyhow::Result<()> {
         let receipt = parse_syntax_receipt(
             "src/lib.rs",
             "fn main() {}\n",
@@ -901,14 +1002,18 @@ mod tests {
         );
 
         assert_eq!(receipt.status, SyntaxParseStatus::SkippedTooLarge);
-        assert_eq!(receipt.language.unwrap().as_str(), "rust");
+        assert_eq!(
+            receipt.language.context("missing language")?.as_str(),
+            "rust"
+        );
         assert_eq!(receipt.source_bytes, "fn main() {}\n".len());
         assert!(receipt.facts.symbols.is_empty());
         assert!(
             receipt
                 .reason
-                .unwrap()
+                .context("missing reason")?
                 .contains("above syntax parser limit 4")
         );
+        Ok(())
     }
 }

@@ -20,7 +20,7 @@ fn scan_options_defaults_all_false_or_empty() {
 }
 
 #[test]
-fn scan_options_serde_roundtrip() {
+fn scan_options_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let opts = ScanOptions {
         excluded: vec!["target".into(), "*.bak".into()],
         config: ConfigMode::None,
@@ -31,11 +31,12 @@ fn scan_options_serde_roundtrip() {
         no_ignore_vcs: true,
         treat_doc_strings_as_comments: true,
     };
-    let json = serde_json::to_string(&opts).unwrap();
-    let back: ScanOptions = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&opts)?;
+    let back: ScanOptions = serde_json::from_str(&json)?;
     assert_eq!(back.excluded.len(), 2);
     assert!(back.hidden);
     assert!(back.no_ignore_vcs);
+    Ok(())
 }
 
 // =============================================================================
@@ -74,18 +75,19 @@ fn lang_settings_default_values() {
 }
 
 #[test]
-fn lang_settings_serde_roundtrip() {
+fn lang_settings_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let s = LangSettings {
         top: 5,
         files: true,
         children: ChildrenMode::Separate,
         redact: Some(RedactMode::Paths),
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: LangSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: LangSettings = serde_json::from_str(&json)?;
     assert_eq!(back.top, 5);
     assert!(back.files);
     assert_eq!(back.children, ChildrenMode::Separate);
+    Ok(())
 }
 
 // =============================================================================
@@ -93,14 +95,15 @@ fn lang_settings_serde_roundtrip() {
 // =============================================================================
 
 #[test]
-fn children_mode_collapse_and_separate() {
+fn children_mode_collapse_and_separate() -> Result<(), Box<dyn std::error::Error>> {
     let variants = [ChildrenMode::Collapse, ChildrenMode::Separate];
     assert_eq!(variants.len(), 2);
     for v in variants {
-        let json = serde_json::to_string(&v).unwrap();
-        let back: ChildrenMode = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&v)?;
+        let back: ChildrenMode = serde_json::from_str(&json)?;
         assert_eq!(back, v);
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -195,7 +198,7 @@ fn toml_config_default_all_sections() {
 }
 
 #[test]
-fn toml_config_parse_with_view_profile() {
+fn toml_config_parse_with_view_profile() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [scan]
 hidden = true
@@ -204,9 +207,10 @@ hidden = true
 format = "json"
 top = 20
 "#;
-    let config = TomlConfig::parse(toml_str).expect("parse config");
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.scan.hidden, Some(true));
-    let ci = config.view.get("ci").expect("ci profile");
+    let ci = config.view.get("ci").ok_or("ci profile")?;
     assert_eq!(ci.format.as_deref(), Some("json"));
     assert_eq!(ci.top, Some(20));
+    Ok(())
 }

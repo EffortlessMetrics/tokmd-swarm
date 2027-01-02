@@ -34,7 +34,7 @@ mod tests {
     use super::{EffortConfidenceLevel, EffortSizeBasis, EffortTagSizeRow};
 
     #[test]
-    fn effort_size_basis_roundtrip_preserves_tag_rows() {
+    fn effort_size_basis_roundtrip_preserves_tag_rows() -> Result<(), Box<dyn std::error::Error>> {
         let basis = EffortSizeBasis {
             total_lines: 100,
             authored_lines: 80,
@@ -54,12 +54,13 @@ mod tests {
             }],
         };
 
-        let json = serde_json::to_string(&basis).unwrap();
-        let back: EffortSizeBasis = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&basis)?;
+        let back: EffortSizeBasis = serde_json::from_str(&json)?;
 
         assert_eq!(back.total_lines, 100);
         assert_eq!(back.classification_confidence, EffortConfidenceLevel::High);
         assert_eq!(back.by_tag.len(), 1);
         assert_eq!(back.by_tag[0].tag, "generated");
+        Ok(())
     }
 }

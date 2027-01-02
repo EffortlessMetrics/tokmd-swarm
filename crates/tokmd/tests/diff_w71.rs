@@ -6,6 +6,7 @@
 
 mod common;
 
+use anyhow::Context;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use serde_json::Value;
@@ -92,10 +93,14 @@ fn lang_receipt_json(rows: &[(&str, usize, usize, usize, usize, usize)]) -> Stri
 }
 
 /// Write a lang receipt to a temp dir and return its path.
-fn write_receipt(dir: &std::path::Path, name: &str, json: &str) -> std::path::PathBuf {
+fn write_receipt(
+    dir: &std::path::Path,
+    name: &str,
+    json: &str,
+) -> anyhow::Result<std::path::PathBuf> {
     let p = dir.join(name);
-    fs::write(&p, json).expect("write fixture");
-    p
+    fs::write(&p, json).context("write fixture")?;
+    Ok(p)
 }
 
 fn tokmd() -> Command {
@@ -107,18 +112,18 @@ fn tokmd() -> Command {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn diff_from_to_json_produces_valid_receipt() {
-    let dir = tempdir().unwrap();
+fn diff_from_to_json_produces_valid_receipt() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let before = write_receipt(
         dir.path(),
         "before.json",
         &lang_receipt_json(&[("Rust", 100, 120, 2, 5000, 250)]),
-    );
+    )?;
     let after = write_receipt(
         dir.path(),
         "after.json",
         &lang_receipt_json(&[("Rust", 200, 240, 3, 10000, 500)]),
-    );
+    )?;
 
     let output = tokmd()
         .args(["diff", "--format", "json", "--from"])
@@ -126,33 +131,35 @@ fn diff_from_to_json_produces_valid_receipt() {
         .arg("--to")
         .arg(&after)
         .output()
-        .expect("run diff");
+        .context("run diff")?;
 
     assert!(
         output.status.success(),
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let json: Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
+    let json: Value = serde_json::from_slice(&output.stdout).context("valid JSON")?;
     assert_eq!(json["mode"], "diff");
     assert!(json["schema_version"].is_number());
     assert!(json["diff_rows"].is_array());
     assert!(json["totals"].is_object());
+
+    Ok(())
 }
 
 #[test]
-fn diff_from_to_md_produces_markdown() {
-    let dir = tempdir().unwrap();
+fn diff_from_to_md_produces_markdown() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let before = write_receipt(
         dir.path(),
         "before.json",
         &lang_receipt_json(&[("Rust", 100, 120, 2, 5000, 250)]),
-    );
+    )?;
     let after = write_receipt(
         dir.path(),
         "after.json",
         &lang_receipt_json(&[("Rust", 200, 240, 3, 10000, 500)]),
-    );
+    )?;
 
     tokmd()
         .args(["diff", "--format", "md", "--from"])
@@ -162,6 +169,8 @@ fn diff_from_to_md_produces_markdown() {
         .assert()
         .success()
         .stdout(predicate::str::contains("## Diff:"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -169,18 +178,18 @@ fn diff_from_to_md_produces_markdown() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn diff_positional_args_work() {
-    let dir = tempdir().unwrap();
+fn diff_positional_args_work() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let before = write_receipt(
         dir.path(),
         "a.json",
         &lang_receipt_json(&[("Python", 50, 60, 1, 2000, 100)]),
-    );
+    )?;
     let after = write_receipt(
         dir.path(),
         "b.json",
         &lang_receipt_json(&[("Python", 80, 100, 2, 3000, 160)]),
-    );
+    )?;
 
     tokmd()
         .arg("diff")
@@ -189,34 +198,41 @@ fn diff_positional_args_work() {
         .assert()
         .success()
         .stdout(predicate::str::contains("## Diff:"));
+
+    Ok(())
 }
 
 #[test]
-fn diff_positional_json_format() {
-    let dir = tempdir().unwrap();
+fn diff_positional_json_format() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let before = write_receipt(
         dir.path(),
         "a.json",
         &lang_receipt_json(&[("Go", 300, 400, 5, 15000, 750)]),
-    );
+    )?;
     let after = write_receipt(
         dir.path(),
         "b.json",
         &lang_receipt_json(&[("Go", 350, 460, 6, 17000, 875)]),
-    );
+    )?;
 
     let output = tokmd()
         .args(["diff", "--format", "json"])
         .arg(&before)
         .arg(&after)
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(json["mode"], "diff");
-    let rows = json["diff_rows"].as_array().unwrap();
+    let rows = json
+        .get("diff_rows")
+        .context("missing diff_rows")?
+        .as_array()
+        .context("expected an array")?;
     assert!(!rows.is_empty());
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -224,37 +240,38 @@ fn diff_positional_json_format() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn diff_identical_receipts_json_zero_deltas() {
-    let dir = tempdir().unwrap();
+fn diff_identical_receipts_json_zero_deltas() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let receipt = lang_receipt_json(&[("Rust", 500, 600, 10, 25000, 1250)]);
-    let a = write_receipt(dir.path(), "a.json", &receipt);
-    let b = write_receipt(dir.path(), "b.json", &receipt);
+    let a = write_receipt(dir.path(), "a.json", &receipt)?;
+    let b = write_receipt(dir.path(), "b.json", &receipt)?;
 
     let output = tokmd()
         .args(["diff", "--format", "json", "--from"])
         .arg(&a)
         .arg("--to")
         .arg(&b)
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
 
-    let totals = &json["totals"];
+    let totals = json.get("totals").context("missing totals")?;
     assert_eq!(totals["delta_code"], 0);
     assert_eq!(totals["delta_lines"], 0);
     assert_eq!(totals["delta_files"], 0);
     assert_eq!(totals["delta_bytes"], 0);
     assert_eq!(totals["delta_tokens"], 0);
+
+    Ok(())
 }
 
 #[test]
-fn diff_identical_receipts_md_has_header() {
-    let dir = tempdir().unwrap();
+fn diff_identical_receipts_md_has_header() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let receipt = lang_receipt_json(&[("Rust", 500, 600, 10, 25000, 1250)]);
-    let a = write_receipt(dir.path(), "a.json", &receipt);
-    let b = write_receipt(dir.path(), "b.json", &receipt);
+    let a = write_receipt(dir.path(), "a.json", &receipt)?;
+    let b = write_receipt(dir.path(), "b.json", &receipt)?;
 
     tokmd()
         .args(["diff", "--from"])
@@ -264,6 +281,8 @@ fn diff_identical_receipts_md_has_header() {
         .assert()
         .success()
         .stdout(predicate::str::contains("## Diff:"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -271,13 +290,13 @@ fn diff_identical_receipts_md_has_header() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn diff_language_added_shows_positive_delta() {
-    let dir = tempdir().unwrap();
+fn diff_language_added_shows_positive_delta() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let before = write_receipt(
         dir.path(),
         "before.json",
         &lang_receipt_json(&[("Rust", 100, 120, 2, 5000, 250)]),
-    );
+    )?;
     let after = write_receipt(
         dir.path(),
         "after.json",
@@ -285,33 +304,40 @@ fn diff_language_added_shows_positive_delta() {
             ("Rust", 100, 120, 2, 5000, 250),
             ("Python", 50, 60, 1, 2000, 100),
         ]),
-    );
+    )?;
 
     let output = tokmd()
         .args(["diff", "--format", "json", "--from"])
         .arg(&before)
         .arg("--to")
         .arg(&after)
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
 
-    let totals = &json["totals"];
+    let totals = json.get("totals").context("missing totals")?;
     assert_eq!(totals["delta_code"], 50);
     assert_eq!(totals["delta_files"], 1);
 
-    let rows = json["diff_rows"].as_array().unwrap();
-    let py_row = rows.iter().find(|r| r["lang"] == "Python");
-    assert!(py_row.is_some(), "Python row should appear in diff");
-    assert_eq!(py_row.unwrap()["old_code"], 0);
-    assert_eq!(py_row.unwrap()["new_code"], 50);
+    let rows = json
+        .get("diff_rows")
+        .context("missing diff_rows")?
+        .as_array()
+        .context("expected an array")?;
+    let py_row = rows
+        .iter()
+        .find(|r| r.get("lang").and_then(serde_json::Value::as_str) == Some("Python"));
+    let py_row = py_row.context("Python row should appear in diff")?;
+    assert_eq!(py_row["old_code"], 0);
+    assert_eq!(py_row["new_code"], 50);
+
+    Ok(())
 }
 
 #[test]
-fn diff_language_removed_shows_negative_delta() {
-    let dir = tempdir().unwrap();
+fn diff_language_removed_shows_negative_delta() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let before = write_receipt(
         dir.path(),
         "before.json",
@@ -319,67 +345,85 @@ fn diff_language_removed_shows_negative_delta() {
             ("Rust", 100, 120, 2, 5000, 250),
             ("Python", 50, 60, 1, 2000, 100),
         ]),
-    );
+    )?;
     let after = write_receipt(
         dir.path(),
         "after.json",
         &lang_receipt_json(&[("Rust", 100, 120, 2, 5000, 250)]),
-    );
+    )?;
 
     let output = tokmd()
         .args(["diff", "--format", "json", "--from"])
         .arg(&before)
         .arg("--to")
         .arg(&after)
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
 
-    let totals = &json["totals"];
+    let totals = json.get("totals").context("missing totals")?;
     assert_eq!(totals["delta_code"], -50);
 
-    let rows = json["diff_rows"].as_array().unwrap();
-    let py_row = rows.iter().find(|r| r["lang"] == "Python");
-    assert!(py_row.is_some());
-    assert_eq!(py_row.unwrap()["new_code"], 0);
-    assert_eq!(py_row.unwrap()["delta_code"], -50);
+    let rows = json
+        .get("diff_rows")
+        .context("missing diff_rows")?
+        .as_array()
+        .context("expected an array")?;
+    let py_row = rows
+        .iter()
+        .find(|r| r.get("lang").and_then(serde_json::Value::as_str) == Some("Python"));
+    let py_row = py_row.context("expected removed Python row")?;
+    assert_eq!(py_row["new_code"], 0);
+    assert_eq!(py_row["delta_code"], -50);
+
+    Ok(())
 }
 
 #[test]
-fn diff_completely_different_languages() {
-    let dir = tempdir().unwrap();
+fn diff_completely_different_languages() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let before = write_receipt(
         dir.path(),
         "before.json",
         &lang_receipt_json(&[("Java", 400, 500, 8, 20000, 1000)]),
-    );
+    )?;
     let after = write_receipt(
         dir.path(),
         "after.json",
         &lang_receipt_json(&[("Kotlin", 300, 380, 6, 15000, 750)]),
-    );
+    )?;
 
     let output = tokmd()
         .args(["diff", "--format", "json", "--from"])
         .arg(&before)
         .arg("--to")
         .arg(&after)
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
 
-    let rows = json["diff_rows"].as_array().unwrap();
+    let rows = json
+        .get("diff_rows")
+        .context("missing diff_rows")?
+        .as_array()
+        .context("expected an array")?;
     assert!(rows.len() >= 2, "should have rows for both Java and Kotlin");
 
-    let java = rows.iter().find(|r| r["lang"] == "Java").unwrap();
+    let java = rows
+        .iter()
+        .find(|r| r.get("lang").and_then(serde_json::Value::as_str) == Some("Java"))
+        .context("missing expected row")?;
     assert_eq!(java["new_code"], 0);
 
-    let kotlin = rows.iter().find(|r| r["lang"] == "Kotlin").unwrap();
+    let kotlin = rows
+        .iter()
+        .find(|r| r.get("lang").and_then(serde_json::Value::as_str) == Some("Kotlin"))
+        .context("missing expected row")?;
     assert_eq!(kotlin["old_code"], 0);
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -387,59 +431,66 @@ fn diff_completely_different_languages() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn diff_json_has_from_source_and_to_source() {
-    let dir = tempdir().unwrap();
+fn diff_json_has_from_source_and_to_source() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let a = write_receipt(
         dir.path(),
         "a.json",
         &lang_receipt_json(&[("Rust", 10, 12, 1, 500, 25)]),
-    );
+    )?;
     let b = write_receipt(
         dir.path(),
         "b.json",
         &lang_receipt_json(&[("Rust", 20, 24, 1, 1000, 50)]),
-    );
+    )?;
 
     let output = tokmd()
         .args(["diff", "--format", "json", "--from"])
         .arg(&a)
         .arg("--to")
         .arg(&b)
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["from_source"].is_string());
     assert!(json["to_source"].is_string());
     assert!(json["tool"]["name"].is_string());
     assert!(json["tool"]["version"].is_string());
+
+    Ok(())
 }
 
 #[test]
-fn diff_json_diff_rows_have_all_metric_fields() {
-    let dir = tempdir().unwrap();
+fn diff_json_diff_rows_have_all_metric_fields() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let a = write_receipt(
         dir.path(),
         "a.json",
         &lang_receipt_json(&[("Rust", 100, 120, 2, 5000, 250)]),
-    );
+    )?;
     let b = write_receipt(
         dir.path(),
         "b.json",
         &lang_receipt_json(&[("Rust", 200, 240, 3, 10000, 500)]),
-    );
+    )?;
 
     let output = tokmd()
         .args(["diff", "--format", "json", "--from"])
         .arg(&a)
         .arg("--to")
         .arg(&b)
-        .output()
-        .unwrap();
+        .output()?;
+    assert!(output.status.success(), "command failed: {output:?}");
 
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let row = &json["diff_rows"][0];
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let row = json
+        .get("diff_rows")
+        .context("missing diff_rows")?
+        .as_array()
+        .context("expected diff rows")?
+        .first()
+        .context("missing first row")?;
 
     for field in [
         "lang",
@@ -461,32 +512,34 @@ fn diff_json_diff_rows_have_all_metric_fields() {
     ] {
         assert!(row.get(field).is_some(), "diff row missing field: {field}");
     }
+
+    Ok(())
 }
 
 #[test]
-fn diff_json_totals_have_all_metric_fields() {
-    let dir = tempdir().unwrap();
+fn diff_json_totals_have_all_metric_fields() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let a = write_receipt(
         dir.path(),
         "a.json",
         &lang_receipt_json(&[("Rust", 100, 120, 2, 5000, 250)]),
-    );
+    )?;
     let b = write_receipt(
         dir.path(),
         "b.json",
         &lang_receipt_json(&[("Rust", 200, 240, 3, 10000, 500)]),
-    );
+    )?;
 
     let output = tokmd()
         .args(["diff", "--format", "json", "--from"])
         .arg(&a)
         .arg("--to")
         .arg(&b)
-        .output()
-        .unwrap();
+        .output()?;
+    assert!(output.status.success(), "command failed: {output:?}");
 
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let totals = &json["totals"];
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let totals = json.get("totals").context("missing totals")?;
 
     for field in [
         "old_code",
@@ -507,6 +560,8 @@ fn diff_json_totals_have_all_metric_fields() {
     ] {
         assert!(totals.get(field).is_some(), "totals missing field: {field}");
     }
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -514,8 +569,8 @@ fn diff_json_totals_have_all_metric_fields() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn diff_multi_language_growth() {
-    let dir = tempdir().unwrap();
+fn diff_multi_language_growth() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let before = write_receipt(
         dir.path(),
         "before.json",
@@ -523,7 +578,7 @@ fn diff_multi_language_growth() {
             ("Rust", 100, 120, 2, 5000, 250),
             ("Python", 50, 60, 1, 2000, 100),
         ]),
-    );
+    )?;
     let after = write_receipt(
         dir.path(),
         "after.json",
@@ -531,27 +586,28 @@ fn diff_multi_language_growth() {
             ("Rust", 200, 240, 4, 10000, 500),
             ("Python", 80, 100, 2, 3200, 160),
         ]),
-    );
+    )?;
 
     let output = tokmd()
         .args(["diff", "--format", "json", "--from"])
         .arg(&before)
         .arg("--to")
         .arg(&after)
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
 
-    let totals = &json["totals"];
+    let totals = json.get("totals").context("missing totals")?;
     assert_eq!(totals["delta_code"], 130); // (200-100) + (80-50)
     assert_eq!(totals["delta_files"], 3); // (4-2) + (2-1)
+
+    Ok(())
 }
 
 #[test]
-fn diff_multi_language_md_mentions_language_movement() {
-    let dir = tempdir().unwrap();
+fn diff_multi_language_md_mentions_language_movement() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let before = write_receipt(
         dir.path(),
         "before.json",
@@ -559,7 +615,7 @@ fn diff_multi_language_md_mentions_language_movement() {
             ("Rust", 100, 120, 2, 5000, 250),
             ("Python", 50, 60, 1, 2000, 100),
         ]),
-    );
+    )?;
     let after = write_receipt(
         dir.path(),
         "after.json",
@@ -567,7 +623,7 @@ fn diff_multi_language_md_mentions_language_movement() {
             ("Rust", 200, 240, 4, 10000, 500),
             ("Python", 80, 100, 2, 3200, 160),
         ]),
-    );
+    )?;
 
     tokmd()
         .args(["diff", "--from"])
@@ -577,6 +633,8 @@ fn diff_multi_language_md_mentions_language_movement() {
         .assert()
         .success()
         .stdout(predicate::str::contains("### Language Movement"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -584,18 +642,18 @@ fn diff_multi_language_md_mentions_language_movement() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn diff_compact_mode_excludes_language_breakdown() {
-    let dir = tempdir().unwrap();
+fn diff_compact_mode_excludes_language_breakdown() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let before = write_receipt(
         dir.path(),
         "before.json",
         &lang_receipt_json(&[("Rust", 100, 120, 2, 5000, 250)]),
-    );
+    )?;
     let after = write_receipt(
         dir.path(),
         "after.json",
         &lang_receipt_json(&[("Rust", 200, 240, 3, 10000, 500)]),
-    );
+    )?;
 
     tokmd()
         .args(["diff", "--compact", "--from"])
@@ -605,6 +663,8 @@ fn diff_compact_mode_excludes_language_breakdown() {
         .assert()
         .success()
         .stdout(predicate::str::contains("Language Breakdown").not());
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -612,63 +672,65 @@ fn diff_compact_mode_excludes_language_breakdown() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn diff_color_never_no_ansi() {
-    let dir = tempdir().unwrap();
+fn diff_color_never_no_ansi() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let before = write_receipt(
         dir.path(),
         "before.json",
         &lang_receipt_json(&[("Rust", 100, 120, 2, 5000, 250)]),
-    );
+    )?;
     let after = write_receipt(
         dir.path(),
         "after.json",
         &lang_receipt_json(&[("Rust", 200, 240, 3, 10000, 500)]),
-    );
+    )?;
 
     let output = tokmd()
         .args(["diff", "--color", "never", "--from"])
         .arg(&before)
         .arg("--to")
         .arg(&after)
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(
         !stdout.contains("\x1b["),
         "color=never should produce no ANSI escapes"
     );
+
+    Ok(())
 }
 
 #[test]
-fn diff_color_always_emits_ansi_escapes() {
-    let dir = tempdir().unwrap();
+fn diff_color_always_emits_ansi_escapes() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let before = write_receipt(
         dir.path(),
         "before.json",
         &lang_receipt_json(&[("Rust", 100, 120, 2, 5000, 250)]),
-    );
+    )?;
     let after = write_receipt(
         dir.path(),
         "after.json",
         &lang_receipt_json(&[("Rust", 200, 240, 3, 10000, 500)]),
-    );
+    )?;
 
     let output = tokmd()
         .args(["diff", "--color", "always", "--from"])
         .arg(&before)
         .arg("--to")
         .arg(&after)
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(
         stdout.contains("\x1b["),
         "color=always should produce ANSI escapes"
     );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -689,15 +751,17 @@ fn diff_missing_both_args_fails() {
 }
 
 #[test]
-fn diff_single_positional_arg_fails() {
-    let dir = tempdir().unwrap();
+fn diff_single_positional_arg_fails() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let a = write_receipt(
         dir.path(),
         "a.json",
         &lang_receipt_json(&[("Rust", 10, 12, 1, 500, 25)]),
-    );
+    )?;
 
     tokmd().arg("diff").arg(&a).assert().failure();
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -705,80 +769,78 @@ fn diff_single_positional_arg_fails() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn diff_via_receipt_json_resolves_to_sibling_lang_json() {
-    let dir = tempdir().unwrap();
+fn diff_via_receipt_json_resolves_to_sibling_lang_json() -> anyhow::Result<()> {
+    let dir = tempdir()?;
 
     let run1 = dir.path().join("run1");
-    fs::create_dir_all(&run1).unwrap();
+    fs::create_dir_all(&run1)?;
     fs::write(
         run1.join("lang.json"),
         lang_receipt_json(&[("Rust", 100, 120, 2, 5000, 250)]),
-    )
-    .unwrap();
-    fs::write(run1.join("receipt.json"), r#"{"artifacts":["lang.json"]}"#).unwrap();
+    )?;
+    fs::write(run1.join("receipt.json"), r#"{"artifacts":["lang.json"]}"#)?;
 
     let run2 = dir.path().join("run2");
-    fs::create_dir_all(&run2).unwrap();
+    fs::create_dir_all(&run2)?;
     fs::write(
         run2.join("lang.json"),
         lang_receipt_json(&[("Rust", 200, 240, 3, 10000, 500)]),
-    )
-    .unwrap();
-    fs::write(run2.join("receipt.json"), r#"{"artifacts":["lang.json"]}"#).unwrap();
+    )?;
+    fs::write(run2.join("receipt.json"), r#"{"artifacts":["lang.json"]}"#)?;
 
     let output = tokmd()
         .args(["diff", "--format", "json", "--from"])
         .arg(run1.join("receipt.json"))
         .arg("--to")
         .arg(run2.join("receipt.json"))
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(
         output.status.success(),
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(json["mode"], "diff");
     assert_eq!(json["totals"]["delta_code"], 100);
+
+    Ok(())
 }
 
 #[test]
-fn diff_via_directory_resolves_to_lang_json() {
-    let dir = tempdir().unwrap();
+fn diff_via_directory_resolves_to_lang_json() -> anyhow::Result<()> {
+    let dir = tempdir()?;
 
     let run1 = dir.path().join("run1");
-    fs::create_dir_all(&run1).unwrap();
+    fs::create_dir_all(&run1)?;
     fs::write(
         run1.join("lang.json"),
         lang_receipt_json(&[("Rust", 100, 120, 2, 5000, 250)]),
-    )
-    .unwrap();
+    )?;
 
     let run2 = dir.path().join("run2");
-    fs::create_dir_all(&run2).unwrap();
+    fs::create_dir_all(&run2)?;
     fs::write(
         run2.join("lang.json"),
         lang_receipt_json(&[("Rust", 150, 180, 2, 7500, 375)]),
-    )
-    .unwrap();
+    )?;
 
     let output = tokmd()
         .args(["diff", "--format", "json", "--from"])
         .arg(&run1)
         .arg("--to")
         .arg(&run2)
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(
         output.status.success(),
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(json["totals"]["delta_code"], 50);
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -786,48 +848,54 @@ fn diff_via_directory_resolves_to_lang_json() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn diff_empty_receipts_produces_zero_totals() {
-    let dir = tempdir().unwrap();
+fn diff_empty_receipts_produces_zero_totals() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let empty = lang_receipt_json(&[]);
-    let a = write_receipt(dir.path(), "a.json", &empty);
-    let b = write_receipt(dir.path(), "b.json", &empty);
+    let a = write_receipt(dir.path(), "a.json", &empty)?;
+    let b = write_receipt(dir.path(), "b.json", &empty)?;
 
     let output = tokmd()
         .args(["diff", "--format", "json", "--from"])
         .arg(&a)
         .arg("--to")
         .arg(&b)
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(json["totals"]["delta_code"], 0);
-    let rows = json["diff_rows"].as_array().unwrap();
+    let rows = json
+        .get("diff_rows")
+        .context("missing diff_rows")?
+        .as_array()
+        .context("expected an array")?;
     assert!(rows.is_empty());
+
+    Ok(())
 }
 
 #[test]
-fn diff_from_empty_to_populated() {
-    let dir = tempdir().unwrap();
-    let a = write_receipt(dir.path(), "a.json", &lang_receipt_json(&[]));
+fn diff_from_empty_to_populated() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let a = write_receipt(dir.path(), "a.json", &lang_receipt_json(&[]))?;
     let b = write_receipt(
         dir.path(),
         "b.json",
         &lang_receipt_json(&[("Rust", 100, 120, 2, 5000, 250)]),
-    );
+    )?;
 
     let output = tokmd()
         .args(["diff", "--format", "json", "--from"])
         .arg(&a)
         .arg("--to")
         .arg(&b)
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(json["totals"]["delta_code"], 100);
     assert_eq!(json["totals"]["new_code"], 100);
     assert_eq!(json["totals"]["old_code"], 0);
+
+    Ok(())
 }

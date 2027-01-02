@@ -4,52 +4,47 @@
 //! detection, file_size, max-file limits, hidden file handling, gitignore
 //! respect, and determinism.
 
+#[path = "support/inventory.rs"]
+mod inventory;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use tokmd_scan::walk::{file_size, license_candidates, list_files};
-
-// ── helpers ─────────────────────────────────────────────────────────────
-
-fn sorted_names(files: &[PathBuf]) -> Vec<String> {
-    let mut v: Vec<String> = files
-        .iter()
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .collect();
-    v.sort();
-    v
-}
 
 // =========================================================================
 // 1. list_files – basic discovery
 // =========================================================================
 
 #[test]
-fn list_files_discovers_flat_dir() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("a.rs"), "fn a(){}").unwrap();
-    fs::write(dir.path().join("b.rs"), "fn b(){}").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_discovers_flat_dir() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("a.rs"), "fn a(){}")?;
+    fs::write(dir.path().join("b.rs"), "fn b(){}")?;
+    let files = list_files(dir.path(), None)?;
     assert_eq!(files.len(), 2);
+    Ok(())
 }
 
 #[test]
-fn list_files_discovers_nested_dirs() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::create_dir_all(dir.path().join("src/util")).unwrap();
-    fs::write(dir.path().join("src/main.rs"), "x").unwrap();
-    fs::write(dir.path().join("src/util/helpers.rs"), "x").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_discovers_nested_dirs() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::create_dir_all(dir.path().join("src/util"))?;
+    fs::write(dir.path().join("src/main.rs"), "x")?;
+    fs::write(dir.path().join("src/util/helpers.rs"), "x")?;
+    let files = list_files(dir.path(), None)?;
     assert!(files.len() >= 2);
+    Ok(())
 }
 
 #[test]
-fn list_files_returns_relative_paths() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("file.txt"), "x").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_returns_relative_paths() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("file.txt"), "x")?;
+    let files = list_files(dir.path(), None)?;
     for f in &files {
         assert!(f.is_relative(), "must be relative: {:?}", f);
     }
+    Ok(())
 }
 
 // =========================================================================
@@ -57,29 +52,32 @@ fn list_files_returns_relative_paths() {
 // =========================================================================
 
 #[test]
-fn list_files_max_zero_returns_empty() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("a.txt"), "x").unwrap();
-    let files = list_files(dir.path(), Some(0)).unwrap();
+fn list_files_max_zero_returns_empty() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("a.txt"), "x")?;
+    let files = list_files(dir.path(), Some(0))?;
     assert!(files.is_empty());
+    Ok(())
 }
 
 #[test]
-fn list_files_max_one_returns_at_most_one() {
-    let dir = tempfile::tempdir().unwrap();
+fn list_files_max_one_returns_at_most_one() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     for i in 0..5 {
-        fs::write(dir.path().join(format!("f{i}.txt")), "x").unwrap();
+        fs::write(dir.path().join(format!("f{i}.txt")), "x")?;
     }
-    let files = list_files(dir.path(), Some(1)).unwrap();
+    let files = list_files(dir.path(), Some(1))?;
     assert!(files.len() <= 1);
+    Ok(())
 }
 
 #[test]
-fn list_files_max_exceeds_file_count() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("only.txt"), "x").unwrap();
-    let files = list_files(dir.path(), Some(100)).unwrap();
+fn list_files_max_exceeds_file_count() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("only.txt"), "x")?;
+    let files = list_files(dir.path(), Some(100))?;
     assert_eq!(files.len(), 1);
+    Ok(())
 }
 
 // =========================================================================
@@ -87,14 +85,17 @@ fn list_files_max_exceeds_file_count() {
 // =========================================================================
 
 #[test]
-fn list_files_deterministic_ordering() {
-    let dir = tempfile::tempdir().unwrap();
+fn list_files_deterministic_ordering() -> anyhow::Result<()> {
+    let (_parent, dir) = inventory::fixed_tree()?;
     for name in ["z.rs", "a.rs", "m.rs", "b.rs"] {
-        fs::write(dir.path().join(name), "x").unwrap();
+        fs::write(dir.path().join(name), "x")?;
     }
-    let a = sorted_names(&list_files(dir.path(), None).unwrap());
-    let b = sorted_names(&list_files(dir.path(), None).unwrap());
+    let a = list_files(dir.path(), None)?;
+    let b = list_files(dir.path(), None)?;
+    let expected = ["a.rs", "b.rs", "m.rs", "z.rs"].map(PathBuf::from);
+    assert_eq!(a, expected);
     assert_eq!(a, b, "listing must be deterministic");
+    Ok(())
 }
 
 // =========================================================================
@@ -102,10 +103,11 @@ fn list_files_deterministic_ordering() {
 // =========================================================================
 
 #[test]
-fn list_files_empty_dir_returns_empty() {
-    let dir = tempfile::tempdir().unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_empty_dir_returns_empty() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let files = list_files(dir.path(), None)?;
     assert!(files.is_empty());
+    Ok(())
 }
 
 // =========================================================================
@@ -113,15 +115,16 @@ fn list_files_empty_dir_returns_empty() {
 // =========================================================================
 
 #[test]
-fn list_files_includes_dotfiles() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join(".hidden"), "secret").unwrap();
-    fs::write(dir.path().join("visible.txt"), "public").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_includes_dotfiles() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join(".hidden"), "secret")?;
+    fs::write(dir.path().join("visible.txt"), "public")?;
+    let files = list_files(dir.path(), None)?;
     assert!(
         !files.is_empty(),
         "should discover at least the visible file"
     );
+    Ok(())
 }
 
 // =========================================================================
@@ -213,32 +216,36 @@ fn license_candidates_deterministic() {
 // =========================================================================
 
 #[test]
-fn file_size_returns_exact_bytes() {
-    let dir = tempfile::tempdir().unwrap();
+fn file_size_returns_exact_bytes() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let content = "hello world!"; // 12 bytes
-    fs::write(dir.path().join("sized.txt"), content).unwrap();
-    let sz = file_size(dir.path(), Path::new("sized.txt")).unwrap();
+    fs::write(dir.path().join("sized.txt"), content)?;
+    let sz = file_size(dir.path(), Path::new("sized.txt"))?;
     assert_eq!(sz, 12);
+    Ok(())
 }
 
 #[test]
-fn file_size_empty_file_is_zero() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("empty.txt"), "").unwrap();
-    assert_eq!(file_size(dir.path(), Path::new("empty.txt")).unwrap(), 0);
+fn file_size_empty_file_is_zero() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("empty.txt"), "")?;
+    assert_eq!(file_size(dir.path(), Path::new("empty.txt"))?, 0);
+    Ok(())
 }
 
 #[test]
-fn file_size_missing_file_errors() {
-    let dir = tempfile::tempdir().unwrap();
+fn file_size_missing_file_errors() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     assert!(file_size(dir.path(), Path::new("no_such.txt")).is_err());
+    Ok(())
 }
 
 #[test]
-fn file_size_deterministic() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("det.txt"), "abc").unwrap();
-    let a = file_size(dir.path(), Path::new("det.txt")).unwrap();
-    let b = file_size(dir.path(), Path::new("det.txt")).unwrap();
+fn file_size_deterministic() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("det.txt"), "abc")?;
+    let a = file_size(dir.path(), Path::new("det.txt"))?;
+    let b = file_size(dir.path(), Path::new("det.txt"))?;
     assert_eq!(a, b);
+    Ok(())
 }

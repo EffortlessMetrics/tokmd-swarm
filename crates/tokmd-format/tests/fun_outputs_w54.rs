@@ -4,6 +4,14 @@
 //! Covers OBJ code city rendering and MIDI generation with edge cases,
 //! structural invariants, property tests, and determinism checks.
 
+#[path = "common/midi_events.rs"]
+mod midi_events;
+
+use anyhow::Context as _;
+use midi_events::{
+    Note::{Off, On},
+    note_events,
+};
 use tokmd_format::fun::{MidiNote, ObjBuilding, render_midi, render_obj};
 
 // ===========================================================================
@@ -41,7 +49,7 @@ fn obj_zero_depth_building_produces_flat_geometry() {
 }
 
 #[test]
-fn obj_zero_height_building_produces_ground_plane() {
+fn obj_zero_height_building_produces_ground_plane() -> anyhow::Result<()> {
     let b = ObjBuilding {
         name: "flat_h".into(),
         x: 0.0,
@@ -52,11 +60,22 @@ fn obj_zero_height_building_produces_ground_plane() {
     };
     let out = render_obj(&[b]);
     // All z coords should be 0
-    for line in out.lines().filter(|l| l.starts_with("v ")) {
-        let parts: Vec<&str> = line.split_whitespace().collect();
-        let z: f32 = parts[3].parse().unwrap();
+    let vertices: Vec<_> = out
+        .lines()
+        .filter_map(|line| line.strip_prefix("v "))
+        .collect();
+    assert_eq!(vertices.len(), 8);
+    for vertex in vertices {
+        let coordinates: Vec<f32> = vertex
+            .split_whitespace()
+            .map(str::parse)
+            .collect::<Result<_, _>>()?;
+        let &[_, _, z] = coordinates.as_slice() else {
+            anyhow::bail!("expected three coordinates, got {vertex}");
+        };
         assert_eq!(z, 0.0, "all z coords should be zero for h=0");
     }
+    Ok(())
 }
 
 #[test]
@@ -148,7 +167,7 @@ fn obj_empty_name_produces_empty_object_line() {
 }
 
 #[test]
-fn obj_whitespace_name_all_underscores() {
+fn obj_whitespace_name_all_underscores() -> anyhow::Result<()> {
     let b = ObjBuilding {
         name: "  \t\n ".into(),
         x: 0.0,
@@ -159,9 +178,14 @@ fn obj_whitespace_name_all_underscores() {
     };
     let out = render_obj(&[b]);
     // All whitespace chars should become underscores
-    let obj_line = out.lines().find(|l| l.starts_with("o ")).unwrap();
-    let name_part = &obj_line[2..];
+    let obj_line = out
+        .lines()
+        .find(|l| l.starts_with("o "))
+        .context("missing OBJ object")?;
+    let name_part = obj_line.strip_prefix("o ").context("OBJ object prefix")?;
     assert!(name_part.chars().all(|c| c == '_'));
+    assert_eq!(name_part, "_____");
+    Ok(())
 }
 
 // ===========================================================================
@@ -227,7 +251,7 @@ fn obj_n_buildings_has_correct_line_count() {
 }
 
 #[test]
-fn obj_face_indices_reference_valid_vertices() {
+fn obj_face_indices_reference_valid_vertices() -> anyhow::Result<()> {
     let buildings: Vec<ObjBuilding> = (0..3)
         .map(|i| ObjBuilding {
             name: format!("b{i}"),
@@ -239,17 +263,25 @@ fn obj_face_indices_reference_valid_vertices() {
         })
         .collect();
     let out = render_obj(&buildings);
-    let total_vertices = 3 * 8; // 24
-
-    for line in out.lines().filter(|l| l.starts_with("f ")) {
-        for idx_str in line.split_whitespace().skip(1) {
-            let idx: usize = idx_str.parse().unwrap();
+    let total_vertices = out.lines().filter(|line| line.starts_with("v ")).count();
+    assert_eq!(total_vertices, buildings.len() * 8);
+    let faces: Vec<_> = out
+        .lines()
+        .filter_map(|line| line.strip_prefix("f "))
+        .collect();
+    assert_eq!(faces.len(), buildings.len() * 6);
+    for face in faces {
+        let indices: Vec<_> = face.split_whitespace().collect();
+        assert_eq!(indices.len(), 4, "expected a quad, got {face}");
+        for idx_str in indices {
+            let idx: usize = idx_str.parse()?;
             assert!(
                 (1..=total_vertices).contains(&idx),
                 "face index {idx} out of range 1..={total_vertices}"
             );
         }
     }
+    Ok(())
 }
 
 #[test]
@@ -289,7 +321,7 @@ fn obj_base_vertex_at_origin() {
 }
 
 #[test]
-fn obj_top_vertices_have_correct_height() {
+fn obj_top_vertices_have_correct_height() -> anyhow::Result<()> {
     let b = ObjBuilding {
         name: "tall".into(),
         x: 0.0,
@@ -301,15 +333,24 @@ fn obj_top_vertices_have_correct_height() {
     let out = render_obj(&[b]);
     let verts: Vec<&str> = out.lines().filter(|l| l.starts_with("v ")).collect();
     // Vertices 5-8 (indices 4-7) should have z=42
-    for v in &verts[4..8] {
-        let z: f32 = v.split_whitespace().last().unwrap().parse().unwrap();
+    for v in verts.get(4..8).context("missing vertex 4..8")? {
+        let z: f32 = v
+            .split_whitespace()
+            .last()
+            .context("missing final coordinate")?
+            .parse()?;
         assert_eq!(z, 42.0);
     }
     // Vertices 1-4 (indices 0-3) should have z=0
-    for v in &verts[0..4] {
-        let z: f32 = v.split_whitespace().last().unwrap().parse().unwrap();
+    for v in verts.get(0..4).context("missing vertex 0..4")? {
+        let z: f32 = v
+            .split_whitespace()
+            .last()
+            .context("missing final coordinate")?
+            .parse()?;
         assert_eq!(z, 0.0);
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -338,7 +379,7 @@ fn obj_deterministic_with_many_buildings() {
 // ===========================================================================
 
 #[test]
-fn midi_zero_duration_note_produces_valid_midi() {
+fn midi_zero_duration_note_produces_valid_midi() -> anyhow::Result<()> {
     let note = MidiNote {
         key: 60,
         velocity: 100,
@@ -346,14 +387,15 @@ fn midi_zero_duration_note_produces_valid_midi() {
         duration: 0,
         channel: 0,
     };
-    let bytes = render_midi(&[note], 120).unwrap();
+    let bytes = render_midi(&[note], 120)?;
     assert_eq!(&bytes[..4], b"MThd");
-    let smf = midly::Smf::parse(&bytes).unwrap();
+    let smf = midly::Smf::parse(&bytes)?;
     assert_eq!(smf.tracks.len(), 1);
+    Ok(())
 }
 
 #[test]
-fn midi_zero_duration_has_on_and_off_at_same_tick() {
+fn midi_zero_duration_has_on_and_off_at_same_tick() -> anyhow::Result<()> {
     let note = MidiNote {
         key: 60,
         velocity: 100,
@@ -361,27 +403,14 @@ fn midi_zero_duration_has_on_and_off_at_same_tick() {
         duration: 0,
         channel: 0,
     };
-    let bytes = render_midi(&[note], 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+    let bytes = render_midi(&[note], 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
 
-    let mut time = 0u32;
-    let mut on_time = None;
-    let mut off_time = None;
-    for ev in &smf.tracks[0] {
-        time += ev.delta.as_int();
-        match ev.kind {
-            midly::TrackEventKind::Midi {
-                message: midly::MidiMessage::NoteOn { .. },
-                ..
-            } => on_time = Some(time),
-            midly::TrackEventKind::Midi {
-                message: midly::MidiMessage::NoteOff { .. },
-                ..
-            } => off_time = Some(time),
-            _ => {}
-        }
-    }
-    assert_eq!(on_time.unwrap(), off_time.unwrap());
+    assert_eq!(
+        note_events(&smf)?,
+        [(100, 0, Off(60)), (100, 0, On(60, 100))]
+    );
+    Ok(())
 }
 
 // ===========================================================================
@@ -389,7 +418,7 @@ fn midi_zero_duration_has_on_and_off_at_same_tick() {
 // ===========================================================================
 
 #[test]
-fn midi_reverse_order_notes_sorted_by_time() {
+fn midi_reverse_order_notes_sorted_by_time() -> anyhow::Result<()> {
     let notes = vec![
         MidiNote {
             key: 60,
@@ -413,29 +442,22 @@ fn midi_reverse_order_notes_sorted_by_time() {
             channel: 0,
         },
     ];
-    let bytes = render_midi(&notes, 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+    let bytes = render_midi(&notes, 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
 
     // Verify events are time-sorted by checking deltas are non-negative
-    for ev in &smf.tracks[0] {
-        // delta is always >= 0 by construction (u28)
-        assert!(ev.delta.as_int() < u32::MAX);
-    }
-
-    // Verify the first NoteOn is the one at start=0
-    let mut time = 0u32;
-    for ev in &smf.tracks[0] {
-        time += ev.delta.as_int();
-        if let midly::TrackEventKind::Midi {
-            message: midly::MidiMessage::NoteOn { key, .. },
-            ..
-        } = ev.kind
-        {
-            assert_eq!(time, 0, "first note-on should be at tick 0");
-            assert_eq!(key.as_int(), 67, "first note should be key 67");
-            break;
-        }
-    }
+    assert_eq!(
+        note_events(&smf)?,
+        [
+            (0, 0, On(67, 100)),
+            (480, 0, Off(67)),
+            (480, 0, On(64, 100)),
+            (960, 0, Off(64)),
+            (960, 0, On(60, 100)),
+            (1440, 0, Off(60))
+        ]
+    );
+    Ok(())
 }
 
 // ===========================================================================
@@ -443,7 +465,7 @@ fn midi_reverse_order_notes_sorted_by_time() {
 // ===========================================================================
 
 #[test]
-fn midi_single_tick_duration_has_correct_off_time() {
+fn midi_single_tick_duration_has_correct_off_time() -> anyhow::Result<()> {
     let note = MidiNote {
         key: 72,
         velocity: 90,
@@ -451,12 +473,12 @@ fn midi_single_tick_duration_has_correct_off_time() {
         duration: 1,
         channel: 0,
     };
-    let bytes = render_midi(&[note], 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+    let bytes = render_midi(&[note], 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
 
     let mut time = 0u32;
     let mut off_time = None;
-    for ev in &smf.tracks[0] {
+    for ev in smf.tracks.first().context("missing MIDI track")? {
         time += ev.delta.as_int();
         if let midly::TrackEventKind::Midi {
             message: midly::MidiMessage::NoteOff { .. },
@@ -467,6 +489,7 @@ fn midi_single_tick_duration_has_correct_off_time() {
         }
     }
     assert_eq!(off_time.unwrap(), 1);
+    Ok(())
 }
 
 // ===========================================================================
@@ -474,25 +497,27 @@ fn midi_single_tick_duration_has_correct_off_time() {
 // ===========================================================================
 
 #[test]
-fn midi_format_is_single_track() {
-    let bytes = render_midi(&[], 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+fn midi_format_is_single_track() -> anyhow::Result<()> {
+    let bytes = render_midi(&[], 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
     assert!(matches!(smf.header.format, midly::Format::SingleTrack));
+    Ok(())
 }
 
 #[test]
-fn midi_timing_is_480_ticks_per_quarter() {
-    let bytes = render_midi(&[], 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+fn midi_timing_is_480_ticks_per_quarter() -> anyhow::Result<()> {
+    let bytes = render_midi(&[], 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
     if let midly::Timing::Metrical(tpq) = smf.header.timing {
         assert_eq!(tpq.as_int(), 480);
     } else {
-        panic!("expected metrical timing");
+        anyhow::bail!("expected metrical timing");
     }
+    Ok(())
 }
 
 #[test]
-fn midi_end_of_track_is_last_event() {
+fn midi_end_of_track_is_last_event() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 60,
         velocity: 100,
@@ -500,20 +525,31 @@ fn midi_end_of_track_is_last_event() {
         duration: 480,
         channel: 0,
     }];
-    let bytes = render_midi(&notes, 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
-    let last = smf.tracks[0].last().unwrap();
+    let bytes = render_midi(&notes, 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
+    let last = smf
+        .tracks
+        .first()
+        .context("missing MIDI track")?
+        .last()
+        .context("missing final event")?;
     assert!(matches!(
         last.kind,
         midly::TrackEventKind::Meta(midly::MetaMessage::EndOfTrack)
     ));
+    Ok(())
 }
 
 #[test]
-fn midi_tempo_event_is_first() {
-    let bytes = render_midi(&[], 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
-    let first = &smf.tracks[0][0];
+fn midi_tempo_event_is_first() -> anyhow::Result<()> {
+    let bytes = render_midi(&[], 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
+    let first = smf
+        .tracks
+        .first()
+        .context("missing MIDI track")?
+        .first()
+        .context("missing first MIDI event")?;
     assert!(
         matches!(
             first.kind,
@@ -521,6 +557,7 @@ fn midi_tempo_event_is_first() {
         ),
         "first event should be tempo"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -528,45 +565,57 @@ fn midi_tempo_event_is_first() {
 // ===========================================================================
 
 #[test]
-fn midi_tempo_at_60_bpm_is_1000000_us() {
-    let bytes = render_midi(&[], 60).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
-    for ev in &smf.tracks[0] {
+fn midi_tempo_at_60_bpm_is_1000000_us() -> anyhow::Result<()> {
+    let bytes = render_midi(&[], 60)?;
+    let smf = midly::Smf::parse(&bytes)?;
+    for ev in smf.tracks.first().context("missing MIDI track")? {
         if let midly::TrackEventKind::Meta(midly::MetaMessage::Tempo(t)) = ev.kind {
             assert_eq!(t.as_int(), 1_000_000);
-            return;
+            return Ok(());
         }
     }
-    panic!("no tempo event found");
+    anyhow::bail!("no tempo event found")
 }
 
 #[test]
-fn midi_tempo_at_1_bpm_produces_valid_midi() {
+fn midi_tempo_at_1_bpm_produces_valid_midi() -> anyhow::Result<()> {
     // 60_000_000 / 1 = 60_000_000 which overflows MIDI's 24-bit tempo field
-    let bytes = render_midi(&[], 1).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+    let bytes = render_midi(&[], 1)?;
+    let smf = midly::Smf::parse(&bytes)?;
     // Just verify a tempo event exists and the file is valid
-    let has_tempo = smf.tracks[0].iter().any(|ev| {
-        matches!(
-            ev.kind,
-            midly::TrackEventKind::Meta(midly::MetaMessage::Tempo(_))
-        )
-    });
+    let has_tempo = smf
+        .tracks
+        .first()
+        .context("missing MIDI track")?
+        .iter()
+        .any(|ev| {
+            matches!(
+                ev.kind,
+                midly::TrackEventKind::Meta(midly::MetaMessage::Tempo(_))
+            )
+        });
     assert!(has_tempo, "should have a tempo event");
+    Ok(())
 }
 
 #[test]
-fn midi_tempo_at_0_bpm_clamped_produces_valid_midi() {
+fn midi_tempo_at_0_bpm_clamped_produces_valid_midi() -> anyhow::Result<()> {
     // 0 BPM clamped to 1, same overflow behavior as 1 BPM
-    let bytes = render_midi(&[], 0).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
-    let has_tempo = smf.tracks[0].iter().any(|ev| {
-        matches!(
-            ev.kind,
-            midly::TrackEventKind::Meta(midly::MetaMessage::Tempo(_))
-        )
-    });
+    let bytes = render_midi(&[], 0)?;
+    let smf = midly::Smf::parse(&bytes)?;
+    let has_tempo = smf
+        .tracks
+        .first()
+        .context("missing MIDI track")?
+        .iter()
+        .any(|ev| {
+            matches!(
+                ev.kind,
+                midly::TrackEventKind::Meta(midly::MetaMessage::Tempo(_))
+            )
+        });
     assert!(has_tempo, "should have a tempo event");
+    Ok(())
 }
 
 // ===========================================================================
@@ -574,15 +623,16 @@ fn midi_tempo_at_0_bpm_clamped_produces_valid_midi() {
 // ===========================================================================
 
 #[test]
-fn midi_empty_has_tempo_and_end_of_track() {
-    let bytes = render_midi(&[], 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+fn midi_empty_has_tempo_and_end_of_track() -> anyhow::Result<()> {
+    let bytes = render_midi(&[], 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
     // 1 tempo + 1 end-of-track = 2 events
     assert_eq!(smf.tracks[0].len(), 2);
+    Ok(())
 }
 
 #[test]
-fn midi_single_note_has_4_events() {
+fn midi_single_note_has_4_events() -> anyhow::Result<()> {
     let note = MidiNote {
         key: 60,
         velocity: 100,
@@ -590,14 +640,15 @@ fn midi_single_note_has_4_events() {
         duration: 480,
         channel: 0,
     };
-    let bytes = render_midi(&[note], 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+    let bytes = render_midi(&[note], 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
     // 1 tempo + 1 NoteOn + 1 NoteOff + 1 EndOfTrack = 4
     assert_eq!(smf.tracks[0].len(), 4);
+    Ok(())
 }
 
 #[test]
-fn midi_n_notes_has_2n_plus_2_events() {
+fn midi_n_notes_has_2n_plus_2_events() -> anyhow::Result<()> {
     for n in [1, 5, 10, 50] {
         let notes: Vec<MidiNote> = (0..n)
             .map(|i| MidiNote {
@@ -608,8 +659,8 @@ fn midi_n_notes_has_2n_plus_2_events() {
                 channel: 0,
             })
             .collect();
-        let bytes = render_midi(&notes, 120).unwrap();
-        let smf = midly::Smf::parse(&bytes).unwrap();
+        let bytes = render_midi(&notes, 120)?;
+        let smf = midly::Smf::parse(&bytes)?;
         let expected = 2 * n + 2; // tempo + n*on + n*off + end
         assert_eq!(
             smf.tracks[0].len(),
@@ -617,6 +668,7 @@ fn midi_n_notes_has_2n_plus_2_events() {
             "n={n}: expected {expected} events"
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -624,7 +676,7 @@ fn midi_n_notes_has_2n_plus_2_events() {
 // ===========================================================================
 
 #[test]
-fn midi_chord_all_notes_start_at_same_time() {
+fn midi_chord_all_notes_start_at_same_time() -> anyhow::Result<()> {
     let notes: Vec<MidiNote> = [60, 64, 67]
         .iter()
         .map(|&k| MidiNote {
@@ -635,12 +687,12 @@ fn midi_chord_all_notes_start_at_same_time() {
             channel: 0,
         })
         .collect();
-    let bytes = render_midi(&notes, 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+    let bytes = render_midi(&notes, 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
 
     let mut time = 0u32;
     let mut on_times = vec![];
-    for ev in &smf.tracks[0] {
+    for ev in smf.tracks.first().context("missing MIDI track")? {
         time += ev.delta.as_int();
         if matches!(
             ev.kind,
@@ -654,6 +706,7 @@ fn midi_chord_all_notes_start_at_same_time() {
     }
     assert_eq!(on_times.len(), 3);
     assert!(on_times.iter().all(|&t| t == 0), "all notes start at 0");
+    Ok(())
 }
 
 // ===========================================================================
@@ -661,7 +714,7 @@ fn midi_chord_all_notes_start_at_same_time() {
 // ===========================================================================
 
 #[test]
-fn midi_channel_15_is_valid() {
+fn midi_channel_15_is_valid() -> anyhow::Result<()> {
     let note = MidiNote {
         key: 60,
         velocity: 100,
@@ -669,17 +722,23 @@ fn midi_channel_15_is_valid() {
         duration: 480,
         channel: 15,
     };
-    let bytes = render_midi(&[note], 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
-    let ch = smf.tracks[0].iter().find_map(|ev| match ev.kind {
-        midly::TrackEventKind::Midi { channel, .. } => Some(channel.as_int()),
-        _ => None,
-    });
+    let bytes = render_midi(&[note], 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
+    let ch = smf
+        .tracks
+        .first()
+        .context("missing MIDI track")?
+        .iter()
+        .find_map(|ev| match ev.kind {
+            midly::TrackEventKind::Midi { channel, .. } => Some(channel.as_int()),
+            _ => None,
+        });
     assert_eq!(ch.unwrap(), 15);
+    Ok(())
 }
 
 #[test]
-fn midi_channel_above_15_clamped() {
+fn midi_channel_above_15_clamped() -> anyhow::Result<()> {
     let note = MidiNote {
         key: 60,
         velocity: 100,
@@ -687,13 +746,19 @@ fn midi_channel_above_15_clamped() {
         duration: 480,
         channel: 200,
     };
-    let bytes = render_midi(&[note], 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
-    let ch = smf.tracks[0].iter().find_map(|ev| match ev.kind {
-        midly::TrackEventKind::Midi { channel, .. } => Some(channel.as_int()),
-        _ => None,
-    });
+    let bytes = render_midi(&[note], 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
+    let ch = smf
+        .tracks
+        .first()
+        .context("missing MIDI track")?
+        .iter()
+        .find_map(|ev| match ev.kind {
+            midly::TrackEventKind::Midi { channel, .. } => Some(channel.as_int()),
+            _ => None,
+        });
     assert_eq!(ch.unwrap(), 15);
+    Ok(())
 }
 
 // ===========================================================================

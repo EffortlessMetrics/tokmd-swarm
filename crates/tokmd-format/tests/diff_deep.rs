@@ -2,6 +2,7 @@
 //! self-diff, added-only, removed-only, mixed changes, zero-change,
 //! large diff, schema version, determinism, and JSON validity.
 
+use anyhow::Context as _;
 use serde_json::Value;
 use tokmd_format::{compute_diff_rows, compute_diff_totals, create_diff_receipt};
 use tokmd_types::{
@@ -159,7 +160,7 @@ fn mixed_diff_shows_all_languages() {
 }
 
 #[test]
-fn mixed_diff_deltas_correct() {
+fn mixed_diff_deltas_correct() -> anyhow::Result<()> {
     let from = make_report(vec![
         make_lang_row("Rust", 500, 700, 10),
         make_lang_row("Python", 200, 300, 5),
@@ -172,20 +173,21 @@ fn mixed_diff_deltas_correct() {
     let rust_row = rows
         .iter()
         .find(|r| r.lang == "Rust")
-        .expect("operation must succeed");
+        .context("expected match")?;
     assert_eq!(rust_row.delta_code, 100);
 
     let python_row = rows
         .iter()
         .find(|r| r.lang == "Python")
-        .expect("operation must succeed");
+        .context("expected match")?;
     assert_eq!(python_row.delta_code, -200);
 
     let go_row = rows
         .iter()
         .find(|r| r.lang == "Go")
-        .expect("operation must succeed");
+        .context("expected match")?;
     assert_eq!(go_row.delta_code, 100);
+    Ok(())
 }
 
 // =============================================================================
@@ -284,26 +286,27 @@ fn diff_receipt_generated_at_ms_nonzero() {
 // =============================================================================
 
 #[test]
-fn diff_receipt_json_valid() {
+fn diff_receipt_json_valid() -> anyhow::Result<()> {
     let from = make_report(vec![make_lang_row("Rust", 500, 700, 10)]);
     let to = make_report(vec![make_lang_row("Rust", 600, 800, 12)]);
     let rows = compute_diff_rows(&from, &to);
     let totals = compute_diff_totals(&rows);
     let receipt = create_diff_receipt("from.json", "to.json", rows, totals);
-    let json_str = serde_json::to_string_pretty(&receipt).expect("operation must succeed");
-    let val: Value = serde_json::from_str(&json_str).expect("operation must succeed");
+    let json_str = serde_json::to_string_pretty(&receipt)?;
+    let val: Value = serde_json::from_str(&json_str)?;
 
     assert_eq!(val["schema_version"], SCHEMA_VERSION);
     assert_eq!(val["mode"], "diff");
     assert!(val["diff_rows"].is_array());
     assert!(val["totals"].is_object());
     assert!(val["tool"].is_object());
+    Ok(())
 }
 
 #[test]
-fn diff_receipt_json_has_all_required_keys() {
+fn diff_receipt_json_has_all_required_keys() -> anyhow::Result<()> {
     let receipt = create_diff_receipt("a", "b", vec![], DiffTotals::default());
-    let val: Value = serde_json::to_value(receipt).expect("operation must succeed");
+    let val: Value = serde_json::to_value(receipt)?;
     for key in &[
         "schema_version",
         "generated_at_ms",
@@ -316,6 +319,7 @@ fn diff_receipt_json_has_all_required_keys() {
     ] {
         assert!(val.get(key).is_some(), "missing key: {key}");
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -366,7 +370,7 @@ fn diff_rows_sorted_alphabetically() {
 // =============================================================================
 
 #[test]
-fn diff_row_serde_roundtrip() {
+fn diff_row_serde_roundtrip() -> anyhow::Result<()> {
     let row = DiffRow {
         lang: "Rust".to_string(),
         old_code: 100,
@@ -385,9 +389,10 @@ fn diff_row_serde_roundtrip() {
         new_tokens: 300,
         delta_tokens: 50,
     };
-    let json = serde_json::to_string(&row).expect("operation must succeed");
-    let back: DiffRow = serde_json::from_str(&json).expect("must parse valid JSON");
+    let json = serde_json::to_string(&row)?;
+    let back: DiffRow = serde_json::from_str(&json).context("must parse valid JSON")?;
     assert_eq!(back, row);
+    Ok(())
 }
 
 #[test]
@@ -402,7 +407,7 @@ fn diff_totals_default_is_all_zeros() {
 }
 
 #[test]
-fn diff_totals_serde_roundtrip() {
+fn diff_totals_serde_roundtrip() -> anyhow::Result<()> {
     let t = DiffTotals {
         old_code: 500,
         new_code: 600,
@@ -420,9 +425,10 @@ fn diff_totals_serde_roundtrip() {
         new_tokens: 1800,
         delta_tokens: 300,
     };
-    let json = serde_json::to_string(&t).expect("operation must succeed");
-    let back: DiffTotals = serde_json::from_str(&json).expect("must parse valid JSON");
+    let json = serde_json::to_string(&t)?;
+    let back: DiffTotals = serde_json::from_str(&json).context("must parse valid JSON")?;
     assert_eq!(back, t);
+    Ok(())
 }
 
 // =============================================================================
@@ -430,21 +436,22 @@ fn diff_totals_serde_roundtrip() {
 // =============================================================================
 
 #[test]
-fn diff_receipt_serde_roundtrip() {
+fn diff_receipt_serde_roundtrip() -> anyhow::Result<()> {
     let from = make_report(vec![make_lang_row("Rust", 500, 700, 10)]);
     let to = make_report(vec![make_lang_row("Rust", 600, 800, 12)]);
     let rows = compute_diff_rows(&from, &to);
     let totals = compute_diff_totals(&rows);
     let receipt = create_diff_receipt("from.json", "to.json", rows, totals);
 
-    let json_str = serde_json::to_string(&receipt).expect("operation must succeed");
-    let back: DiffReceipt = serde_json::from_str(&json_str).expect("operation must succeed");
+    let json_str = serde_json::to_string(&receipt)?;
+    let back: DiffReceipt = serde_json::from_str(&json_str)?;
     assert_eq!(back.schema_version, receipt.schema_version);
     assert_eq!(back.mode, receipt.mode);
     assert_eq!(back.from_source, receipt.from_source);
     assert_eq!(back.to_source, receipt.to_source);
     assert_eq!(back.diff_rows.len(), receipt.diff_rows.len());
     assert_eq!(back.totals, receipt.totals);
+    Ok(())
 }
 
 // =============================================================================

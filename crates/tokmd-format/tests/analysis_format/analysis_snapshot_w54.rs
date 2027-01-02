@@ -266,11 +266,11 @@ fn make_derived() -> DerivedReport {
     }
 }
 
-fn text(output: RenderedOutput) -> String {
-    match output {
+fn text(output: RenderedOutput) -> anyhow::Result<String> {
+    Ok(match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text output"),
-    }
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text output"),
+    })
 }
 
 // ===========================================================================
@@ -278,26 +278,28 @@ fn text(output: RenderedOutput) -> String {
 // ===========================================================================
 
 #[test]
-fn w54_analysis_md_minimal() {
+fn w54_analysis_md_minimal() -> anyhow::Result<()> {
     let r = base_receipt();
     insta::assert_snapshot!(
         "w54_analysis_md_minimal",
-        text(render(&r, AnalysisFormat::Md).unwrap())
+        text(render(&r, AnalysisFormat::Md)?)?
     );
+    Ok(())
 }
 
 #[test]
-fn w54_analysis_md_with_derived() {
+fn w54_analysis_md_with_derived() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.derived = Some(make_derived());
     insta::assert_snapshot!(
         "w54_analysis_md_with_derived",
-        text(render(&r, AnalysisFormat::Md).unwrap())
+        text(render(&r, AnalysisFormat::Md)?)?
     );
+    Ok(())
 }
 
 #[test]
-fn w54_analysis_md_with_cocomo() {
+fn w54_analysis_md_with_cocomo() -> anyhow::Result<()> {
     let mut r = base_receipt();
     let mut d = make_derived();
     d.cocomo = Some(CocomoReport {
@@ -314,12 +316,13 @@ fn w54_analysis_md_with_cocomo() {
     r.derived = Some(d);
     insta::assert_snapshot!(
         "w54_analysis_md_with_cocomo",
-        text(render(&r, AnalysisFormat::Md).unwrap())
+        text(render(&r, AnalysisFormat::Md)?)?
     );
+    Ok(())
 }
 
 #[test]
-fn w54_analysis_md_with_archetype() {
+fn w54_analysis_md_with_archetype() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.archetype = Some(Archetype {
         kind: "web-api".into(),
@@ -331,18 +334,20 @@ fn w54_analysis_md_with_archetype() {
     });
     insta::assert_snapshot!(
         "w54_analysis_md_with_archetype",
-        text(render(&r, AnalysisFormat::Md).unwrap())
+        text(render(&r, AnalysisFormat::Md)?)?
     );
+    Ok(())
 }
 
 #[test]
-fn w54_analysis_md_distribution() {
+fn w54_analysis_md_distribution() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.derived = Some(make_derived());
     insta::assert_snapshot!(
         "w54_analysis_md_distribution",
-        text(render(&r, AnalysisFormat::Md).unwrap())
+        text(render(&r, AnalysisFormat::Md)?)?
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -350,20 +355,22 @@ fn w54_analysis_md_distribution() {
 // ===========================================================================
 
 #[test]
-fn w54_analysis_json_minimal() {
+fn w54_analysis_json_minimal() -> anyhow::Result<()> {
     let r = base_receipt();
-    let rendered = text(render(&r, AnalysisFormat::Json).unwrap());
-    let v: serde_json::Value = serde_json::from_str(&rendered).unwrap();
+    let rendered = text(render(&r, AnalysisFormat::Json)?)?;
+    let v: serde_json::Value = serde_json::from_str(&rendered)?;
     insta::assert_json_snapshot!("w54_analysis_json_minimal", v);
+    Ok(())
 }
 
 #[test]
-fn w54_analysis_json_with_derived() {
+fn w54_analysis_json_with_derived() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.derived = Some(make_derived());
-    let rendered = text(render(&r, AnalysisFormat::Json).unwrap());
-    let v: serde_json::Value = serde_json::from_str(&rendered).unwrap();
+    let rendered = text(render(&r, AnalysisFormat::Json)?)?;
+    let v: serde_json::Value = serde_json::from_str(&rendered)?;
     insta::assert_json_snapshot!("w54_analysis_json_with_derived", v);
+    Ok(())
 }
 
 // ===========================================================================
@@ -371,12 +378,13 @@ fn w54_analysis_json_with_derived() {
 // ===========================================================================
 
 #[test]
-fn w54_analysis_xml_minimal() {
+fn w54_analysis_xml_minimal() -> anyhow::Result<()> {
     let r = base_receipt();
     insta::assert_snapshot!(
         "w54_analysis_xml_minimal",
-        text(render(&r, AnalysisFormat::Xml).unwrap())
+        text(render(&r, AnalysisFormat::Xml)?)?
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -384,22 +392,24 @@ fn w54_analysis_xml_minimal() {
 // ===========================================================================
 
 #[test]
-fn w54_analysis_svg_minimal() {
+fn w54_analysis_svg_minimal() -> anyhow::Result<()> {
     let r = base_receipt();
     insta::assert_snapshot!(
         "w54_analysis_svg_minimal",
-        text(render(&r, AnalysisFormat::Svg).unwrap())
+        text(render(&r, AnalysisFormat::Svg)?)?
     );
+    Ok(())
 }
 
 #[test]
-fn w54_analysis_svg_with_derived() {
+fn w54_analysis_svg_with_derived() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.derived = Some(make_derived());
     insta::assert_snapshot!(
         "w54_analysis_svg_with_derived",
-        text(render(&r, AnalysisFormat::Svg).unwrap())
+        text(render(&r, AnalysisFormat::Svg)?)?
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -407,7 +417,7 @@ fn w54_analysis_svg_with_derived() {
 // ===========================================================================
 
 #[test]
-fn w54_analysis_mermaid_with_imports() {
+fn w54_analysis_mermaid_with_imports() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.imports = Some(ImportReport {
         granularity: "module".into(),
@@ -426,8 +436,9 @@ fn w54_analysis_mermaid_with_imports() {
     });
     insta::assert_snapshot!(
         "w54_analysis_mermaid_with_imports",
-        text(render(&r, AnalysisFormat::Mermaid).unwrap())
+        text(render(&r, AnalysisFormat::Mermaid)?)?
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -435,15 +446,16 @@ fn w54_analysis_mermaid_with_imports() {
 // ===========================================================================
 
 #[test]
-fn w54_analysis_tree_with_data() {
+fn w54_analysis_tree_with_data() -> anyhow::Result<()> {
     let mut r = base_receipt();
     let mut d = make_derived();
     d.tree = Some("project/\n  src/\n    engine.rs (600 lines)\n    lib.rs (225 lines)\n  tests/\n    smoke.rs (73 lines)".into());
     r.derived = Some(d);
     insta::assert_snapshot!(
         "w54_analysis_tree_with_data",
-        text(render(&r, AnalysisFormat::Tree).unwrap())
+        text(render(&r, AnalysisFormat::Tree)?)?
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -451,7 +463,7 @@ fn w54_analysis_tree_with_data() {
 // ===========================================================================
 
 #[test]
-fn w54_analysis_md_full() {
+fn w54_analysis_md_full() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.derived = Some(make_derived());
     r.archetype = Some(Archetype {
@@ -478,6 +490,7 @@ fn w54_analysis_md_full() {
     });
     insta::assert_snapshot!(
         "w54_analysis_md_full",
-        text(render(&r, AnalysisFormat::Md).unwrap())
+        text(render(&r, AnalysisFormat::Md)?)?
     );
+    Ok(())
 }

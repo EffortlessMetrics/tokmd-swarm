@@ -20,47 +20,55 @@ fn tokmd_cmd() -> Command {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn init_stderr_contains_initialized_message() {
-    let dir = tempdir().unwrap();
+fn init_stderr_contains_initialized_message() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
         .args(["init", "--non-interactive"])
         .assert()
         .success()
         .stderr(predicate::str::contains("Initialized"));
+
+    Ok(())
 }
 
 #[test]
-fn init_default_stderr_contains_template_hint() {
-    let dir = tempdir().unwrap();
+fn init_default_stderr_contains_template_hint() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
         .args(["init", "--non-interactive"])
         .assert()
         .success()
         .stderr(predicate::str::contains("--template"));
+
+    Ok(())
 }
 
 #[test]
-fn init_non_default_template_omits_hint() {
-    let dir = tempdir().unwrap();
+fn init_non_default_template_omits_hint() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
         .args(["init", "--non-interactive", "--template", "rust"])
         .assert()
         .success()
         .stderr(predicate::str::contains("Hint").not());
+
+    Ok(())
 }
 
 #[test]
-fn init_stderr_contains_ready_message() {
-    let dir = tempdir().unwrap();
+fn init_stderr_contains_ready_message() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
         .args(["init", "--non-interactive"])
         .assert()
         .success()
         .stderr(predicate::str::contains("Ready!"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -68,15 +76,15 @@ fn init_stderr_contains_ready_message() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn init_force_switches_template_on_existing_file() {
-    let dir = tempdir().unwrap();
+fn init_force_switches_template_on_existing_file() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     // Create with Rust template
     Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
         .args(["init", "--non-interactive", "--template", "rust"])
         .assert()
         .success();
-    let c1 = std::fs::read_to_string(dir.path().join(".tokeignore")).unwrap();
+    let c1 = std::fs::read_to_string(dir.path().join(".tokeignore"))?;
     assert!(c1.contains("Rust"));
 
     // Overwrite with Python template
@@ -91,9 +99,11 @@ fn init_force_switches_template_on_existing_file() {
         ])
         .assert()
         .success();
-    let c2 = std::fs::read_to_string(dir.path().join(".tokeignore")).unwrap();
+    let c2 = std::fs::read_to_string(dir.path().join(".tokeignore"))?;
     assert!(c2.contains("Python"));
     assert!(!c2.contains("Rust"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -123,8 +133,8 @@ fn init_print_node_contains_node_modules() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn init_into_nonexistent_dir_fails_gracefully() {
-    let dir = tempdir().unwrap();
+fn init_into_nonexistent_dir_fails_gracefully() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let bad_path = dir.path().join("does_not_exist");
     Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .args(["init", "--non-interactive", "--dir"])
@@ -132,18 +142,22 @@ fn init_into_nonexistent_dir_fails_gracefully() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("does not exist"));
+
+    Ok(())
 }
 
 #[test]
-fn init_refuses_overwrite_with_error_message() {
-    let dir = tempdir().unwrap();
-    std::fs::write(dir.path().join(".tokeignore"), "# existing\n").unwrap();
+fn init_refuses_overwrite_with_error_message() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    std::fs::write(dir.path().join(".tokeignore"), "# existing\n")?;
     Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
         .args(["init", "--non-interactive"])
         .assert()
         .failure()
         .stderr(predicate::str::contains("already exists"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -151,8 +165,8 @@ fn init_refuses_overwrite_with_error_message() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn check_ignore_nonexistent_path_reports_not_ignored() {
-    let dir = tempdir().unwrap();
+fn check_ignore_nonexistent_path_reports_not_ignored() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let missing = dir.path().join("no_such_file.rs");
     Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
@@ -161,11 +175,13 @@ fn check_ignore_nonexistent_path_reports_not_ignored() {
         .assert()
         .code(1)
         .stderr(predicate::str::contains("does not exist"));
+
+    Ok(())
 }
 
 #[test]
-fn check_ignore_verbose_shows_detail() {
-    let dir = tempdir().unwrap();
+fn check_ignore_verbose_shows_detail() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let missing = dir.path().join("phantom.txt");
     Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
@@ -174,4 +190,6 @@ fn check_ignore_verbose_shows_detail() {
         .assert()
         .code(1)
         .stderr(predicate::str::contains("does not exist"));
+
+    Ok(())
 }

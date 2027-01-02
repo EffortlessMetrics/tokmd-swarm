@@ -24,7 +24,8 @@ mod tests {
     use super::CocomoReport;
 
     #[test]
-    fn cocomo_report_roundtrip_preserves_model_coefficients() {
+    fn cocomo_report_roundtrip_preserves_model_coefficients()
+    -> Result<(), Box<dyn std::error::Error>> {
         let report = CocomoReport {
             mode: "organic".to_string(),
             kloc: 12.5,
@@ -37,12 +38,13 @@ mod tests {
             d: 0.38,
         };
 
-        let json = serde_json::to_string(&report).unwrap();
-        let back: CocomoReport = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&report)?;
+        let back: CocomoReport = serde_json::from_str(&json)?;
 
         assert_eq!(back.mode, "organic");
         assert_eq!(back.kloc, 12.5);
         assert_eq!(back.a, 2.4);
         assert_eq!(back.d, 0.38);
+        Ok(())
     }
 }

@@ -14,15 +14,19 @@ use crate::content::io::{
 use std::fs::File;
 use std::io::Write;
 
-fn tmp() -> tempfile::TempDir {
-    tempfile::tempdir().unwrap()
+fn tmp() -> std::io::Result<tempfile::TempDir> {
+    tempfile::tempdir()
 }
 
-fn write_file(dir: &tempfile::TempDir, name: &str, content: &[u8]) -> std::path::PathBuf {
+fn write_file(
+    dir: &tempfile::TempDir,
+    name: &str,
+    content: &[u8],
+) -> std::io::Result<std::path::PathBuf> {
     let p = dir.path().join(name);
-    let mut f = File::create(&p).unwrap();
-    f.write_all(content).unwrap();
-    p
+    let mut f = File::create(&p)?;
+    f.write_all(content)?;
+    Ok(p)
 }
 
 // ===========================================================================
@@ -110,27 +114,30 @@ fn hash_bytes_hex_chars_only() {
 }
 
 #[test]
-fn hash_file_matches_hash_bytes() {
-    let d = tmp();
-    let p = write_file(&d, "f.txt", b"hello");
-    let fh = hash_file(&p, 1000).unwrap();
+fn hash_file_matches_hash_bytes() -> anyhow::Result<()> {
+    let d = tmp()?;
+    let p = write_file(&d, "f.txt", b"hello")?;
+    let fh = hash_file(&p, 1000)?;
     assert_eq!(fh, hash_bytes(b"hello"));
+    Ok(())
 }
 
 #[test]
-fn hash_file_respects_limit() {
-    let d = tmp();
-    let p = write_file(&d, "f.txt", b"ABCDE12345");
-    let limited = hash_file(&p, 5).unwrap();
+fn hash_file_respects_limit() -> anyhow::Result<()> {
+    let d = tmp()?;
+    let p = write_file(&d, "f.txt", b"ABCDE12345")?;
+    let limited = hash_file(&p, 5)?;
     assert_eq!(limited, hash_bytes(b"ABCDE"));
+    Ok(())
 }
 
 #[test]
-fn hash_file_empty_file() {
-    let d = tmp();
-    let p = write_file(&d, "empty.txt", b"");
-    let h = hash_file(&p, 100).unwrap();
+fn hash_file_empty_file() -> anyhow::Result<()> {
+    let d = tmp()?;
+    let p = write_file(&d, "empty.txt", b"")?;
+    let h = hash_file(&p, 100)?;
     assert_eq!(h, hash_bytes(b""));
+    Ok(())
 }
 
 // ===========================================================================
@@ -215,76 +222,85 @@ fn count_tags_multiple_on_one_line() {
 // ===========================================================================
 
 #[test]
-fn read_head_zero_limit() {
-    let d = tmp();
-    let p = write_file(&d, "f.txt", b"data");
-    let bytes = read_head(&p, 0).unwrap();
+fn read_head_zero_limit() -> anyhow::Result<()> {
+    let d = tmp()?;
+    let p = write_file(&d, "f.txt", b"data")?;
+    let bytes = read_head(&p, 0)?;
     assert!(bytes.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_zero_limit() {
-    let d = tmp();
-    let p = write_file(&d, "f.txt", b"data");
-    let bytes = read_head_tail(&p, 0).unwrap();
+fn read_head_tail_zero_limit() -> anyhow::Result<()> {
+    let d = tmp()?;
+    let p = write_file(&d, "f.txt", b"data")?;
+    let bytes = read_head_tail(&p, 0)?;
     assert!(bytes.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_head_exact_size() {
-    let d = tmp();
-    let p = write_file(&d, "f.txt", b"12345");
-    let bytes = read_head(&p, 5).unwrap();
+fn read_head_exact_size() -> anyhow::Result<()> {
+    let d = tmp()?;
+    let p = write_file(&d, "f.txt", b"12345")?;
+    let bytes = read_head(&p, 5)?;
     assert_eq!(bytes, b"12345");
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_exact_size() {
-    let d = tmp();
-    let p = write_file(&d, "f.txt", b"12345");
-    let bytes = read_head_tail(&p, 5).unwrap();
+fn read_head_tail_exact_size() -> anyhow::Result<()> {
+    let d = tmp()?;
+    let p = write_file(&d, "f.txt", b"12345")?;
+    let bytes = read_head_tail(&p, 5)?;
     assert_eq!(bytes, b"12345");
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_split() {
-    let d = tmp();
+fn read_head_tail_split() -> anyhow::Result<()> {
+    let d = tmp()?;
     // "0123456789" → head 3 bytes "012", tail 3 bytes "789"
-    let p = write_file(&d, "f.txt", b"0123456789");
-    let bytes = read_head_tail(&p, 6).unwrap();
+    let p = write_file(&d, "f.txt", b"0123456789")?;
+    let bytes = read_head_tail(&p, 6)?;
     assert_eq!(bytes, b"012789");
+    Ok(())
 }
 
 #[test]
-fn read_lines_zero_lines() {
-    let d = tmp();
-    let p = write_file(&d, "f.txt", b"line1\nline2\n");
-    let lines = read_lines(&p, 0, 10000).unwrap();
+fn read_lines_zero_lines() -> anyhow::Result<()> {
+    let d = tmp()?;
+    let p = write_file(&d, "f.txt", b"line1\nline2\n")?;
+    let lines = read_lines(&p, 0, 10000)?;
     assert!(lines.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_lines_zero_bytes() {
-    let d = tmp();
-    let p = write_file(&d, "f.txt", b"line1\nline2\n");
-    let lines = read_lines(&p, 100, 0).unwrap();
+fn read_lines_zero_bytes() -> anyhow::Result<()> {
+    let d = tmp()?;
+    let p = write_file(&d, "f.txt", b"line1\nline2\n")?;
+    let lines = read_lines(&p, 100, 0)?;
     assert!(lines.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_text_capped_short_file() {
-    let d = tmp();
-    let p = write_file(&d, "f.txt", b"short");
-    let text = read_text_capped(&p, 1000).unwrap();
+fn read_text_capped_short_file() -> anyhow::Result<()> {
+    let d = tmp()?;
+    let p = write_file(&d, "f.txt", b"short")?;
+    let text = read_text_capped(&p, 1000)?;
     assert_eq!(text, "short");
+    Ok(())
 }
 
 #[test]
-fn read_text_capped_truncates() {
-    let d = tmp();
-    let p = write_file(&d, "f.txt", b"abcdefghij");
-    let text = read_text_capped(&p, 4).unwrap();
+fn read_text_capped_truncates() -> anyhow::Result<()> {
+    let d = tmp()?;
+    let p = write_file(&d, "f.txt", b"abcdefghij")?;
+    let text = read_text_capped(&p, 4)?;
     assert_eq!(text, "abcd");
+    Ok(())
 }
 
 // ===========================================================================
@@ -450,40 +466,44 @@ fn nesting_python_indentation() {
 // ===========================================================================
 
 #[test]
-fn binary_file_not_text() {
-    let d = tmp();
-    let p = write_file(&d, "bin", &[0x00, 0x01, 0x02, 0xFF]);
-    let bytes = read_head(&p, 100).unwrap();
+fn binary_file_not_text() -> anyhow::Result<()> {
+    let d = tmp()?;
+    let p = write_file(&d, "bin", &[0x00, 0x01, 0x02, 0xFF])?;
+    let bytes = read_head(&p, 100)?;
     assert!(!is_text_like(&bytes));
+    Ok(())
 }
 
 #[test]
-fn large_file_hash() {
-    let d = tmp();
+fn large_file_hash() -> anyhow::Result<()> {
+    let d = tmp()?;
     let data = vec![0x42u8; 1_000_000];
-    let p = write_file(&d, "big.bin", &data);
-    let h = hash_file(&p, 1_000_000).unwrap();
+    let p = write_file(&d, "big.bin", &data)?;
+    let h = hash_file(&p, 1_000_000)?;
     assert_eq!(h.len(), 64);
     assert_eq!(h, hash_bytes(&data));
+    Ok(())
 }
 
 #[test]
-fn empty_file_entropy() {
-    let d = tmp();
-    let p = write_file(&d, "empty", b"");
-    let bytes = read_head(&p, 100).unwrap();
+fn empty_file_entropy() -> anyhow::Result<()> {
+    let d = tmp()?;
+    let p = write_file(&d, "empty", b"")?;
+    let bytes = read_head(&p, 100)?;
     assert_eq!(entropy_bits_per_byte(&bytes), 0.0);
+    Ok(())
 }
 
 #[test]
-fn nonexistent_file_errors() {
-    let d = tmp();
+fn nonexistent_file_errors() -> anyhow::Result<()> {
+    let d = tmp()?;
     let p = d.path().join("no_such_file");
     assert!(read_head(&p, 100).is_err());
     assert!(hash_file(&p, 100).is_err());
     assert!(read_lines(&p, 10, 1000).is_err());
     assert!(read_text_capped(&p, 100).is_err());
     assert!(read_head_tail(&p, 100).is_err());
+    Ok(())
 }
 
 // ===========================================================================

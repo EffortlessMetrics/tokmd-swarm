@@ -251,22 +251,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn serde_roundtrip_sensor_report() {
+    fn serde_roundtrip_sensor_report() -> Result<(), Box<dyn std::error::Error>> {
         let report = SensorReport::new(
             ToolMeta::tokmd("1.5.0", "cockpit"),
             "2024-01-01T00:00:00Z".to_string(),
             Verdict::Pass,
             "All checks passed".to_string(),
         );
-        let json = serde_json::to_string(&report).unwrap();
-        let back: SensorReport = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&report)?;
+        let back: SensorReport = serde_json::from_str(&json)?;
         assert_eq!(back.schema, SENSOR_REPORT_SCHEMA);
         assert_eq!(back.verdict, Verdict::Pass);
         assert_eq!(back.tool.name, "tokmd");
+        Ok(())
     }
 
     #[test]
-    fn serde_roundtrip_with_findings() {
+    fn serde_roundtrip_with_findings() -> Result<(), Box<dyn std::error::Error>> {
         let mut report = SensorReport::new(
             ToolMeta::tokmd("1.5.0", "cockpit"),
             "2024-01-01T00:00:00Z".to_string(),
@@ -283,8 +284,8 @@ mod tests {
             )
             .with_location(FindingLocation::path("src/lib.rs")),
         );
-        let json = serde_json::to_string(&report).unwrap();
-        let back: SensorReport = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&report)?;
+        let back: SensorReport = serde_json::from_str(&json)?;
         assert_eq!(back.findings.len(), 1);
         assert_eq!(back.findings[0].check_id, "risk");
         assert_eq!(back.findings[0].code, "hotspot");
@@ -292,10 +293,11 @@ mod tests {
         // Verify finding_id composition
         let fid = findings::finding_id("tokmd", findings::risk::CHECK_ID, findings::risk::HOTSPOT);
         assert_eq!(fid, "tokmd.risk.hotspot");
+        Ok(())
     }
 
     #[test]
-    fn serde_roundtrip_with_gates_in_data() {
+    fn serde_roundtrip_with_gates_in_data() -> Result<(), Box<dyn std::error::Error>> {
         let gates = GateResults::new(
             Verdict::Fail,
             vec![
@@ -311,14 +313,16 @@ mod tests {
             "Gate failed".to_string(),
         )
         .with_data(serde_json::json!({
-            "gates": serde_json::to_value(gates).unwrap(),
+            "gates": serde_json::to_value(gates)?,
         }));
-        let json = serde_json::to_string(&report).unwrap();
-        let back: SensorReport = serde_json::from_str(&json).unwrap();
-        let data = back.data.unwrap();
-        let back_gates: GateResults = serde_json::from_value(data["gates"].clone()).unwrap();
+        let json = serde_json::to_string(&report)?;
+        let back: SensorReport = serde_json::from_str(&json)?;
+        let data = back.data.ok_or("expected Some value")?;
+        let gates_val = data.get("gates").ok_or("expected gates key")?.clone();
+        let back_gates: GateResults = serde_json::from_value(gates_val)?;
         assert_eq!(back_gates.items[0].id, "mutation");
         assert_eq!(back_gates.status, Verdict::Fail);
+        Ok(())
     }
 
     #[test]
@@ -327,20 +331,21 @@ mod tests {
     }
 
     #[test]
-    fn schema_field_contains_string_identifier() {
+    fn schema_field_contains_string_identifier() -> Result<(), Box<dyn std::error::Error>> {
         let report = SensorReport::new(
             ToolMeta::tokmd("1.5.0", "test"),
             "2024-01-01T00:00:00Z".to_string(),
             Verdict::Pass,
             "test".to_string(),
         );
-        let json = serde_json::to_string(&report).unwrap();
+        let json = serde_json::to_string(&report)?;
         assert!(json.contains("\"schema\""));
         assert!(json.contains("sensor.report.v1"));
+        Ok(())
     }
 
     #[test]
-    fn verdict_display_matches_serde() {
+    fn verdict_display_matches_serde() -> Result<(), Box<dyn std::error::Error>> {
         for (variant, expected) in [
             (Verdict::Pass, "pass"),
             (Verdict::Fail, "fail"),
@@ -349,13 +354,14 @@ mod tests {
             (Verdict::Pending, "pending"),
         ] {
             assert_eq!(variant.to_string(), expected);
-            let json = serde_json::to_value(variant).unwrap();
-            assert_eq!(json.as_str().unwrap(), expected);
+            let json = serde_json::to_value(variant)?;
+            assert_eq!(json.as_str().ok_or("expected JSON string")?, expected);
         }
+        Ok(())
     }
 
     #[test]
-    fn sensor_report_with_capabilities() {
+    fn sensor_report_with_capabilities() -> Result<(), Box<dyn std::error::Error>> {
         use std::collections::BTreeMap;
 
         let mut caps = BTreeMap::new();
@@ -377,21 +383,22 @@ mod tests {
         )
         .with_capabilities(caps);
 
-        let json = serde_json::to_string(&report).unwrap();
+        let json = serde_json::to_string(&report)?;
         assert!(json.contains("\"capabilities\""));
         assert!(json.contains("\"mutation\""));
         assert!(json.contains("\"available\""));
 
-        let back: SensorReport = serde_json::from_str(&json).unwrap();
-        let caps = back.capabilities.unwrap();
+        let back: SensorReport = serde_json::from_str(&json)?;
+        let caps = back.capabilities.ok_or("expected Some value")?;
         assert_eq!(caps.len(), 3);
         assert_eq!(caps["mutation"].status, CapabilityState::Available);
         assert_eq!(caps["coverage"].status, CapabilityState::Unavailable);
         assert_eq!(caps["semver"].status, CapabilityState::Skipped);
+        Ok(())
     }
 
     #[test]
-    fn sensor_report_add_capability() {
+    fn sensor_report_add_capability() -> Result<(), Box<dyn std::error::Error>> {
         let mut report = SensorReport::new(
             ToolMeta::tokmd("1.5.0", "cockpit"),
             "2024-01-01T00:00:00Z".to_string(),
@@ -401,12 +408,13 @@ mod tests {
         report.add_capability("mutation", CapabilityStatus::available());
         report.add_capability("coverage", CapabilityStatus::unavailable("missing"));
 
-        let caps = report.capabilities.unwrap();
+        let caps = report.capabilities.ok_or("expected Some value")?;
         assert_eq!(caps.len(), 2);
+        Ok(())
     }
 
     #[test]
-    fn sensor_report_with_artifacts_and_data() {
+    fn sensor_report_with_artifacts_and_data() -> Result<(), Box<dyn std::error::Error>> {
         let artifact = Artifact::comment("out/comment.md")
             .with_id("commentary")
             .with_mime("text/markdown");
@@ -419,11 +427,15 @@ mod tests {
         .with_artifacts(vec![artifact.clone()])
         .with_data(serde_json::json!({ "key": "value" }));
 
-        let artifacts = report.artifacts.as_ref().unwrap();
+        let artifacts = report.artifacts.as_ref().ok_or("expected Some value")?;
         assert_eq!(artifacts.len(), 1);
         assert_eq!(artifacts[0].artifact_type, "comment");
         assert_eq!(artifacts[0].id.as_deref(), Some("commentary"));
         assert_eq!(artifacts[0].mime.as_deref(), Some("text/markdown"));
-        assert_eq!(report.data.as_ref().unwrap()["key"], "value");
+        assert_eq!(
+            report.data.as_ref().ok_or("expected Some value")?["key"],
+            "value"
+        );
+        Ok(())
     }
 }

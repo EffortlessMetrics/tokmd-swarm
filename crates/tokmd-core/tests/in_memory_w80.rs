@@ -1,3 +1,4 @@
+use anyhow::Context as _;
 use anyhow::Result;
 use std::collections::BTreeSet;
 #[cfg(feature = "analysis")]
@@ -55,39 +56,40 @@ impl Drop for RestoreCurrentDir {
 }
 
 #[cfg(feature = "analysis")]
-fn with_current_dir<T>(path: &Path, f: impl FnOnce() -> T) -> T {
+fn with_current_dir<T>(path: &Path, f: impl FnOnce() -> Result<T>) -> Result<T> {
     let _lock = CWD_LOCK
         .get_or_init(|| Mutex::new(()))
         .lock()
-        .expect("cwd lock");
-    let original = env::current_dir().expect("current dir");
-    env::set_current_dir(path).expect("set current dir");
+        .map_err(|_| anyhow::anyhow!("current directory lock poisoned"))?;
+    let original = env::current_dir().context("current dir")?;
+    env::set_current_dir(path).context("set current dir")?;
     let _restore = RestoreCurrentDir(original);
     f()
 }
 
-fn write_file(root: &Path, rel: &str, contents: &str) {
+fn write_file(root: &Path, rel: &str, contents: &str) -> anyhow::Result<()> {
     let path = root.join(rel);
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("create parent dirs");
+        fs::create_dir_all(parent).context("create parent dirs")?;
     }
-    fs::write(path, contents).expect("write file");
+    fs::write(path, contents).context("write file")?;
+    Ok(())
 }
 
-fn fixture_dir() -> TempDir {
-    let dir = TempDir::new().expect("temp dir");
+fn fixture_dir() -> anyhow::Result<TempDir> {
+    let dir = TempDir::new().context("temp dir")?;
     write_file(
         dir.path(),
         "crates/app/src/lib.rs",
         "pub fn alpha() -> usize { 1 }\n",
-    );
-    write_file(dir.path(), "src/main.rs", "fn main() {}\n");
+    )?;
+    write_file(dir.path(), "src/main.rs", "fn main() {}\n")?;
     write_file(
         dir.path(),
         "tests/basic.py",
         "# TODO: keep smoke\nprint('ok')\n",
-    );
-    dir
+    )?;
+    Ok(dir)
 }
 
 fn fixture_inputs() -> Vec<InMemoryFile> {
@@ -100,7 +102,7 @@ fn fixture_inputs() -> Vec<InMemoryFile> {
 
 #[test]
 fn lang_workflow_from_inputs_matches_path_workflow_report() -> Result<()> {
-    let dir = fixture_dir();
+    let dir = fixture_dir()?;
     let scan = ScanSettings {
         paths: vec![dir.path().display().to_string()],
         options: scan_options(),
@@ -156,7 +158,7 @@ fn module_workflow_from_inputs_uses_virtual_relative_module_keys() -> Result<()>
 
 #[test]
 fn module_receipts_redact_all_like_export_receipts() -> Result<()> {
-    let dir = fixture_dir();
+    let dir = fixture_dir()?;
     let scan = ScanSettings {
         paths: vec![dir.path().display().to_string()],
         options: scan_options(),
@@ -252,8 +254,8 @@ fn export_workflow_from_inputs_matches_path_workflow_with_virtual_strip_prefix()
         dir.path(),
         "repo/src/lib.rs",
         "pub fn alpha() -> usize { 1 }\n",
-    );
-    write_file(dir.path(), "repo/tests/basic.py", "print('ok')\n");
+    )?;
+    write_file(dir.path(), "repo/tests/basic.py", "print('ok')\n")?;
 
     let scan = ScanSettings {
         paths: vec![dir.path().display().to_string()],
@@ -323,11 +325,11 @@ fn analyze_workflow_from_inputs_uses_logical_inputs_and_populates_estimate_recei
     let actual_derived = actual
         .derived
         .as_ref()
-        .expect("estimate should populate derived metrics");
+        .context("estimate should populate derived metrics")?;
     let effort = actual
         .effort
         .as_ref()
-        .expect("estimate should produce effort");
+        .context("estimate should produce effort")?;
 
     assert_eq!(actual_derived.totals.files, 3);
     assert_eq!(actual_derived.totals.code, 3);
@@ -396,7 +398,7 @@ fn analyze_workflow_from_inputs_uses_logical_inputs_and_populates_rootless_recei
     let actual_derived = actual
         .derived
         .as_ref()
-        .expect("receipt should populate derived metrics");
+        .context("receipt should populate derived metrics")?;
 
     assert_eq!(actual_derived.totals.files, 3);
     assert_eq!(actual_derived.totals.code, 3);
@@ -464,7 +466,7 @@ fn analyze_workflow_from_inputs_ignores_ambient_tokei_config_files() -> Result<(
         InMemoryFile::new("src/main.rs", "fn main() {}\n"),
     ];
     let hostile_dir = TempDir::new()?;
-    write_file(hostile_dir.path(), "tokei.toml", "hidden = true\n");
+    write_file(hostile_dir.path(), "tokei.toml", "hidden = true\n")?;
 
     let expected = analyze_workflow_from_inputs(&inputs, &scan_options(), &analyze)?;
     let actual = with_current_dir(hostile_dir.path(), || {
@@ -473,19 +475,19 @@ fn analyze_workflow_from_inputs_ignores_ambient_tokei_config_files() -> Result<(
     let expected_derived = expected
         .derived
         .as_ref()
-        .expect("estimate should populate derived metrics");
+        .context("estimate should populate derived metrics")?;
     let actual_derived = actual
         .derived
         .as_ref()
-        .expect("estimate should populate derived metrics");
+        .context("estimate should populate derived metrics")?;
     let expected_effort = expected
         .effort
         .as_ref()
-        .expect("estimate should produce effort");
+        .context("estimate should produce effort")?;
     let actual_effort = actual
         .effort
         .as_ref()
-        .expect("estimate should produce effort");
+        .context("estimate should produce effort")?;
 
     assert_eq!(actual_derived.totals.files, 2);
     assert_eq!(actual_derived.totals.code, 2);
@@ -537,12 +539,12 @@ fn analyze_workflow_from_inputs_estimate_ignores_ambient_effort_metadata() -> Re
         hostile_dir.path(),
         ".gitattributes",
         "src/lib.rs linguist-generated\n",
-    );
+    )?;
     write_file(
         hostile_dir.path(),
         "src/lib.rs",
         "// Generated by host workspace\npub fn host_only() {}\n",
-    );
+    )?;
 
     let expected = analyze_workflow_from_inputs(&inputs, &scan_options(), &analyze)?;
     let actual = with_current_dir(hostile_dir.path(), || {
@@ -551,11 +553,11 @@ fn analyze_workflow_from_inputs_estimate_ignores_ambient_effort_metadata() -> Re
     let expected_effort = expected
         .effort
         .as_ref()
-        .expect("estimate should produce effort");
+        .context("estimate should produce effort")?;
     let actual_effort = actual
         .effort
         .as_ref()
-        .expect("estimate should produce effort");
+        .context("estimate should produce effort")?;
 
     assert_eq!(
         actual_effort.size_basis.total_lines,
@@ -588,11 +590,11 @@ fn analyze_workflow_from_inputs_runs_health_preset_against_materialized_files() 
     let derived = receipt
         .derived
         .as_ref()
-        .expect("health should populate derived metrics");
+        .context("health should populate derived metrics")?;
     let todo = derived
         .todo
         .as_ref()
-        .expect("health should populate TODO data");
+        .context("health should populate TODO data")?;
 
     assert!(todo.total > 0);
     assert!(
@@ -627,11 +629,11 @@ fn analyze_workflow_from_inputs_health_keeps_explicit_hidden_inputs() -> Result<
     let derived = receipt
         .derived
         .as_ref()
-        .expect("health should populate derived metrics");
+        .context("health should populate derived metrics")?;
     let todo = derived
         .todo
         .as_ref()
-        .expect("health should populate TODO data");
+        .context("health should populate TODO data")?;
 
     assert_eq!(derived.totals.files, 2);
     assert_eq!(derived.totals.code, 2);
@@ -828,7 +830,7 @@ fn extensionless_sdk_files_never_inherit_a_host_shebang() -> Result<()> {
                 dir.path(),
                 &format!("{parent}/{name}"),
                 "#!/usr/bin/env bash\necho host\n",
-            );
+            )?;
         }
     }
     let inputs = [

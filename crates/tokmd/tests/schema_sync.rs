@@ -6,27 +6,25 @@
 
 mod common;
 
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
+use anyhow::Context;
 use assert_cmd::Command;
 use std::path::PathBuf;
 
 /// Workspace root (two levels above crate manifest).
-fn workspace_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+fn workspace_root() -> anyhow::Result<PathBuf> {
+    Ok(PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .unwrap()
+        .context("missing parent directory")?
         .parent()
-        .unwrap()
-        .to_path_buf()
+        .context("missing parent directory")?
+        .to_path_buf())
 }
 
 /// Build a `tokmd` command pointed at the test fixtures.
 fn tokmd_cmd() -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests")
-        .join("data");
-    cmd.current_dir(&fixtures);
-    cmd
+    Command::from_std(receipt_cmd::command(common::fixture_root()))
 }
 
 // ---------------------------------------------------------------------------
@@ -55,7 +53,7 @@ const REFERENCE_CLI_MD: &str = include_str!("../../../docs/reference-cli.md");
 
 /// Parse the "Current Versions" markdown table in SCHEMA.md and return
 /// `(family, version)` pairs.
-fn parse_schema_md_versions(md: &str) -> Vec<(String, u32)> {
+fn parse_schema_md_versions(md: &str) -> anyhow::Result<Vec<(String, u32)>> {
     let mut results = Vec::new();
     let mut in_table = false;
     for line in md.lines() {
@@ -69,9 +67,9 @@ fn parse_schema_md_versions(md: &str) -> Vec<(String, u32)> {
         if in_table && line.starts_with('|') {
             let cols: Vec<&str> = line.split('|').collect();
             // cols: ["", " **Core** ", " 2 ", " `SCHEMA_VERSION` ", " ... ", ""]
-            if cols.len() >= 4 {
-                let family = cols[1].trim().replace("**", "").trim().to_string();
-                let version_str = cols[2].trim().replace('`', "");
+            if let [_, family, version, _, ..] = cols.as_slice() {
+                let family = family.trim().replace("**", "").trim().to_string();
+                let version_str = version.trim().replace('`', "");
                 // Skip non-numeric versions (e.g. "sensor.report.v1")
                 if let Ok(ver) = version_str.parse::<u32>() {
                     results.push((family, ver));
@@ -81,103 +79,109 @@ fn parse_schema_md_versions(md: &str) -> Vec<(String, u32)> {
             break;
         }
     }
-    results
+    Ok(results)
 }
 
 #[test]
-fn schema_md_core_version_matches_code() {
-    let versions = parse_schema_md_versions(SCHEMA_MD);
-    let core = versions.iter().find(|(f, _)| f == "Core");
-    assert!(
-        core.is_some(),
-        "SCHEMA.md must document the Core receipt family"
-    );
+fn schema_md_core_version_matches_code() -> anyhow::Result<()> {
+    let versions = parse_schema_md_versions(SCHEMA_MD)?;
+    let matches: Vec<_> = versions
+        .iter()
+        .filter(|(f, _)| f == "Core")
+        .map(|(_, version)| *version)
+        .collect();
     assert_eq!(
-        core.unwrap().1,
-        SCHEMA_VERSION,
-        "SCHEMA.md Core version ({}) != SCHEMA_VERSION ({SCHEMA_VERSION})",
-        core.unwrap().1
+        matches,
+        [SCHEMA_VERSION],
+        "document exactly one Core version"
     );
+
+    Ok(())
 }
 
 #[test]
-fn schema_md_analysis_version_matches_code() {
-    let versions = parse_schema_md_versions(SCHEMA_MD);
-    let analysis = versions.iter().find(|(f, _)| f == "Analysis");
-    assert!(
-        analysis.is_some(),
-        "SCHEMA.md must document the Analysis receipt family"
-    );
+fn schema_md_analysis_version_matches_code() -> anyhow::Result<()> {
+    let versions = parse_schema_md_versions(SCHEMA_MD)?;
+    let matches: Vec<_> = versions
+        .iter()
+        .filter(|(f, _)| f == "Analysis")
+        .map(|(_, version)| *version)
+        .collect();
     assert_eq!(
-        analysis.unwrap().1,
-        ANALYSIS_SCHEMA_VERSION,
-        "SCHEMA.md Analysis version ({}) != ANALYSIS_SCHEMA_VERSION ({ANALYSIS_SCHEMA_VERSION})",
-        analysis.unwrap().1
+        matches,
+        [ANALYSIS_SCHEMA_VERSION],
+        "document exactly one Analysis version"
     );
+
+    Ok(())
 }
 
 #[test]
-fn schema_md_cockpit_version_matches_code() {
-    let versions = parse_schema_md_versions(SCHEMA_MD);
-    let cockpit = versions.iter().find(|(f, _)| f == "Cockpit");
-    assert!(
-        cockpit.is_some(),
-        "SCHEMA.md must document the Cockpit receipt family"
-    );
+fn schema_md_cockpit_version_matches_code() -> anyhow::Result<()> {
+    let versions = parse_schema_md_versions(SCHEMA_MD)?;
+    let matches: Vec<_> = versions
+        .iter()
+        .filter(|(f, _)| f == "Cockpit")
+        .map(|(_, version)| *version)
+        .collect();
     assert_eq!(
-        cockpit.unwrap().1,
-        COCKPIT_SCHEMA_VERSION,
-        "SCHEMA.md Cockpit version ({}) != COCKPIT_SCHEMA_VERSION ({COCKPIT_SCHEMA_VERSION})",
-        cockpit.unwrap().1
+        matches,
+        [COCKPIT_SCHEMA_VERSION],
+        "document exactly one Cockpit version"
     );
+
+    Ok(())
 }
 
 #[test]
-fn schema_md_handoff_version_matches_code() {
-    let versions = parse_schema_md_versions(SCHEMA_MD);
-    let handoff = versions.iter().find(|(f, _)| f == "Handoff");
-    assert!(
-        handoff.is_some(),
-        "SCHEMA.md must document the Handoff receipt family"
-    );
+fn schema_md_handoff_version_matches_code() -> anyhow::Result<()> {
+    let versions = parse_schema_md_versions(SCHEMA_MD)?;
+    let matches: Vec<_> = versions
+        .iter()
+        .filter(|(f, _)| f == "Handoff")
+        .map(|(_, version)| *version)
+        .collect();
     assert_eq!(
-        handoff.unwrap().1,
-        HANDOFF_SCHEMA_VERSION,
-        "SCHEMA.md Handoff version ({}) != HANDOFF_SCHEMA_VERSION ({HANDOFF_SCHEMA_VERSION})",
-        handoff.unwrap().1
+        matches,
+        [HANDOFF_SCHEMA_VERSION],
+        "document exactly one Handoff version"
     );
+
+    Ok(())
 }
 
 #[test]
-fn schema_md_context_version_matches_code() {
-    let versions = parse_schema_md_versions(SCHEMA_MD);
-    let context = versions.iter().find(|(f, _)| f == "Context");
-    assert!(
-        context.is_some(),
-        "SCHEMA.md must document the Context receipt family"
-    );
+fn schema_md_context_version_matches_code() -> anyhow::Result<()> {
+    let versions = parse_schema_md_versions(SCHEMA_MD)?;
+    let matches: Vec<_> = versions
+        .iter()
+        .filter(|(f, _)| f == "Context")
+        .map(|(_, version)| *version)
+        .collect();
     assert_eq!(
-        context.unwrap().1,
-        CONTEXT_SCHEMA_VERSION,
-        "SCHEMA.md Context version ({}) != CONTEXT_SCHEMA_VERSION ({CONTEXT_SCHEMA_VERSION})",
-        context.unwrap().1
+        matches,
+        [CONTEXT_SCHEMA_VERSION],
+        "document exactly one Context version"
     );
+
+    Ok(())
 }
 
 #[test]
-fn schema_md_context_bundle_version_matches_code() {
-    let versions = parse_schema_md_versions(SCHEMA_MD);
-    let cb = versions.iter().find(|(f, _)| f == "Context Bundle");
-    assert!(
-        cb.is_some(),
-        "SCHEMA.md must document the Context Bundle receipt family"
-    );
+fn schema_md_context_bundle_version_matches_code() -> anyhow::Result<()> {
+    let versions = parse_schema_md_versions(SCHEMA_MD)?;
+    let matches: Vec<_> = versions
+        .iter()
+        .filter(|(f, _)| f == "Context Bundle")
+        .map(|(_, version)| *version)
+        .collect();
     assert_eq!(
-        cb.unwrap().1,
-        CONTEXT_BUNDLE_SCHEMA_VERSION,
-        "SCHEMA.md Context Bundle version ({}) != CONTEXT_BUNDLE_SCHEMA_VERSION ({CONTEXT_BUNDLE_SCHEMA_VERSION})",
-        cb.unwrap().1
+        matches,
+        [CONTEXT_BUNDLE_SCHEMA_VERSION],
+        "document exactly one Context Bundle version"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -192,95 +196,111 @@ fn schema_json_version(json: &serde_json::Value, definition: &str) -> Option<u32
         .get("schema_version")?
         .get("const")?
         .as_u64()
-        .map(|v| v as u32)
+        .and_then(|v| u32::try_from(v).ok())
 }
 
 #[test]
-fn schema_json_lang_receipt_version_matches_code() {
-    let json: serde_json::Value = serde_json::from_str(SCHEMA_JSON).unwrap();
+fn schema_json_lang_receipt_version_matches_code() -> anyhow::Result<()> {
+    let json: serde_json::Value = serde_json::from_str(SCHEMA_JSON)?;
     let ver = schema_json_version(&json, "LangReceipt")
-        .expect("schema.json must define LangReceipt.schema_version const");
+        .context("schema.json must define LangReceipt.schema_version const")?;
     assert_eq!(
         ver, SCHEMA_VERSION,
         "schema.json LangReceipt.schema_version ({ver}) != SCHEMA_VERSION ({SCHEMA_VERSION})"
     );
+
+    Ok(())
 }
 
 #[test]
-fn schema_json_module_receipt_version_matches_code() {
-    let json: serde_json::Value = serde_json::from_str(SCHEMA_JSON).unwrap();
+fn schema_json_module_receipt_version_matches_code() -> anyhow::Result<()> {
+    let json: serde_json::Value = serde_json::from_str(SCHEMA_JSON)?;
     let ver = schema_json_version(&json, "ModuleReceipt")
-        .expect("schema.json must define ModuleReceipt.schema_version const");
+        .context("schema.json must define ModuleReceipt.schema_version const")?;
     assert_eq!(
         ver, SCHEMA_VERSION,
         "schema.json ModuleReceipt.schema_version ({ver}) != SCHEMA_VERSION ({SCHEMA_VERSION})"
     );
+
+    Ok(())
 }
 
 #[test]
-fn schema_json_export_receipt_version_matches_code() {
-    let json: serde_json::Value = serde_json::from_str(SCHEMA_JSON).unwrap();
+fn schema_json_export_receipt_version_matches_code() -> anyhow::Result<()> {
+    let json: serde_json::Value = serde_json::from_str(SCHEMA_JSON)?;
     let ver = schema_json_version(&json, "ExportReceipt")
-        .expect("schema.json must define ExportReceipt.schema_version const");
+        .context("schema.json must define ExportReceipt.schema_version const")?;
     assert_eq!(
         ver, SCHEMA_VERSION,
         "schema.json ExportReceipt.schema_version ({ver}) != SCHEMA_VERSION ({SCHEMA_VERSION})"
     );
+
+    Ok(())
 }
 
 #[test]
-fn schema_json_analysis_receipt_version_matches_code() {
-    let json: serde_json::Value = serde_json::from_str(SCHEMA_JSON).unwrap();
+fn schema_json_analysis_receipt_version_matches_code() -> anyhow::Result<()> {
+    let json: serde_json::Value = serde_json::from_str(SCHEMA_JSON)?;
     let ver = schema_json_version(&json, "AnalysisReceipt")
-        .expect("schema.json must define AnalysisReceipt.schema_version const");
+        .context("schema.json must define AnalysisReceipt.schema_version const")?;
     assert_eq!(
         ver, ANALYSIS_SCHEMA_VERSION,
         "schema.json AnalysisReceipt.schema_version ({ver}) != ANALYSIS_SCHEMA_VERSION ({ANALYSIS_SCHEMA_VERSION})"
     );
+
+    Ok(())
 }
 
 #[test]
-fn schema_json_cockpit_receipt_version_matches_code() {
-    let json: serde_json::Value = serde_json::from_str(SCHEMA_JSON).unwrap();
+fn schema_json_cockpit_receipt_version_matches_code() -> anyhow::Result<()> {
+    let json: serde_json::Value = serde_json::from_str(SCHEMA_JSON)?;
     let ver = schema_json_version(&json, "CockpitReceipt")
-        .expect("schema.json must define CockpitReceipt.schema_version const");
+        .context("schema.json must define CockpitReceipt.schema_version const")?;
     assert_eq!(
         ver, COCKPIT_SCHEMA_VERSION,
         "schema.json CockpitReceipt.schema_version ({ver}) != COCKPIT_SCHEMA_VERSION ({COCKPIT_SCHEMA_VERSION})"
     );
+
+    Ok(())
 }
 
 #[test]
-fn schema_json_handoff_manifest_version_matches_code() {
-    let json: serde_json::Value = serde_json::from_str(SCHEMA_JSON).unwrap();
+fn schema_json_handoff_manifest_version_matches_code() -> anyhow::Result<()> {
+    let json: serde_json::Value = serde_json::from_str(SCHEMA_JSON)?;
     let ver = schema_json_version(&json, "HandoffManifest")
-        .expect("schema.json must define HandoffManifest.schema_version const");
+        .context("schema.json must define HandoffManifest.schema_version const")?;
     assert_eq!(
         ver, HANDOFF_SCHEMA_VERSION,
         "schema.json HandoffManifest.schema_version ({ver}) != HANDOFF_SCHEMA_VERSION ({HANDOFF_SCHEMA_VERSION})"
     );
+
+    Ok(())
 }
 
 #[test]
-fn schema_json_context_receipt_version_matches_code() {
-    let json: serde_json::Value = serde_json::from_str(SCHEMA_JSON).unwrap();
+fn schema_json_context_receipt_version_matches_code() -> anyhow::Result<()> {
+    let json: serde_json::Value = serde_json::from_str(SCHEMA_JSON)?;
     let ver = schema_json_version(&json, "ContextReceipt")
-        .expect("schema.json must define ContextReceipt.schema_version const");
+        .context("schema.json must define ContextReceipt.schema_version const")?;
     assert_eq!(
         ver, CONTEXT_SCHEMA_VERSION,
         "schema.json ContextReceipt.schema_version ({ver}) != CONTEXT_SCHEMA_VERSION ({CONTEXT_SCHEMA_VERSION})"
     );
+
+    Ok(())
 }
 
 #[test]
-fn schema_json_context_bundle_version_matches_code() {
-    let json: serde_json::Value = serde_json::from_str(SCHEMA_JSON).unwrap();
+fn schema_json_context_bundle_version_matches_code() -> anyhow::Result<()> {
+    let json: serde_json::Value = serde_json::from_str(SCHEMA_JSON)?;
     let ver = schema_json_version(&json, "ContextBundleManifest")
-        .expect("schema.json must define ContextBundleManifest.schema_version const");
+        .context("schema.json must define ContextBundleManifest.schema_version const")?;
     assert_eq!(
         ver, CONTEXT_BUNDLE_SCHEMA_VERSION,
         "schema.json ContextBundleManifest.schema_version ({ver}) != CONTEXT_BUNDLE_SCHEMA_VERSION ({CONTEXT_BUNDLE_SCHEMA_VERSION})"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -302,8 +322,8 @@ fn required_fields(json: &serde_json::Value, definition: &str) -> Vec<String> {
 }
 
 #[test]
-fn lang_json_output_has_all_required_fields() {
-    let schema: serde_json::Value = serde_json::from_str(SCHEMA_JSON).unwrap();
+fn lang_json_output_has_all_required_fields() -> anyhow::Result<()> {
+    let schema: serde_json::Value = serde_json::from_str(SCHEMA_JSON)?;
     let required = required_fields(&schema, "LangReceipt");
     assert!(
         !required.is_empty(),
@@ -313,12 +333,12 @@ fn lang_json_output_has_all_required_fields() {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json"])
         .output()
-        .expect("tokmd lang --format json should run");
+        .context("tokmd lang --format json should run")?;
     assert!(output.status.success());
 
     let receipt: serde_json::Value =
-        serde_json::from_slice(&output.stdout).expect("output should be valid JSON");
-    let obj = receipt.as_object().expect("receipt should be an object");
+        serde_json::from_slice(&output.stdout).context("output should be valid JSON")?;
+    let obj = receipt.as_object().context("receipt should be an object")?;
 
     for field in &required {
         assert!(
@@ -326,11 +346,13 @@ fn lang_json_output_has_all_required_fields() {
             "LangReceipt output missing required field: {field}"
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn module_json_output_has_all_required_fields() {
-    let schema: serde_json::Value = serde_json::from_str(SCHEMA_JSON).unwrap();
+fn module_json_output_has_all_required_fields() -> anyhow::Result<()> {
+    let schema: serde_json::Value = serde_json::from_str(SCHEMA_JSON)?;
     let required = required_fields(&schema, "ModuleReceipt");
     assert!(
         !required.is_empty(),
@@ -340,12 +362,12 @@ fn module_json_output_has_all_required_fields() {
     let output = tokmd_cmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("tokmd module --format json should run");
+        .context("tokmd module --format json should run")?;
     assert!(output.status.success());
 
     let receipt: serde_json::Value =
-        serde_json::from_slice(&output.stdout).expect("output should be valid JSON");
-    let obj = receipt.as_object().expect("receipt should be an object");
+        serde_json::from_slice(&output.stdout).context("output should be valid JSON")?;
+    let obj = receipt.as_object().context("receipt should be an object")?;
 
     for field in &required {
         assert!(
@@ -353,11 +375,13 @@ fn module_json_output_has_all_required_fields() {
             "ModuleReceipt output missing required field: {field}"
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn export_json_output_has_all_required_fields() {
-    let schema: serde_json::Value = serde_json::from_str(SCHEMA_JSON).unwrap();
+fn export_json_output_has_all_required_fields() -> anyhow::Result<()> {
+    let schema: serde_json::Value = serde_json::from_str(SCHEMA_JSON)?;
     let required = required_fields(&schema, "ExportReceipt");
     assert!(
         !required.is_empty(),
@@ -367,12 +391,12 @@ fn export_json_output_has_all_required_fields() {
     let output = tokmd_cmd()
         .args(["export", "--format", "json"])
         .output()
-        .expect("tokmd export --format json should run");
+        .context("tokmd export --format json should run")?;
     assert!(output.status.success());
 
     let receipt: serde_json::Value =
-        serde_json::from_slice(&output.stdout).expect("output should be valid JSON");
-    let obj = receipt.as_object().expect("receipt should be an object");
+        serde_json::from_slice(&output.stdout).context("output should be valid JSON")?;
+    let obj = receipt.as_object().context("receipt should be an object")?;
 
     for field in &required {
         assert!(
@@ -380,6 +404,8 @@ fn export_json_output_has_all_required_fields() {
             "ExportReceipt output missing required field: {field}"
         );
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -397,14 +423,14 @@ fn extract_help_block(md: &str, tag: &str) -> Option<String> {
 }
 
 #[test]
-fn reference_cli_lang_help_matches_actual() {
+fn reference_cli_lang_help_matches_actual() -> anyhow::Result<()> {
     let documented = extract_help_block(REFERENCE_CLI_MD, "lang")
-        .expect("reference-cli.md must contain <!-- HELP: lang --> block");
+        .context("reference-cli.md must contain <!-- HELP: lang --> block")?;
 
     let output = tokmd_cmd()
         .args(["lang", "--help"])
         .output()
-        .expect("tokmd lang --help should run");
+        .context("tokmd lang --help should run")?;
     assert!(output.status.success());
 
     let actual = String::from_utf8_lossy(&output.stdout);
@@ -423,6 +449,8 @@ fn reference_cli_lang_help_matches_actual() {
         normalize(&actual),
         "docs/reference-cli.md lang help text is out of sync with `tokmd lang --help`"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -481,8 +509,8 @@ fn changelog_documents_core_schema_version() {
 // ===========================================================================
 
 #[test]
-fn schema_md_code_references_point_to_existing_files() {
-    let root = workspace_root();
+fn schema_md_code_references_point_to_existing_files() -> anyhow::Result<()> {
+    let root = workspace_root()?;
     // Extract lines from the "Code References" section
     let in_refs = SCHEMA_MD
         .lines()
@@ -491,21 +519,31 @@ fn schema_md_code_references_point_to_existing_files() {
         .take_while(|l| !l.starts_with('#'))
         .filter(|l| l.contains("crates/"));
 
+    let mut checked = 0;
     for line in in_refs {
         // Extract path like `crates/tokmd-types/src/lib.rs`
         if let Some(start) = line.find("crates/") {
-            let rest = &line[start..];
+            let rest = line
+                .get(start..)
+                .context("invalid source reference range")?;
             // Path ends at backtick, space-dash, or end of line
             let end = rest
                 .find('`')
                 .or_else(|| rest.find(" -"))
                 .unwrap_or(rest.len());
-            let rel_path = &rest[..end].trim_end_matches('`');
+            let rel_path = rest
+                .get(..end)
+                .context("invalid source reference range")?
+                .trim_end_matches('`');
             let full = root.join(rel_path);
+            checked += 1;
             assert!(
-                full.exists(),
+                full.is_file(),
                 "SCHEMA.md Code References path does not exist: {rel_path}"
             );
         }
     }
+
+    assert!(checked > 0, "no code references checked");
+    Ok(())
 }

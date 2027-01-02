@@ -7,6 +7,7 @@
 
 #[cfg(feature = "analysis")]
 mod facade_tests {
+    use anyhow::Context as _;
     use tokmd_analysis_types::{AnalysisArgsMeta, AnalysisReceipt, AnalysisSource};
     use tokmd_core::analysis_facade::{RenderedOutput as FacadeOutput, render as facade_render};
     use tokmd_format::analysis::{RenderedOutput as OriginalOutput, render as original_render};
@@ -78,19 +79,20 @@ mod facade_tests {
 
     /// Verify binary variant type equivalence
     #[test]
-    fn type_equivalence_binary_variant() {
+    fn type_equivalence_binary_variant() -> anyhow::Result<()> {
         let original: OriginalOutput = OriginalOutput::Binary(vec![1, 2, 3]);
         let facade: FacadeOutput = original;
 
         match facade {
             FacadeOutput::Binary(bytes) => assert_eq!(bytes, vec![1, 2, 3]),
-            _ => panic!("Expected Binary variant"),
+            _ => anyhow::bail!("Expected Binary variant"),
         }
+        Ok(())
     }
 
     /// Verify that facade render produces identical output to original for all text formats
     #[test]
-    fn function_equivalence_all_formats() {
+    fn function_equivalence_all_formats() -> anyhow::Result<()> {
         let test_cases = [
             (AnalysisFormat::Json, "JSON"),
             (AnalysisFormat::Xml, "XML"),
@@ -102,9 +104,9 @@ mod facade_tests {
         for (format, format_name) in test_cases {
             let receipt = minimal_receipt();
 
-            let facade_result = facade_render(&receipt, format).expect("facade render failed");
+            let facade_result = facade_render(&receipt, format).context("facade render failed")?;
             let original_result =
-                original_render(&receipt, format).expect("original render failed");
+                original_render(&receipt, format).context("original render failed")?;
 
             match (facade_result, original_result) {
                 (FacadeOutput::Text(f), OriginalOutput::Text(o)) => {
@@ -113,9 +115,10 @@ mod facade_tests {
                         "{format_name} output mismatch between facade and original"
                     );
                 }
-                _ => panic!("Expected Text variant for {format_name} format"),
+                _ => anyhow::bail!("Expected Text variant for {format_name} format"),
             }
         }
+        Ok(())
     }
 
     /// Verify that facade module is accessible (feature gate enabled)

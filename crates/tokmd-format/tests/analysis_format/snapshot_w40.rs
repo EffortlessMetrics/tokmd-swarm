@@ -1,3 +1,4 @@
+use anyhow::Context as _;
 use std::collections::BTreeMap;
 
 use tokmd_analysis_types::{
@@ -232,20 +233,21 @@ fn sample_derived() -> DerivedReport {
 // ── Markdown: minimal receipt ─────────────────────────────────────────
 
 #[test]
-fn snapshot_analysis_md_minimal() {
+fn snapshot_analysis_md_minimal() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(t) => t,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     insta::assert_snapshot!(text);
+    Ok(())
 }
 
 // ── JSON: all optional fields populated ───────────────────────────────
 
 #[test]
-fn snapshot_analysis_json_populated() {
+fn snapshot_analysis_json_populated() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
     receipt.archetype = Some(Archetype {
@@ -253,22 +255,31 @@ fn snapshot_analysis_json_populated() {
         evidence: vec!["clap".into(), "main.rs".into()],
     });
 
-    let output = render(&receipt, AnalysisFormat::Json).unwrap();
+    let output = render(&receipt, AnalysisFormat::Json)?;
     let json_str = match output {
         RenderedOutput::Text(t) => t,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
-    let mut v: serde_json::Value = serde_json::from_str(&json_str).unwrap();
+    let mut v: serde_json::Value = serde_json::from_str(&json_str)?;
     // Normalize dynamic fields
-    v["generated_at_ms"] = serde_json::json!(0);
-    v["tool"]["version"] = serde_json::json!("0.0.0-test");
+    let time = v
+        .get_mut("generated_at_ms")
+        .filter(|t| t.is_u64())
+        .context("missing unsigned generation time")?;
+    *time = serde_json::json!(0);
+    let version = v
+        .pointer_mut("/tool/version")
+        .filter(|v| v.is_string())
+        .context("missing tool version string")?;
+    *version = serde_json::json!("0.0.0-test");
     insta::assert_json_snapshot!(v);
+    Ok(())
 }
 
 // ── Markdown: nested enricher data ────────────────────────────────────
 
 #[test]
-fn snapshot_analysis_md_with_enrichers() {
+fn snapshot_analysis_md_with_enrichers() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
     receipt.archetype = Some(Archetype {
@@ -305,36 +316,38 @@ fn snapshot_analysis_md_with_enrichers() {
         },
     });
 
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
+    let output = render(&receipt, AnalysisFormat::Md)?;
     let text = match output {
         RenderedOutput::Text(t) => t,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     insta::assert_snapshot!(text);
+    Ok(())
 }
 
 // ── Markdown: tree format ─────────────────────────────────────────────
 
 #[test]
-fn snapshot_analysis_tree_minimal() {
+fn snapshot_analysis_tree_minimal() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let output = render(&receipt, AnalysisFormat::Tree).unwrap();
+    let output = render(&receipt, AnalysisFormat::Tree)?;
     let text = match output {
         RenderedOutput::Text(t) => t,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     insta::assert_snapshot!(text);
+    Ok(())
 }
 
 // ── XML format ────────────────────────────────────────────────────────
 
 #[test]
-fn snapshot_analysis_xml_minimal() {
+fn snapshot_analysis_xml_minimal() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let output = render(&receipt, AnalysisFormat::Xml).unwrap();
+    let output = render(&receipt, AnalysisFormat::Xml)?;
     let text = match output {
         RenderedOutput::Text(t) => t,
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
     // Normalize dynamic fields in XML
     let normalized = text.replace(
@@ -342,4 +355,5 @@ fn snapshot_analysis_xml_minimal() {
         "\"generated_at_ms\":0",
     );
     insta::assert_snapshot!(normalized);
+    Ok(())
 }

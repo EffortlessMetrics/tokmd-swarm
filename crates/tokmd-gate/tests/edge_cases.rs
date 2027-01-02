@@ -284,7 +284,7 @@ mod serde_roundtrips {
     use super::*;
 
     #[test]
-    fn policy_config_roundtrip_through_json() {
+    fn policy_config_roundtrip_through_json() -> Result<(), Box<dyn std::error::Error>> {
         let config = PolicyConfig {
             rules: vec![PolicyRule {
                 name: "max_code".into(),
@@ -300,17 +300,18 @@ mod serde_roundtrips {
             allow_missing: false,
         };
 
-        let json = serde_json::to_string(&config).unwrap();
-        let back: PolicyConfig = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&config)?;
+        let back: PolicyConfig = serde_json::from_str(&json)?;
         assert!(back.fail_fast);
         assert!(!back.allow_missing);
         assert_eq!(back.rules.len(), 1);
         assert_eq!(back.rules[0].name, "max_code");
         assert_eq!(back.rules[0].op, RuleOperator::Lte);
+        Ok(())
     }
 
     #[test]
-    fn gate_result_roundtrip_through_json() {
+    fn gate_result_roundtrip_through_json() -> Result<(), Box<dyn std::error::Error>> {
         let gate = GateResult::from_results(vec![
             RuleResult {
                 name: "r1".into(),
@@ -330,16 +331,17 @@ mod serde_roundtrips {
             },
         ]);
 
-        let json = serde_json::to_string(&gate).unwrap();
-        let back: GateResult = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&gate)?;
+        let back: GateResult = serde_json::from_str(&json)?;
         assert!(back.passed); // Only warns
         assert_eq!(back.errors, 0);
         assert_eq!(back.warnings, 1);
         assert_eq!(back.rule_results.len(), 2);
+        Ok(())
     }
 
     #[test]
-    fn ratchet_config_roundtrip_through_json() {
+    fn ratchet_config_roundtrip_through_json() -> Result<(), Box<dyn std::error::Error>> {
         let config = RatchetConfig {
             rules: vec![RatchetRule {
                 pointer: "/complexity/avg".into(),
@@ -353,24 +355,26 @@ mod serde_roundtrips {
             allow_missing_current: false,
         };
 
-        let json = serde_json::to_string(&config).unwrap();
-        let back: RatchetConfig = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&config)?;
+        let back: RatchetConfig = serde_json::from_str(&json)?;
         assert!(back.fail_fast);
         assert!(back.allow_missing_baseline);
         assert!(!back.allow_missing_current);
         assert_eq!(back.rules.len(), 1);
         assert_eq!(back.rules[0].max_increase_pct, Some(10.0));
         assert_eq!(back.rules[0].max_value, Some(50.0));
+        Ok(())
     }
 
     #[test]
-    fn ratchet_gate_result_roundtrip() {
+    fn ratchet_gate_result_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
         let result = RatchetGateResult::from_results(vec![]);
-        let json = serde_json::to_string(&result).unwrap();
-        let back: RatchetGateResult = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&result)?;
+        let back: RatchetGateResult = serde_json::from_str(&json)?;
         assert!(back.passed);
         assert_eq!(back.errors, 0);
         assert_eq!(back.warnings, 0);
+        Ok(())
     }
 }
 
@@ -564,5 +568,17 @@ fn evaluate_single(receipt: &serde_json::Value, rule: &PolicyRule) -> RuleResult
         allow_missing: false,
     };
     let result = evaluate_policy(receipt, &policy);
-    result.rule_results.into_iter().next().unwrap()
+    assert_eq!(result.rule_results.len(), 1);
+    result
+        .rule_results
+        .into_iter()
+        .next()
+        .unwrap_or(RuleResult {
+            name: rule.name.clone(),
+            passed: false,
+            level: rule.level,
+            actual: None,
+            expected: String::new(),
+            message: Some("missing rule result".into()),
+        })
 }

@@ -3,6 +3,7 @@
 //! Pins Markdown, TSV, JSON, JSONL, and CSV renderings so that any
 //! accidental change to the output surface is caught at review time.
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_format::{
@@ -365,28 +366,28 @@ fn export_args(format: ExportFormat) -> ExportArgs {
 // Helper: render to String
 // ===========================================================================
 
-fn render_lang(report: &LangReport, format: TableFormat) -> String {
+fn render_lang(report: &LangReport, format: TableFormat) -> anyhow::Result<String> {
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, report, &default_scan(), &lang_args(format))
-        .expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+        .context("write_lang_report_to failed")?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
-fn render_module(report: &ModuleReport, format: TableFormat) -> String {
+fn render_module(report: &ModuleReport, format: TableFormat) -> anyhow::Result<String> {
     let mut buf = Vec::new();
     write_module_report_to(&mut buf, report, &default_scan(), &module_args(format))
-        .expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+        .context("write_module_report_to failed")?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
-fn render_export_csv(data: &ExportData) -> String {
+fn render_export_csv(data: &ExportData) -> anyhow::Result<String> {
     let mut buf = Vec::new();
     write_export_csv_to(&mut buf, data, &export_args(ExportFormat::Csv))
-        .expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+        .context("write_export_csv_to failed")?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
-fn render_export_jsonl(data: &ExportData) -> String {
+fn render_export_jsonl(data: &ExportData) -> anyhow::Result<String> {
     let mut buf = Vec::new();
     write_export_jsonl_to(
         &mut buf,
@@ -394,8 +395,8 @@ fn render_export_jsonl(data: &ExportData) -> String {
         &default_scan(),
         &export_args(ExportFormat::Jsonl),
     )
-    .expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+    .context("write_export_jsonl_to failed")?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
 // ===========================================================================
@@ -403,45 +404,52 @@ fn render_export_jsonl(data: &ExportData) -> String {
 // ===========================================================================
 
 #[test]
-fn w54_lang_md_with_files() {
-    let out = render_lang(&two_lang_report(true), TableFormat::Md);
+fn w54_lang_md_with_files() -> anyhow::Result<()> {
+    let out = render_lang(&two_lang_report(true), TableFormat::Md)?;
     insta::assert_snapshot!("w54_lang_md_with_files", out);
+    Ok(())
 }
 
 #[test]
-fn w54_lang_md_without_files() {
-    let out = render_lang(&two_lang_report(false), TableFormat::Md);
+fn w54_lang_md_without_files() -> anyhow::Result<()> {
+    let out = render_lang(&two_lang_report(false), TableFormat::Md)?;
     insta::assert_snapshot!("w54_lang_md_without_files", out);
+    Ok(())
 }
 
 #[test]
-fn w54_lang_md_single_language() {
-    let out = render_lang(&single_lang_report(), TableFormat::Md);
+fn w54_lang_md_single_language() -> anyhow::Result<()> {
+    let out = render_lang(&single_lang_report(), TableFormat::Md)?;
     insta::assert_snapshot!("w54_lang_md_single_language", out);
+    Ok(())
 }
 
 #[test]
-fn w54_lang_md_many_languages() {
-    let out = render_lang(&many_lang_report(), TableFormat::Md);
+fn w54_lang_md_many_languages() -> anyhow::Result<()> {
+    let out = render_lang(&many_lang_report(), TableFormat::Md)?;
     insta::assert_snapshot!("w54_lang_md_many_languages", out);
+    Ok(())
 }
 
 #[test]
-fn w54_lang_md_empty() {
-    let out = render_lang(&empty_lang_report(), TableFormat::Md);
+fn w54_lang_md_empty() -> anyhow::Result<()> {
+    let out = render_lang(&empty_lang_report(), TableFormat::Md)?;
     insta::assert_snapshot!("w54_lang_md_empty", out);
+    Ok(())
 }
 
 #[test]
-fn w54_lang_md_embedded_separate() {
-    let out = render_lang(&embedded_lang_report_separate(), TableFormat::Md);
+fn w54_lang_md_embedded_separate() -> anyhow::Result<()> {
+    let out = render_lang(&embedded_lang_report_separate(), TableFormat::Md)?;
     insta::assert_snapshot!("w54_lang_md_embedded_separate", out);
+    Ok(())
 }
 
 #[test]
-fn w54_lang_md_embedded_collapse() {
-    let out = render_lang(&embedded_lang_report_collapse(), TableFormat::Md);
+fn w54_lang_md_embedded_collapse() -> anyhow::Result<()> {
+    let out = render_lang(&embedded_lang_report_collapse(), TableFormat::Md)?;
     insta::assert_snapshot!("w54_lang_md_embedded_collapse", out);
+    Ok(())
 }
 
 // ===========================================================================
@@ -449,35 +457,40 @@ fn w54_lang_md_embedded_collapse() {
 // ===========================================================================
 
 #[test]
-fn w54_lang_tsv_with_files() {
-    let out = render_lang(&two_lang_report(true), TableFormat::Tsv);
+fn w54_lang_tsv_with_files() -> anyhow::Result<()> {
+    let out = render_lang(&two_lang_report(true), TableFormat::Tsv)?;
     insta::assert_snapshot!("w54_lang_tsv_with_files", out);
+    Ok(())
 }
 
 #[test]
-fn w54_lang_tsv_without_files() {
-    let out = render_lang(&two_lang_report(false), TableFormat::Tsv);
+fn w54_lang_tsv_without_files() -> anyhow::Result<()> {
+    let out = render_lang(&two_lang_report(false), TableFormat::Tsv)?;
     insta::assert_snapshot!("w54_lang_tsv_without_files", out);
+    Ok(())
 }
 
 #[test]
-fn w54_lang_tsv_empty() {
-    let out = render_lang(&empty_lang_report(), TableFormat::Tsv);
+fn w54_lang_tsv_empty() -> anyhow::Result<()> {
+    let out = render_lang(&empty_lang_report(), TableFormat::Tsv)?;
     insta::assert_snapshot!("w54_lang_tsv_empty", out);
+    Ok(())
 }
 
 #[test]
-fn w54_lang_tsv_single_language() {
-    let out = render_lang(&single_lang_report(), TableFormat::Tsv);
+fn w54_lang_tsv_single_language() -> anyhow::Result<()> {
+    let out = render_lang(&single_lang_report(), TableFormat::Tsv)?;
     insta::assert_snapshot!("w54_lang_tsv_single_language", out);
+    Ok(())
 }
 
 // ===========================================================================
 // Lang – JSON (structure only; timestamps redacted via insta settings)
 // ===========================================================================
 
-fn normalize_json(raw: &str) -> String {
-    let mut v: serde_json::Value = serde_json::from_str(raw).expect("operation must succeed");
+fn normalize_json(raw: &str) -> anyhow::Result<String> {
+    let mut v: serde_json::Value =
+        serde_json::from_str(raw).context("serde_json::from_str failed")?;
     if let Some(obj) = v.as_object_mut() {
         obj.insert("generated_at_ms".into(), serde_json::json!(0));
         obj.insert(
@@ -486,19 +499,21 @@ fn normalize_json(raw: &str) -> String {
         );
         obj.remove("scan");
     }
-    serde_json::to_string_pretty(&v).expect("must serialize JSON")
+    serde_json::to_string_pretty(&v).context("must serialize JSON")
 }
 
 #[test]
-fn w54_lang_json_two_langs() {
-    let out = render_lang(&two_lang_report(true), TableFormat::Json);
-    insta::assert_snapshot!("w54_lang_json_two_langs", normalize_json(&out));
+fn w54_lang_json_two_langs() -> anyhow::Result<()> {
+    let out = render_lang(&two_lang_report(true), TableFormat::Json)?;
+    insta::assert_snapshot!("w54_lang_json_two_langs", normalize_json(&out)?);
+    Ok(())
 }
 
 #[test]
-fn w54_lang_json_empty() {
-    let out = render_lang(&empty_lang_report(), TableFormat::Json);
-    insta::assert_snapshot!("w54_lang_json_empty", normalize_json(&out));
+fn w54_lang_json_empty() -> anyhow::Result<()> {
+    let out = render_lang(&empty_lang_report(), TableFormat::Json)?;
+    insta::assert_snapshot!("w54_lang_json_empty", normalize_json(&out)?);
+    Ok(())
 }
 
 // ===========================================================================
@@ -506,15 +521,17 @@ fn w54_lang_json_empty() {
 // ===========================================================================
 
 #[test]
-fn w54_module_md() {
-    let out = render_module(&sample_module_report(), TableFormat::Md);
+fn w54_module_md() -> anyhow::Result<()> {
+    let out = render_module(&sample_module_report(), TableFormat::Md)?;
     insta::assert_snapshot!("w54_module_md", out);
+    Ok(())
 }
 
 #[test]
-fn w54_module_md_empty() {
-    let out = render_module(&empty_module_report(), TableFormat::Md);
+fn w54_module_md_empty() -> anyhow::Result<()> {
+    let out = render_module(&empty_module_report(), TableFormat::Md)?;
     insta::assert_snapshot!("w54_module_md_empty", out);
+    Ok(())
 }
 
 // ===========================================================================
@@ -522,15 +539,17 @@ fn w54_module_md_empty() {
 // ===========================================================================
 
 #[test]
-fn w54_module_tsv() {
-    let out = render_module(&sample_module_report(), TableFormat::Tsv);
+fn w54_module_tsv() -> anyhow::Result<()> {
+    let out = render_module(&sample_module_report(), TableFormat::Tsv)?;
     insta::assert_snapshot!("w54_module_tsv", out);
+    Ok(())
 }
 
 #[test]
-fn w54_module_tsv_empty() {
-    let out = render_module(&empty_module_report(), TableFormat::Tsv);
+fn w54_module_tsv_empty() -> anyhow::Result<()> {
+    let out = render_module(&empty_module_report(), TableFormat::Tsv)?;
     insta::assert_snapshot!("w54_module_tsv_empty", out);
+    Ok(())
 }
 
 // ===========================================================================
@@ -538,9 +557,10 @@ fn w54_module_tsv_empty() {
 // ===========================================================================
 
 #[test]
-fn w54_module_json() {
-    let out = render_module(&sample_module_report(), TableFormat::Json);
-    insta::assert_snapshot!("w54_module_json", normalize_json(&out));
+fn w54_module_json() -> anyhow::Result<()> {
+    let out = render_module(&sample_module_report(), TableFormat::Json)?;
+    insta::assert_snapshot!("w54_module_json", normalize_json(&out)?);
+    Ok(())
 }
 
 // ===========================================================================
@@ -548,21 +568,23 @@ fn w54_module_json() {
 // ===========================================================================
 
 #[test]
-fn w54_export_csv() {
-    let out = render_export_csv(&sample_export_data());
+fn w54_export_csv() -> anyhow::Result<()> {
+    let out = render_export_csv(&sample_export_data())?;
     insta::assert_snapshot!("w54_export_csv", out);
+    Ok(())
 }
 
 #[test]
-fn w54_export_csv_empty() {
+fn w54_export_csv_empty() -> anyhow::Result<()> {
     let data = ExportData {
         rows: vec![],
         module_roots: vec![],
         module_depth: 1,
         children: ChildIncludeMode::Separate,
     };
-    let out = render_export_csv(&data);
+    let out = render_export_csv(&data)?;
     insta::assert_snapshot!("w54_export_csv_empty", out);
+    Ok(())
 }
 
 // ===========================================================================
@@ -570,21 +592,23 @@ fn w54_export_csv_empty() {
 // ===========================================================================
 
 #[test]
-fn w54_export_jsonl() {
-    let out = render_export_jsonl(&sample_export_data());
+fn w54_export_jsonl() -> anyhow::Result<()> {
+    let out = render_export_jsonl(&sample_export_data())?;
     insta::assert_snapshot!("w54_export_jsonl", out);
+    Ok(())
 }
 
 #[test]
-fn w54_export_jsonl_empty() {
+fn w54_export_jsonl_empty() -> anyhow::Result<()> {
     let data = ExportData {
         rows: vec![],
         module_roots: vec![],
         module_depth: 1,
         children: ChildIncludeMode::Separate,
     };
-    let out = render_export_jsonl(&data);
+    let out = render_export_jsonl(&data)?;
     insta::assert_snapshot!("w54_export_jsonl_empty", out);
+    Ok(())
 }
 
 // ===========================================================================
@@ -592,7 +616,7 @@ fn w54_export_jsonl_empty() {
 // ===========================================================================
 
 #[test]
-fn w54_export_json_rows() {
+fn w54_export_json_rows() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     write_export_json_to(
         &mut buf,
@@ -600,8 +624,9 @@ fn w54_export_json_rows() {
         &default_scan(),
         &export_args(ExportFormat::Json),
     )
-    .expect("operation must succeed");
-    let out = String::from_utf8(buf).expect("output must be valid UTF-8");
+    .context("write_export_json_to failed")?;
+    let out = String::from_utf8(buf).context("output must be valid UTF-8")?;
     // rows-only mode (meta=false) emits a plain JSON array – no timestamps.
     insta::assert_snapshot!("w54_export_json_rows", out);
+    Ok(())
 }

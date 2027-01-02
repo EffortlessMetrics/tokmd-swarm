@@ -125,11 +125,12 @@ fn policy_config_from_file_nonexistent_returns_error() {
 }
 
 #[test]
-fn policy_config_empty_string_parses_to_defaults() {
-    let config = PolicyConfig::from_toml("").unwrap();
+fn policy_config_empty_string_parses_to_defaults() -> Result<(), Box<dyn std::error::Error>> {
+    let config = PolicyConfig::from_toml("")?;
     assert!(config.rules.is_empty());
     assert!(!config.fail_fast);
     assert!(!config.allow_missing);
+    Ok(())
 }
 
 // =============================================================================
@@ -172,12 +173,13 @@ fn ratchet_config_from_file_nonexistent_returns_error() {
 }
 
 #[test]
-fn ratchet_config_empty_string_parses_to_defaults() {
-    let config = RatchetConfig::from_toml("").unwrap();
+fn ratchet_config_empty_string_parses_to_defaults() -> Result<(), Box<dyn std::error::Error>> {
+    let config = RatchetConfig::from_toml("")?;
     assert!(config.rules.is_empty());
     assert!(!config.fail_fast);
     assert!(!config.allow_missing_baseline);
     assert!(!config.allow_missing_current);
+    Ok(())
 }
 
 // =============================================================================
@@ -292,7 +294,7 @@ fn in_operator_without_values_list_fails() {
 // =============================================================================
 
 #[test]
-fn missing_pointer_path_without_allow_missing_fails() {
+fn missing_pointer_path_without_allow_missing_fails() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = json!({"a": 1});
     let policy = PolicyConfig {
         rules: vec![make_rule(
@@ -308,10 +310,17 @@ fn missing_pointer_path_without_allow_missing_fails() {
     assert!(!result.passed);
     assert_eq!(result.errors, 1);
     // Verify the error message mentions the pointer
-    let rule_result = &result.rule_results[0];
+    let rule_result = result.rule_results.first().ok_or("expected rule result")?;
     assert!(!rule_result.passed);
     assert!(rule_result.actual.is_none());
-    assert!(rule_result.message.as_ref().unwrap().contains("not found"));
+    assert!(
+        rule_result
+            .message
+            .as_deref()
+            .ok_or("expected error message")?
+            .contains("not found")
+    );
+    Ok(())
 }
 
 #[test]

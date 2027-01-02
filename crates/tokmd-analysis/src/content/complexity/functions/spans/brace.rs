@@ -1,11 +1,11 @@
 //! Brace-delimited function span helpers.
 
-use regex::Regex;
+use super::patterns::LinePattern;
 
 use super::FunctionSpan;
 
 /// Detect Go functions using brace-delimited bodies.
-pub(super) fn detect_brace_functions(lines: &[&str], pattern: &Regex) -> Vec<FunctionSpan> {
+pub(super) fn detect_brace_functions(lines: &[&str], pattern: &LinePattern) -> Vec<FunctionSpan> {
     let mut spans = Vec::new();
     let mut i = 0;
 

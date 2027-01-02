@@ -93,109 +93,97 @@ mod tests {
     use crate::git_available;
 
     #[test]
-    fn rev_exists_finds_head_in_repo() {
+    fn rev_exists_finds_head_in_repo() -> anyhow::Result<()> {
         if !git_available() {
-            return;
+            return Ok(());
         }
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir()?;
 
         // Init repo and create a commit so HEAD resolves
-        test_git(dir.path()).arg("init").output().unwrap();
+        test_git(dir.path()).arg("init").output()?;
         test_git(dir.path())
             .args(["config", "user.email", "test@test.com"])
-            .output()
-            .unwrap();
+            .output()?;
         test_git(dir.path())
             .args(["config", "user.name", "Test"])
-            .output()
-            .unwrap();
-        std::fs::write(dir.path().join("f.txt"), "hello").unwrap();
-        test_git(dir.path()).args(["add", "."]).output().unwrap();
+            .output()?;
+        std::fs::write(dir.path().join("f.txt"), "hello")?;
+        test_git(dir.path()).args(["add", "."]).output()?;
         test_git(dir.path())
             .args(["commit", "-m", "init"])
-            .output()
-            .unwrap();
+            .output()?;
 
         assert!(rev_exists(dir.path(), "HEAD"));
         assert!(!rev_exists(dir.path(), "nonexistent-branch-abc123"));
+        Ok(())
     }
 
     #[test]
-    fn rev_exists_treats_option_like_ref_as_missing() {
+    fn rev_exists_treats_option_like_ref_as_missing() -> anyhow::Result<()> {
         if !git_available() {
-            return;
+            return Ok(());
         }
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir()?;
 
-        test_git(dir.path())
-            .args(["init", "-b", "main"])
-            .output()
-            .unwrap();
+        test_git(dir.path()).args(["init", "-b", "main"]).output()?;
         test_git(dir.path())
             .args(["config", "user.email", "test@test.com"])
-            .output()
-            .unwrap();
+            .output()?;
         test_git(dir.path())
             .args(["config", "user.name", "Test"])
-            .output()
-            .unwrap();
-        std::fs::write(dir.path().join("f.txt"), "hello").unwrap();
-        test_git(dir.path()).args(["add", "."]).output().unwrap();
+            .output()?;
+        std::fs::write(dir.path().join("f.txt"), "hello")?;
+        test_git(dir.path()).args(["add", "."]).output()?;
         test_git(dir.path())
             .args(["commit", "-m", "init"])
-            .output()
-            .unwrap();
+            .output()?;
 
         assert!(!rev_exists(dir.path(), "--help"));
+        Ok(())
     }
 
     #[test]
-    fn resolve_base_ref_returns_requested_when_valid() {
+    fn resolve_base_ref_returns_requested_when_valid() -> anyhow::Result<()> {
         if !git_available() {
-            return;
+            return Ok(());
         }
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir()?;
 
-        test_git(dir.path())
-            .args(["init", "-b", "main"])
-            .output()
-            .unwrap();
+        test_git(dir.path()).args(["init", "-b", "main"]).output()?;
         test_git(dir.path())
             .args(["config", "user.email", "test@test.com"])
-            .output()
-            .unwrap();
+            .output()?;
         test_git(dir.path())
             .args(["config", "user.name", "Test"])
-            .output()
-            .unwrap();
-        std::fs::write(dir.path().join("f.txt"), "hello").unwrap();
-        test_git(dir.path()).args(["add", "."]).output().unwrap();
+            .output()?;
+        std::fs::write(dir.path().join("f.txt"), "hello")?;
+        test_git(dir.path()).args(["add", "."]).output()?;
         test_git(dir.path())
             .args(["commit", "-m", "init"])
-            .output()
-            .unwrap();
+            .output()?;
 
         assert_eq!(
             resolve_base_ref(dir.path(), "main"),
             Some("main".to_string())
         );
+        Ok(())
     }
 
     #[test]
-    fn resolve_base_ref_returns_none_when_nothing_resolves() {
+    fn resolve_base_ref_returns_none_when_nothing_resolves() -> anyhow::Result<()> {
         if !git_available() {
-            return;
+            return Ok(());
         }
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir()?;
 
         // Init on "trunk" with no commits, no remotes
         test_git(dir.path())
             .args(["init", "-b", "trunk"])
-            .output()
-            .unwrap();
+            .output()?;
 
         // No commits exist, so even "trunk" won't resolve to a commit
         assert_eq!(resolve_base_ref(dir.path(), "nonexistent"), None);
+        Ok(())
     }
 
     #[test]

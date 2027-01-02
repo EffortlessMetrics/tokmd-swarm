@@ -271,6 +271,7 @@ fn parse_da_record(da: &str) -> Option<(usize, usize)> {
 #[cfg(all(test, feature = "git"))]
 mod tests {
     use super::*;
+    use anyhow::Context;
 
     fn root() -> std::path::PathBuf {
         std::path::PathBuf::from("/__tokmd_lcov_test_nonexistent_root__")
@@ -279,12 +280,13 @@ mod tests {
     const FAKE_PATH: &str = "__tokmd_lcov_test_nonexistent_src__/lib.rs";
 
     #[test]
-    fn parses_single_record() {
+    fn parses_single_record() -> anyhow::Result<()> {
         let content = format!("SF:{FAKE_PATH}\nDA:1,1\nDA:2,0\nend_of_record\n");
         let data = parse_lcov(&root(), &content);
-        let file = data.get(FAKE_PATH).expect("file present");
+        let file = data.get(FAKE_PATH).context("file present")?;
         assert_eq!(file.get(&1), Some(&1));
         assert_eq!(file.get(&2), Some(&0));
+        Ok(())
     }
 
     #[test]
@@ -295,32 +297,35 @@ mod tests {
     }
 
     #[test]
-    fn merges_duplicate_records_for_same_file() {
+    fn merges_duplicate_records_for_same_file() -> anyhow::Result<()> {
         let content = format!(
             "SF:{FAKE_PATH}\nDA:1,1\nend_of_record\nSF:{FAKE_PATH}\nDA:2,3\nend_of_record\n"
         );
         let data = parse_lcov(&root(), &content);
-        let file = data.get(FAKE_PATH).expect("file present");
+        let file = data.get(FAKE_PATH).context("file present")?;
         assert_eq!(file.get(&1), Some(&1));
         assert_eq!(file.get(&2), Some(&3));
+        Ok(())
     }
 
     #[test]
-    fn skips_malformed_da_lines() {
+    fn skips_malformed_da_lines() -> anyhow::Result<()> {
         let content = format!("SF:{FAKE_PATH}\nDA:abc\nDA:1,xyz\nDA:3,7\nend_of_record\n");
         let data = parse_lcov(&root(), &content);
-        let file = data.get(FAKE_PATH).expect("file present");
+        let file = data.get(FAKE_PATH).context("file present")?;
         assert_eq!(file.len(), 1);
         assert_eq!(file.get(&3), Some(&7));
+        Ok(())
     }
 
     #[test]
-    fn ignores_da_before_sf() {
+    fn ignores_da_before_sf() -> anyhow::Result<()> {
         let content = format!("DA:1,1\nSF:{FAKE_PATH}\nDA:2,1\nend_of_record\n");
         let data = parse_lcov(&root(), &content);
-        let file = data.get(FAKE_PATH).expect("file present");
+        let file = data.get(FAKE_PATH).context("file present")?;
         assert_eq!(file.len(), 1);
         assert_eq!(file.get(&2), Some(&1));
+        Ok(())
     }
 
     #[test]

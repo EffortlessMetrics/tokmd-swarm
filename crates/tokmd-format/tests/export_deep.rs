@@ -4,6 +4,7 @@
 //! JSONL invariants, CycloneDX structural validity, redaction in CycloneDX,
 //! and determinism of serialized output.
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_format::{
@@ -74,14 +75,14 @@ fn default_scan() -> ScanOptions {
 // ===========================================================================
 
 #[test]
-fn jsonl_each_line_is_valid_json_with_meta() {
+fn jsonl_each_line_is_valid_json_with_meta() -> anyhow::Result<()> {
     let data = export_data(sample_rows());
     let args = default_args(ExportFormat::Jsonl);
     let scan = default_scan();
     let mut buf = Vec::new();
 
-    write_export_jsonl_to(&mut buf, &data, &scan, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_jsonl_to(&mut buf, &data, &scan, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     for (i, line) in output.lines().enumerate() {
         assert!(
@@ -89,49 +90,52 @@ fn jsonl_each_line_is_valid_json_with_meta() {
             "line {i} is not valid JSON: {line}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn jsonl_without_meta_has_only_data_rows() {
+fn jsonl_without_meta_has_only_data_rows() -> anyhow::Result<()> {
     let data = export_data(sample_rows());
     let mut args = default_args(ExportFormat::Jsonl);
     args.meta = false;
     let scan = default_scan();
     let mut buf = Vec::new();
 
-    write_export_jsonl_to(&mut buf, &data, &scan, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_jsonl_to(&mut buf, &data, &scan, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let lines: Vec<&str> = output.lines().collect();
 
     // No meta line → all lines are data rows
     assert_eq!(lines.len(), 3);
     for line in &lines {
-        let v: serde_json::Value = serde_json::from_str(line).expect("operation must succeed");
+        let v: serde_json::Value = serde_json::from_str(line)?;
         assert_eq!(v["type"], "row");
     }
+    Ok(())
 }
 
 #[test]
-fn jsonl_with_meta_first_line_is_meta() {
+fn jsonl_with_meta_first_line_is_meta() -> anyhow::Result<()> {
     let data = export_data(sample_rows());
     let args = default_args(ExportFormat::Jsonl);
     let scan = default_scan();
     let mut buf = Vec::new();
 
-    write_export_jsonl_to(&mut buf, &data, &scan, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_jsonl_to(&mut buf, &data, &scan, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let first_line = output
         .lines()
         .next()
-        .expect("output must have at least one line");
-    let v: serde_json::Value = serde_json::from_str(first_line).expect("operation must succeed");
+        .context("output must have at least one line")?;
+    let v: serde_json::Value = serde_json::from_str(first_line)?;
 
     assert_eq!(v["type"], "meta");
     assert!(v["schema_version"].is_number());
+    Ok(())
 }
 
 #[test]
-fn jsonl_row_count_equals_data_rows() {
+fn jsonl_row_count_equals_data_rows() -> anyhow::Result<()> {
     let rows = sample_rows();
     let expected = rows.len();
     let data = export_data(rows);
@@ -140,23 +144,25 @@ fn jsonl_row_count_equals_data_rows() {
     let scan = default_scan();
     let mut buf = Vec::new();
 
-    write_export_jsonl_to(&mut buf, &data, &scan, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_jsonl_to(&mut buf, &data, &scan, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     assert_eq!(output.lines().count(), expected);
+    Ok(())
 }
 
 #[test]
-fn jsonl_ends_with_newline() {
+fn jsonl_ends_with_newline() -> anyhow::Result<()> {
     let data = export_data(sample_rows());
     let args = default_args(ExportFormat::Jsonl);
     let scan = default_scan();
     let mut buf = Vec::new();
 
-    write_export_jsonl_to(&mut buf, &data, &scan, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_jsonl_to(&mut buf, &data, &scan, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     assert!(output.ends_with('\n'), "JSONL must end with newline");
+    Ok(())
 }
 
 // ===========================================================================
@@ -164,32 +170,33 @@ fn jsonl_ends_with_newline() {
 // ===========================================================================
 
 #[test]
-fn csv_first_line_is_header() {
+fn csv_first_line_is_header() -> anyhow::Result<()> {
     let data = export_data(sample_rows());
     let args = default_args(ExportFormat::Csv);
     let mut buf = Vec::new();
 
-    write_export_csv_to(&mut buf, &data, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_csv_to(&mut buf, &data, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let header = output
         .lines()
         .next()
-        .expect("output must have at least one line");
+        .context("output must have at least one line")?;
 
     assert_eq!(
         header,
         "path,module,lang,kind,code,comments,blanks,lines,bytes,tokens"
     );
+    Ok(())
 }
 
 #[test]
-fn csv_column_count_consistent_across_all_rows() {
+fn csv_column_count_consistent_across_all_rows() -> anyhow::Result<()> {
     let data = export_data(sample_rows());
     let args = default_args(ExportFormat::Csv);
     let mut buf = Vec::new();
 
-    write_export_csv_to(&mut buf, &data, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_csv_to(&mut buf, &data, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     let expected_cols = 10;
     for (i, line) in output.lines().enumerate() {
@@ -200,27 +207,29 @@ fn csv_column_count_consistent_across_all_rows() {
             "line {i} has {cols} columns, expected {expected_cols}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn csv_escapes_commas_in_path() {
+fn csv_escapes_commas_in_path() -> anyhow::Result<()> {
     let rows = vec![file_row("src/a,b.rs", "src", "Rust", FileKind::Parent, 100)];
     let data = export_data(rows);
     let args = default_args(ExportFormat::Csv);
     let mut buf = Vec::new();
 
-    write_export_csv_to(&mut buf, &data, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_csv_to(&mut buf, &data, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     // CSV library should quote fields containing commas
     assert!(
         output.contains("\"src/a,b.rs\""),
         "comma in path must be quoted: {output}"
     );
+    Ok(())
 }
 
 #[test]
-fn csv_escapes_quotes_in_path() {
+fn csv_escapes_quotes_in_path() -> anyhow::Result<()> {
     let rows = vec![file_row(
         "src/a\"b.rs",
         "src",
@@ -232,18 +241,19 @@ fn csv_escapes_quotes_in_path() {
     let args = default_args(ExportFormat::Csv);
     let mut buf = Vec::new();
 
-    write_export_csv_to(&mut buf, &data, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_csv_to(&mut buf, &data, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     // CSV escapes double-quotes by doubling them inside a quoted field
     assert!(
         output.contains("\"\""),
         "quote in path must be escaped: {output}"
     );
+    Ok(())
 }
 
 #[test]
-fn csv_includes_child_file_kind() {
+fn csv_includes_child_file_kind() -> anyhow::Result<()> {
     let rows = vec![
         file_row("src/lib.rs", "src", "Rust", FileKind::Parent, 100),
         file_row("src/inline.html", "src", "HTML", FileKind::Child, 20),
@@ -252,11 +262,12 @@ fn csv_includes_child_file_kind() {
     let args = default_args(ExportFormat::Csv);
     let mut buf = Vec::new();
 
-    write_export_csv_to(&mut buf, &data, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_csv_to(&mut buf, &data, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     assert!(output.contains(",parent,"));
     assert!(output.contains(",child,"));
+    Ok(())
 }
 
 // ===========================================================================
@@ -264,28 +275,29 @@ fn csv_includes_child_file_kind() {
 // ===========================================================================
 
 #[test]
-fn cyclonedx_output_is_valid_json() {
+fn cyclonedx_output_is_valid_json() -> anyhow::Result<()> {
     let data = export_data(sample_rows());
     let mut buf = Vec::new();
 
-    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
-    let v: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    let v: serde_json::Value = serde_json::from_str(&output).context("must parse valid JSON")?;
     assert_eq!(v["bomFormat"], "CycloneDX");
     assert_eq!(v["specVersion"], "1.6");
+    Ok(())
 }
 
 #[test]
-fn cyclonedx_component_count_matches_rows() {
+fn cyclonedx_component_count_matches_rows() -> anyhow::Result<()> {
     let rows = sample_rows();
     let expected = rows.len();
     let data = export_data(rows);
     let mut buf = Vec::new();
 
-    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let v: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let v: serde_json::Value = serde_json::from_str(&output).context("must parse valid JSON")?;
 
     assert_eq!(
         v["components"]
@@ -294,34 +306,48 @@ fn cyclonedx_component_count_matches_rows() {
             .len(),
         expected
     );
+    Ok(())
 }
 
 #[test]
-fn cyclonedx_components_have_required_properties() {
+fn cyclonedx_components_have_required_properties() -> anyhow::Result<()> {
     let data = export_data(sample_rows());
     let mut buf = Vec::new();
 
-    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let v: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let v: serde_json::Value = serde_json::from_str(&output).context("must parse valid JSON")?;
 
-    for comp in v["components"].as_array().expect("must be a JSON array") {
+    let components = v
+        .get("components")
+        .and_then(serde_json::Value::as_array)
+        .context("missing CycloneDX components array")?;
+    assert_eq!(components.len(), data.rows.len());
+    for comp in components {
         assert_eq!(comp["type"], "file");
         assert!(comp["name"].is_string());
-        let props = comp["properties"].as_array().expect("must be a JSON array");
+        let props = comp
+            .get("properties")
+            .and_then(serde_json::Value::as_array)
+            .context("must be a JSON array")?;
         let prop_names: Vec<&str> = props
             .iter()
-            .map(|p| p["name"].as_str().expect("must be a JSON string"))
-            .collect();
+            .map(|p| {
+                p.get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .context("missing property name")
+            })
+            .collect::<anyhow::Result<_>>()?;
         assert!(prop_names.contains(&"tokmd:lang"));
         assert!(prop_names.contains(&"tokmd:code"));
         assert!(prop_names.contains(&"tokmd:lines"));
         assert!(prop_names.contains(&"tokmd:tokens"));
     }
+    Ok(())
 }
 
 #[test]
-fn cyclonedx_child_kind_property_only_on_children() {
+fn cyclonedx_child_kind_property_only_on_children() -> anyhow::Result<()> {
     let rows = vec![
         file_row("src/lib.rs", "src", "Rust", FileKind::Parent, 100),
         file_row("src/inline.html", "src", "HTML", FileKind::Child, 20),
@@ -329,34 +355,55 @@ fn cyclonedx_child_kind_property_only_on_children() {
     let data = export_data(rows);
     let mut buf = Vec::new();
 
-    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let v: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let v: serde_json::Value = serde_json::from_str(&output).context("must parse valid JSON")?;
 
-    let components = v["components"].as_array().expect("must be a JSON array");
+    let components = v
+        .get("components")
+        .and_then(serde_json::Value::as_array)
+        .context("must be a JSON array")?;
 
     // Parent should NOT have tokmd:kind
-    let parent_props: Vec<&str> = components[0]["properties"]
-        .as_array()
-        .expect("operation must succeed")
+    assert_eq!(components.len(), 2);
+    let parent_props: Vec<&str> = components
+        .first()
+        .and_then(|c| c.get("properties"))
+        .and_then(serde_json::Value::as_array)
+        .context("missing parent properties")?
         .iter()
-        .map(|p| p["name"].as_str().expect("must be a JSON string"))
-        .collect();
+        .map(|p| {
+            p.get("name")
+                .and_then(serde_json::Value::as_str)
+                .context("missing parent property name")
+        })
+        .collect::<anyhow::Result<_>>()?;
     assert!(!parent_props.contains(&"tokmd:kind"));
 
     // Child should have tokmd:kind = "child"
-    let child_props = components[1]["properties"]
-        .as_array()
-        .expect("must be a JSON array");
+    let child_props = components
+        .get(1)
+        .and_then(|c| c.get("properties"))
+        .and_then(serde_json::Value::as_array)
+        .context("missing child properties")?;
+    assert!(
+        child_props
+            .iter()
+            .all(|p| p.get("name").is_some_and(serde_json::Value::is_string))
+    );
     let kind_prop = child_props
         .iter()
-        .find(|p| p["name"] == "tokmd:kind")
-        .expect("operation must succeed");
-    assert_eq!(kind_prop["value"], "child");
+        .find(|p| p.get("name").and_then(serde_json::Value::as_str) == Some("tokmd:kind"))
+        .context("missing child kind")?;
+    assert_eq!(
+        kind_prop.get("value").and_then(serde_json::Value::as_str),
+        Some("child")
+    );
+    Ok(())
 }
 
 #[test]
-fn cyclonedx_with_fixed_serial_and_timestamp_is_deterministic() {
+fn cyclonedx_with_fixed_serial_and_timestamp_is_deterministic() -> anyhow::Result<()> {
     let data = export_data(sample_rows());
     let serial = "urn:uuid:00000000-0000-0000-0000-000000000000".to_string();
     let ts = "2024-01-01T00:00:00Z".to_string();
@@ -368,52 +415,80 @@ fn cyclonedx_with_fixed_serial_and_timestamp_is_deterministic() {
         RedactMode::None,
         Some(serial.clone()),
         Some(ts.clone()),
-    )
-    .expect("operation must succeed");
+    )?;
 
     let mut buf2 = Vec::new();
-    write_export_cyclonedx_with_options(&mut buf2, &data, RedactMode::None, Some(serial), Some(ts))
-        .expect("operation must succeed");
+    write_export_cyclonedx_with_options(
+        &mut buf2,
+        &data,
+        RedactMode::None,
+        Some(serial),
+        Some(ts),
+    )?;
 
     assert_eq!(
         buf1, buf2,
         "CycloneDX must be deterministic with fixed params"
     );
+    Ok(())
 }
 
 #[test]
-fn cyclonedx_redact_paths_hashes_component_names() {
+fn cyclonedx_redact_paths_hashes_component_names() -> anyhow::Result<()> {
     let data = export_data(sample_rows());
     let mut buf = Vec::new();
 
-    write_export_cyclonedx_to(&mut buf, &data, RedactMode::Paths).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let v: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    write_export_cyclonedx_to(&mut buf, &data, RedactMode::Paths)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let v: serde_json::Value = serde_json::from_str(&output).context("must parse valid JSON")?;
 
-    for comp in v["components"].as_array().expect("must be a JSON array") {
-        let name = comp["name"].as_str().expect("must be a JSON string");
+    let components = v
+        .get("components")
+        .and_then(serde_json::Value::as_array)
+        .context("missing CycloneDX components array")?;
+    assert_eq!(components.len(), data.rows.len());
+    for (comp, row) in components.iter().zip(&data.rows) {
+        let name = comp
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .context("must be a JSON string")?;
+        assert!(
+            !name.is_empty(),
+            "redacted component name must not be empty"
+        );
+        let mut hash = blake3::hash(row.path.as_bytes()).to_hex().to_string();
+        hash.truncate(16);
+        assert_eq!(
+            name,
+            format!("{hash}.rs"),
+            "unexpected redaction for {}",
+            row.path
+        );
         // Redacted paths should NOT contain the original path segments
         assert!(
             !name.starts_with("src/"),
             "redacted path should not start with src/: {name}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn cyclonedx_metadata_contains_tool_info() {
+fn cyclonedx_metadata_contains_tool_info() -> anyhow::Result<()> {
     let data = export_data(sample_rows());
     let mut buf = Vec::new();
 
-    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let v: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let v: serde_json::Value = serde_json::from_str(&output).context("must parse valid JSON")?;
 
-    let tools = v["metadata"]["tools"]
-        .as_array()
-        .expect("must be a JSON array");
+    let tools = v
+        .pointer("/metadata/tools")
+        .and_then(serde_json::Value::as_array)
+        .context("must be a JSON array")?;
     assert!(!tools.is_empty());
     assert_eq!(tools[0]["name"], "tokmd");
+    Ok(())
 }
 
 // ===========================================================================
@@ -421,88 +496,94 @@ fn cyclonedx_metadata_contains_tool_info() {
 // ===========================================================================
 
 #[test]
-fn jsonl_empty_data_with_meta_produces_only_meta_line() {
+fn jsonl_empty_data_with_meta_produces_only_meta_line() -> anyhow::Result<()> {
     let data = export_data(vec![]);
     let args = default_args(ExportFormat::Jsonl);
     let scan = default_scan();
     let mut buf = Vec::new();
 
-    write_export_jsonl_to(&mut buf, &data, &scan, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_jsonl_to(&mut buf, &data, &scan, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let lines: Vec<&str> = output.lines().collect();
 
     assert_eq!(lines.len(), 1, "empty data with meta = 1 line");
-    let v: serde_json::Value = serde_json::from_str(lines[0]).expect("operation must succeed");
+    let v: serde_json::Value =
+        serde_json::from_str(lines.first().copied().context("missing output line")?)?;
     assert_eq!(v["type"], "meta");
+    Ok(())
 }
 
 #[test]
-fn jsonl_empty_data_without_meta_produces_no_output() {
+fn jsonl_empty_data_without_meta_produces_no_output() -> anyhow::Result<()> {
     let data = export_data(vec![]);
     let mut args = default_args(ExportFormat::Jsonl);
     args.meta = false;
     let scan = default_scan();
     let mut buf = Vec::new();
 
-    write_export_jsonl_to(&mut buf, &data, &scan, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_jsonl_to(&mut buf, &data, &scan, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     assert!(output.is_empty(), "empty data without meta = no output");
+    Ok(())
 }
 
 #[test]
-fn csv_empty_data_produces_only_header() {
+fn csv_empty_data_produces_only_header() -> anyhow::Result<()> {
     let data = export_data(vec![]);
     let args = default_args(ExportFormat::Csv);
     let mut buf = Vec::new();
 
-    write_export_csv_to(&mut buf, &data, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_csv_to(&mut buf, &data, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let lines: Vec<&str> = output.lines().collect();
 
     assert_eq!(lines.len(), 1, "empty data CSV = header only");
     assert!(lines[0].starts_with("path,"));
+    Ok(())
 }
 
 #[test]
-fn json_empty_data_with_meta_produces_valid_envelope() {
+fn json_empty_data_with_meta_produces_valid_envelope() -> anyhow::Result<()> {
     let data = export_data(vec![]);
     let args = default_args(ExportFormat::Json);
     let scan = default_scan();
     let mut buf = Vec::new();
 
-    write_export_json_to(&mut buf, &data, &scan, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let v: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    write_export_json_to(&mut buf, &data, &scan, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let v: serde_json::Value = serde_json::from_str(&output).context("must parse valid JSON")?;
 
     assert!(v["schema_version"].is_number());
     assert_eq!(v["rows"].as_array().expect("must be a JSON array").len(), 0);
+    Ok(())
 }
 
 #[test]
-fn json_empty_data_without_meta_produces_empty_array() {
+fn json_empty_data_without_meta_produces_empty_array() -> anyhow::Result<()> {
     let data = export_data(vec![]);
     let mut args = default_args(ExportFormat::Json);
     args.meta = false;
     let scan = default_scan();
     let mut buf = Vec::new();
 
-    write_export_json_to(&mut buf, &data, &scan, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let v: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    write_export_json_to(&mut buf, &data, &scan, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let v: serde_json::Value = serde_json::from_str(&output).context("must parse valid JSON")?;
 
     assert!(v.is_array());
     assert_eq!(v.as_array().expect("must be a JSON array").len(), 0);
+    Ok(())
 }
 
 #[test]
-fn cyclonedx_empty_data_produces_valid_bom_with_no_components() {
+fn cyclonedx_empty_data_produces_valid_bom_with_no_components() -> anyhow::Result<()> {
     let data = export_data(vec![]);
     let mut buf = Vec::new();
 
-    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let v: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let v: serde_json::Value = serde_json::from_str(&output).context("must parse valid JSON")?;
 
     assert_eq!(v["bomFormat"], "CycloneDX");
     assert_eq!(
@@ -512,6 +593,7 @@ fn cyclonedx_empty_data_produces_valid_bom_with_no_components() {
             .len(),
         0
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -519,33 +601,35 @@ fn cyclonedx_empty_data_produces_valid_bom_with_no_components() {
 // ===========================================================================
 
 #[test]
-fn csv_output_is_deterministic() {
+fn csv_output_is_deterministic() -> anyhow::Result<()> {
     let data = export_data(sample_rows());
     let args = default_args(ExportFormat::Csv);
 
     let mut buf1 = Vec::new();
-    write_export_csv_to(&mut buf1, &data, &args).expect("operation must succeed");
+    write_export_csv_to(&mut buf1, &data, &args)?;
 
     let mut buf2 = Vec::new();
-    write_export_csv_to(&mut buf2, &data, &args).expect("operation must succeed");
+    write_export_csv_to(&mut buf2, &data, &args)?;
 
     assert_eq!(buf1, buf2, "CSV output must be deterministic");
+    Ok(())
 }
 
 #[test]
-fn jsonl_without_meta_is_deterministic() {
+fn jsonl_without_meta_is_deterministic() -> anyhow::Result<()> {
     let data = export_data(sample_rows());
     let mut args = default_args(ExportFormat::Jsonl);
     args.meta = false;
     let scan = default_scan();
 
     let mut buf1 = Vec::new();
-    write_export_jsonl_to(&mut buf1, &data, &scan, &args).expect("operation must succeed");
+    write_export_jsonl_to(&mut buf1, &data, &scan, &args)?;
 
     let mut buf2 = Vec::new();
-    write_export_jsonl_to(&mut buf2, &data, &scan, &args).expect("operation must succeed");
+    write_export_jsonl_to(&mut buf2, &data, &scan, &args)?;
 
     assert_eq!(buf1, buf2, "JSONL (no meta) output must be deterministic");
+    Ok(())
 }
 
 // ===========================================================================
@@ -553,23 +637,22 @@ fn jsonl_without_meta_is_deterministic() {
 // ===========================================================================
 
 #[test]
-fn jsonl_rows_contain_all_file_row_fields() {
+fn jsonl_rows_contain_all_file_row_fields() -> anyhow::Result<()> {
     let data = export_data(sample_rows());
     let mut args = default_args(ExportFormat::Jsonl);
     args.meta = false;
     let scan = default_scan();
     let mut buf = Vec::new();
 
-    write_export_jsonl_to(&mut buf, &data, &scan, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_jsonl_to(&mut buf, &data, &scan, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     let first: serde_json::Value = serde_json::from_str(
         output
             .lines()
             .next()
-            .expect("output must have at least one line"),
-    )
-    .expect("operation must succeed");
+            .context("output must have at least one line")?,
+    )?;
     assert!(first["path"].is_string());
     assert!(first["module"].is_string());
     assert!(first["lang"].is_string());
@@ -580,10 +663,11 @@ fn jsonl_rows_contain_all_file_row_fields() {
     assert!(first["lines"].is_number());
     assert!(first["bytes"].is_number());
     assert!(first["tokens"].is_number());
+    Ok(())
 }
 
 #[test]
-fn jsonl_row_values_match_input_data() {
+fn jsonl_row_values_match_input_data() -> anyhow::Result<()> {
     let rows = vec![file_row("src/lib.rs", "src", "Rust", FileKind::Parent, 100)];
     let data = export_data(rows);
     let mut args = default_args(ExportFormat::Jsonl);
@@ -591,20 +675,20 @@ fn jsonl_row_values_match_input_data() {
     let scan = default_scan();
     let mut buf = Vec::new();
 
-    write_export_jsonl_to(&mut buf, &data, &scan, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_jsonl_to(&mut buf, &data, &scan, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     let v: serde_json::Value = serde_json::from_str(
         output
             .lines()
             .next()
-            .expect("output must have at least one line"),
-    )
-    .expect("operation must succeed");
+            .context("output must have at least one line")?,
+    )?;
     assert_eq!(v["path"], "src/lib.rs");
     assert_eq!(v["lang"], "Rust");
     assert_eq!(v["code"], 100);
     assert_eq!(v["kind"], "parent");
+    Ok(())
 }
 
 // ===========================================================================
@@ -612,29 +696,48 @@ fn jsonl_row_values_match_input_data() {
 // ===========================================================================
 
 #[test]
-fn cyclonedx_empty_module_omits_group_field() {
+fn cyclonedx_empty_module_omits_group_field() -> anyhow::Result<()> {
     let rows = vec![file_row("README.md", "", "Markdown", FileKind::Parent, 10)];
     let data = export_data(rows);
     let mut buf = Vec::new();
 
-    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let v: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let v: serde_json::Value = serde_json::from_str(&output).context("must parse valid JSON")?;
 
-    let comp = &v["components"][0];
-    assert!(comp.get("group").is_none() || comp["group"].is_null());
+    let comp = v
+        .get("components")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|rows| rows.first())
+        .context("missing components/0")?;
+    let file = comp.as_object().context("expected a file component")?;
+    assert_eq!(
+        file.get("type").and_then(serde_json::Value::as_str),
+        Some("file")
+    );
+    assert_eq!(
+        file.get("name").and_then(serde_json::Value::as_str),
+        Some("README.md")
+    );
+    assert!(file.get("group").is_none_or(serde_json::Value::is_null));
+    Ok(())
 }
 
 #[test]
-fn cyclonedx_nonempty_module_includes_group_field() {
+fn cyclonedx_nonempty_module_includes_group_field() -> anyhow::Result<()> {
     let rows = vec![file_row("src/lib.rs", "src", "Rust", FileKind::Parent, 100)];
     let data = export_data(rows);
     let mut buf = Vec::new();
 
-    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let v: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let v: serde_json::Value = serde_json::from_str(&output).context("must parse valid JSON")?;
 
-    let comp = &v["components"][0];
+    let comp = v
+        .get("components")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|rows| rows.first())
+        .context("missing components/0")?;
     assert_eq!(comp["group"], "src");
+    Ok(())
 }

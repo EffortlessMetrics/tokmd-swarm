@@ -21,18 +21,19 @@ fn git_cmd(dir: &Path, args: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
-fn make_git_repo() -> TempDir {
-    let dir = TempDir::new().unwrap();
+fn make_git_repo() -> anyhow::Result<TempDir> {
+    let dir = TempDir::new()?;
     git_cmd(dir.path(), &["init", "-b", "main"]);
     git_cmd(dir.path(), &["config", "user.email", "test@test.com"]);
     git_cmd(dir.path(), &["config", "user.name", "Test"]);
-    dir
+    Ok(dir)
 }
 
-fn add_commit(dir: &Path, filename: &str, content: &str, msg: &str) {
-    std::fs::write(dir.join(filename), content).unwrap();
+fn add_commit(dir: &Path, filename: &str, content: &str, msg: &str) -> anyhow::Result<()> {
+    std::fs::write(dir.join(filename), content)?;
     git_cmd(dir, &["add", filename]);
     git_cmd(dir, &["commit", "-m", msg]);
+    Ok(())
 }
 
 // ── git_available ────────────────────────────────────────────────────
@@ -46,12 +47,13 @@ fn git_available_returns_bool_without_panic() {
 // ── repo_root on non-git directories ─────────────────────────────────
 
 #[test]
-fn repo_root_returns_none_for_non_git_dir() {
-    let dir = TempDir::new().unwrap();
+fn repo_root_returns_none_for_non_git_dir() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     assert!(
         repo_root(dir.path()).is_none(),
         "non-git directory should return None"
     );
+    Ok(())
 }
 
 #[test]
@@ -61,91 +63,99 @@ fn repo_root_returns_none_for_nonexistent_path() {
 }
 
 #[test]
-fn repo_root_returns_some_for_valid_git_repo() {
+fn repo_root_returns_some_for_valid_git_repo() -> anyhow::Result<()> {
     if !git_available() {
-        return;
+        return Ok(());
     }
-    let dir = make_git_repo();
+    let dir = make_git_repo()?;
     assert!(repo_root(dir.path()).is_some());
+    Ok(())
 }
 
 // ── collect_history edge cases ───────────────────────────────────────
 
 #[test]
-fn collect_history_empty_repo_returns_empty_or_error() {
+fn collect_history_empty_repo_returns_empty_or_error() -> anyhow::Result<()> {
     if !git_available() {
-        return;
+        return Ok(());
     }
-    let dir = make_git_repo();
+    let dir = make_git_repo()?;
     // No commits yet — git log should be empty or error
     if let Ok(commits) = collect_history(dir.path(), Some(100), Some(300)) {
         assert!(commits.is_empty(), "empty repo should have no commits");
     }
+    Ok(())
 }
 
 #[test]
-fn collect_history_single_commit() {
+fn collect_history_single_commit() -> anyhow::Result<()> {
     if !git_available() {
-        return;
+        return Ok(());
     }
-    let dir = make_git_repo();
-    add_commit(dir.path(), "hello.txt", "hello", "feat: initial");
-    let commits = collect_history(dir.path(), Some(100), Some(300)).unwrap();
+    let dir = make_git_repo()?;
+    add_commit(dir.path(), "hello.txt", "hello", "feat: initial")?;
+    let commits = collect_history(dir.path(), Some(100), Some(300))?;
     assert_eq!(commits.len(), 1);
     assert!(commits[0].subject.contains("initial"));
+    Ok(())
 }
 
 #[test]
-fn collect_history_returns_all_commits() {
+fn collect_history_returns_all_commits() -> anyhow::Result<()> {
     if !git_available() {
-        return;
+        return Ok(());
     }
-    let dir = make_git_repo();
+    let dir = make_git_repo()?;
     for i in 0..3 {
         add_commit(
             dir.path(),
             &format!("file{i}.txt"),
             &format!("content {i}"),
             &format!("commit {i}"),
-        );
+        )?;
     }
-    let commits = collect_history(dir.path(), None, Some(300)).unwrap();
+    let commits = collect_history(dir.path(), None, Some(300))?;
     assert_eq!(commits.len(), 3, "should return all 3 commits");
+    Ok(())
 }
 
 #[test]
-fn collect_history_non_git_dir_returns_error() {
-    let dir = TempDir::new().unwrap();
+fn collect_history_non_git_dir_returns_error() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let result = collect_history(dir.path(), Some(100), Some(300));
     assert!(result.is_err(), "non-git dir should error");
+    Ok(())
 }
 
 // ── rev_exists ───────────────────────────────────────────────────────
 
 #[test]
-fn rev_exists_returns_false_for_bogus_rev() {
+fn rev_exists_returns_false_for_bogus_rev() -> anyhow::Result<()> {
     if !git_available() {
-        return;
+        return Ok(());
     }
-    let dir = make_git_repo();
-    add_commit(dir.path(), "a.txt", "a", "init");
+    let dir = make_git_repo()?;
+    add_commit(dir.path(), "a.txt", "a", "init")?;
     assert!(!rev_exists(dir.path(), "nonexistent_branch_w53"));
+    Ok(())
 }
 
 #[test]
-fn rev_exists_returns_true_for_head() {
+fn rev_exists_returns_true_for_head() -> anyhow::Result<()> {
     if !git_available() {
-        return;
+        return Ok(());
     }
-    let dir = make_git_repo();
-    add_commit(dir.path(), "a.txt", "a", "init");
+    let dir = make_git_repo()?;
+    add_commit(dir.path(), "a.txt", "a", "init")?;
     assert!(rev_exists(dir.path(), "HEAD"));
+    Ok(())
 }
 
 #[test]
-fn rev_exists_returns_false_for_non_git_dir() {
-    let dir = TempDir::new().unwrap();
+fn rev_exists_returns_false_for_non_git_dir() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     assert!(!rev_exists(dir.path(), "HEAD"));
+    Ok(())
 }
 
 // ── classify_intent ──────────────────────────────────────────────────

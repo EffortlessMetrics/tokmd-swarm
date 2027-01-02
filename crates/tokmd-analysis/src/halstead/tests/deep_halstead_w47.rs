@@ -51,12 +51,12 @@ fn build_report_for_code(
     code: &str,
     lang: &str,
     filename: &str,
-) -> tokmd_analysis_types::HalsteadMetrics {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join(filename), code).unwrap();
+) -> anyhow::Result<tokmd_analysis_types::HalsteadMetrics> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join(filename), code)?;
     let export = make_export(vec![make_row(filename, lang)]);
     let files = vec![PathBuf::from(filename)];
-    crate::halstead::build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap()
+    crate::halstead::build_halstead_report(dir.path(), &files, &export, &no_limits())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -109,8 +109,8 @@ mod known_values {
     }
 
     #[test]
-    fn let_assignment_metrics() {
-        let m = build_report_for_code("let x = 42;", "Rust", "a.rs");
+    fn let_assignment_metrics() -> anyhow::Result<()> {
+        let m = build_report_for_code("let x = 42;", "Rust", "a.rs")?;
         // operators: let, =  →  n1=2, N1=2
         // operands: x, 42    →  n2=2, N2=2
         assert_eq!(m.distinct_operators, 2);
@@ -121,17 +121,19 @@ mod known_values {
         assert_eq!(m.length, 4);
         // volume = 4 * log2(4) = 4 * 2 = 8
         assert!((m.volume - 8.0).abs() < 0.01);
+        Ok(())
     }
 
     #[test]
-    fn simple_function_metrics() {
+    fn simple_function_metrics() -> anyhow::Result<()> {
         let code = "fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n";
-        let m = build_report_for_code(code, "Rust", "add.rs");
+        let m = build_report_for_code(code, "Rust", "add.rs")?;
         assert!(m.distinct_operators > 0);
         assert!(m.distinct_operands > 0);
         assert!(m.volume > 0.0);
         assert!(m.difficulty >= 0.0);
         assert!(m.effort >= 0.0);
+        Ok(())
     }
 }
 
@@ -181,23 +183,24 @@ mod edge_cases {
     }
 
     #[test]
-    fn empty_report_for_no_files() {
-        let dir = tempfile::tempdir().unwrap();
+    fn empty_report_for_no_files() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let export = make_export(vec![]);
-        let m =
-            crate::halstead::build_halstead_report(dir.path(), &[], &export, &no_limits()).unwrap();
+        let m = crate::halstead::build_halstead_report(dir.path(), &[], &export, &no_limits())?;
         assert_eq!(m.vocabulary, 0);
         assert_eq!(m.length, 0);
         assert_eq!(m.volume, 0.0);
         assert_eq!(m.difficulty, 0.0);
         assert_eq!(m.effort, 0.0);
+        Ok(())
     }
 
     #[test]
-    fn zero_vocabulary_gives_zero_volume() {
+    fn zero_vocabulary_gives_zero_volume() -> anyhow::Result<()> {
         // Empty code → vocabulary=0 → volume=0
-        let m = build_report_for_code("", "Rust", "empty.rs");
+        let m = build_report_for_code("", "Rust", "empty.rs")?;
         assert_eq!(m.volume, 0.0);
+        Ok(())
     }
 }
 

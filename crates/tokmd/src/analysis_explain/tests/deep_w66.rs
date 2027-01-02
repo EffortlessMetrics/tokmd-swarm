@@ -3,6 +3,7 @@
 //! Exercises lookup normalization, catalog structure, edge cases for
 //! missing/empty data, alias consistency, and determinism.
 
+use super::required_lookup;
 use crate::analysis_explain::{catalog, lookup};
 
 // ── Lookup: every canonical key resolves ────────────────────────
@@ -51,17 +52,21 @@ mod canonical_keys_w66 {
     }
 
     #[test]
-    fn lookup_returns_canonical_name_first() {
-        let result = lookup("hotspots").unwrap();
+    fn lookup_returns_canonical_name_first() -> anyhow::Result<()> {
+        let result = required_lookup("hotspots")?;
         assert!(result.starts_with("hotspots:"));
+        Ok(())
     }
 
     #[test]
-    fn lookup_result_contains_summary_text() {
-        let result = lookup("bus_factor").unwrap();
-        let (_, summary) = result.split_once(": ").unwrap();
+    fn lookup_result_contains_summary_text() -> anyhow::Result<()> {
+        let result = required_lookup("bus_factor")?;
+        let (_, summary) = result
+            .split_once(": ")
+            .ok_or_else(|| anyhow::anyhow!("expected a canonical key and summary"))?;
         assert!(!summary.is_empty());
         assert!(summary.len() > 10);
+        Ok(())
     }
 }
 
@@ -71,43 +76,48 @@ mod normalization_w66 {
     use super::*;
 
     #[test]
-    fn dash_replaced_by_underscore() {
+    fn dash_replaced_by_underscore() -> anyhow::Result<()> {
         assert_eq!(
-            lookup("doc-density").unwrap(),
-            lookup("doc_density").unwrap(),
+            required_lookup("doc-density")?,
+            required_lookup("doc_density")?,
         );
+        Ok(())
     }
 
     #[test]
-    fn dot_replaced_by_underscore() {
+    fn dot_replaced_by_underscore() -> anyhow::Result<()> {
         assert_eq!(
-            lookup("doc.density").unwrap(),
-            lookup("doc_density").unwrap(),
+            required_lookup("doc.density")?,
+            required_lookup("doc_density")?,
         );
+        Ok(())
     }
 
     #[test]
-    fn space_replaced_by_underscore() {
+    fn space_replaced_by_underscore() -> anyhow::Result<()> {
         assert_eq!(
-            lookup("doc density").unwrap(),
-            lookup("doc_density").unwrap(),
+            required_lookup("doc density")?,
+            required_lookup("doc_density")?,
         );
+        Ok(())
     }
 
     #[test]
-    fn mixed_case_normalized() {
+    fn mixed_case_normalized() -> anyhow::Result<()> {
         assert_eq!(
-            lookup("DOC_DENSITY").unwrap(),
-            lookup("doc_density").unwrap(),
+            required_lookup("DOC_DENSITY")?,
+            required_lookup("doc_density")?,
         );
+        Ok(())
     }
 
     #[test]
-    fn leading_trailing_whitespace_trimmed() {
+    fn leading_trailing_whitespace_trimmed() -> anyhow::Result<()> {
         assert_eq!(
-            lookup("  doc_density  ").unwrap(),
-            lookup("doc_density").unwrap(),
+            required_lookup("  doc_density  ")?,
+            required_lookup("doc_density")?,
         );
+        Ok(())
     }
 
     #[test]
@@ -127,45 +137,52 @@ mod aliases_w66 {
     use super::*;
 
     #[test]
-    fn documentation_density_alias() {
-        let canonical = lookup("doc_density").unwrap();
-        assert_eq!(lookup("documentation_density").unwrap(), canonical);
+    fn documentation_density_alias() -> anyhow::Result<()> {
+        let canonical = required_lookup("doc_density")?;
+        assert_eq!(required_lookup("documentation_density")?, canonical);
+        Ok(())
     }
 
     #[test]
-    fn docs_alias() {
-        let canonical = lookup("doc_density").unwrap();
-        assert_eq!(lookup("docs").unwrap(), canonical);
+    fn docs_alias() -> anyhow::Result<()> {
+        let canonical = required_lookup("doc_density")?;
+        assert_eq!(required_lookup("docs")?, canonical);
+        Ok(())
     }
 
     #[test]
-    fn bytes_per_line_alias_for_verbosity() {
-        let canonical = lookup("verbosity").unwrap();
-        assert_eq!(lookup("bytes_per_line").unwrap(), canonical);
+    fn bytes_per_line_alias_for_verbosity() -> anyhow::Result<()> {
+        let canonical = required_lookup("verbosity")?;
+        assert_eq!(required_lookup("bytes_per_line")?, canonical);
+        Ok(())
     }
 
     #[test]
-    fn churn_alias_for_predictive_churn() {
-        let canonical = lookup("predictive_churn").unwrap();
-        assert_eq!(lookup("churn").unwrap(), canonical);
+    fn churn_alias_for_predictive_churn() -> anyhow::Result<()> {
+        let canonical = required_lookup("predictive_churn")?;
+        assert_eq!(required_lookup("churn")?, canonical);
+        Ok(())
     }
 
     #[test]
-    fn mi_alias_for_maintainability_index() {
-        let canonical = lookup("maintainability_index").unwrap();
-        assert_eq!(lookup("mi").unwrap(), canonical);
+    fn mi_alias_for_maintainability_index() -> anyhow::Result<()> {
+        let canonical = required_lookup("maintainability_index")?;
+        assert_eq!(required_lookup("mi")?, canonical);
+        Ok(())
     }
 
     #[test]
-    fn dup_alias_for_duplicate_waste() {
-        let canonical = lookup("duplicate_waste").unwrap();
-        assert_eq!(lookup("dup").unwrap(), canonical);
+    fn dup_alias_for_duplicate_waste() -> anyhow::Result<()> {
+        let canonical = required_lookup("duplicate_waste")?;
+        assert_eq!(required_lookup("dup")?, canonical);
+        Ok(())
     }
 
     #[test]
-    fn entropy_alias_for_entropy_suspects() {
-        let canonical = lookup("entropy_suspects").unwrap();
-        assert_eq!(lookup("entropy").unwrap(), canonical);
+    fn entropy_alias_for_entropy_suspects() -> anyhow::Result<()> {
+        let canonical = required_lookup("entropy_suspects")?;
+        assert_eq!(required_lookup("entropy")?, canonical);
+        Ok(())
     }
 }
 

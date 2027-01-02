@@ -4,6 +4,7 @@
 //! metric verification with hand-computed values, cross-language tokenization
 //! consistency, mathematical property tests on actual reports, and edge cases.
 
+use anyhow::Context;
 use std::path::PathBuf;
 
 use crate::halstead::{
@@ -52,12 +53,12 @@ fn build_report_for_code(
     code: &str,
     lang: &str,
     filename: &str,
-) -> tokmd_analysis_types::HalsteadMetrics {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join(filename), code).unwrap();
+) -> anyhow::Result<tokmd_analysis_types::HalsteadMetrics> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join(filename), code)?;
     let export = make_export(vec![make_row(filename, lang)]);
     let files = vec![PathBuf::from(filename)];
-    build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap()
+    build_halstead_report(dir.path(), &files, &export, &no_limits())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -68,17 +69,18 @@ mod exact_counts {
     use super::*;
 
     #[test]
-    fn single_let_assignment() {
+    fn single_let_assignment() -> anyhow::Result<()> {
         // `let x = 42;` → operators: {let:1, =:1}, operands: {x, 42}
         let counts = tokenize_for_halstead("let x = 42;", "rust");
-        assert_eq!(*counts.operators.get("let").unwrap(), 1);
-        assert_eq!(*counts.operators.get("=").unwrap(), 1);
+        assert_eq!(*counts.operators.get("let").context("missing let")?, 1);
+        assert_eq!(*counts.operators.get("=").context("missing =")?, 1);
         assert_eq!(counts.operators.len(), 2, "exactly 2 distinct operators");
         assert_eq!(counts.total_operators, 2);
         assert!(counts.operands.contains("x"));
         assert!(counts.operands.contains("42"));
         assert_eq!(counts.operands.len(), 2, "exactly 2 distinct operands");
         assert_eq!(counts.total_operands, 2);
+        Ok(())
     }
 
     #[test]
@@ -91,7 +93,7 @@ mod exact_counts {
     }
 
     #[test]
-    fn if_else_return() {
+    fn if_else_return() -> anyhow::Result<()> {
         // `if x > 0 { return x; } else { return 0; }`
         let counts = tokenize_for_halstead("if x > 0 { return x; } else { return 0; }", "rust");
         assert!(counts.operators.contains_key("if"));
@@ -99,12 +101,13 @@ mod exact_counts {
         assert!(counts.operators.contains_key("return"));
         assert!(counts.operators.contains_key(">"));
         assert_eq!(
-            *counts.operators.get("return").unwrap(),
+            *counts.operators.get("return").context("missing return")?,
             2,
             "return appears twice"
         );
         assert!(counts.operands.contains("x"));
         assert!(counts.operands.contains("0"));
+        Ok(())
     }
 
     #[test]
@@ -124,13 +127,18 @@ mod exact_counts {
     }
 
     #[test]
-    fn match_expression() {
+    fn match_expression() -> anyhow::Result<()> {
         let counts = tokenize_for_halstead("match x { 1 => true, _ => false, }", "rust");
         assert!(counts.operators.contains_key("match"));
         assert!(counts.operators.contains_key("=>"));
-        assert_eq!(*counts.operators.get("=>").unwrap(), 2, "=> appears twice");
+        assert_eq!(
+            *counts.operators.get("=>").context("missing =>")?,
+            2,
+            "=> appears twice"
+        );
         assert!(counts.operands.contains("x"));
         assert!(counts.operands.contains("1"));
+        Ok(())
     }
 
     #[test]
@@ -171,11 +179,12 @@ mod exact_counts {
     }
 
     #[test]
-    fn question_mark_operator() {
+    fn question_mark_operator() -> anyhow::Result<()> {
         let code = "let v = x?;";
         let counts = tokenize_for_halstead(code, "rust");
         assert!(counts.operators.contains_key("?"));
-        assert_eq!(*counts.operators.get("?").unwrap(), 1);
+        assert_eq!(*counts.operators.get("?").context("missing ?")?, 1);
+        Ok(())
     }
 
     #[test]
@@ -345,7 +354,7 @@ mod end_to_end_metrics {
     use super::*;
 
     #[test]
-    fn known_snippet_metrics() {
+    fn known_snippet_metrics() -> anyhow::Result<()> {
         // Code: `let a = 1\nlet b = a + 2`
         // Operators: let(2), =(2), +(1) → n1=3, N1=5
         // Operands: a(2), 1(1), b(1), 2(1) → n2=4, N2=5
@@ -354,7 +363,7 @@ mod end_to_end_metrics {
         // Volume = 10 * log2(7) ≈ 10 * 2.8074 ≈ 28.07
         // Difficulty = (3/2) * (5/4) = 1.5 * 1.25 = 1.875
         // Effort = 1.875 * 28.07 ≈ 52.63
-        let m = build_report_for_code("let a = 1\nlet b = a + 2", "Rust", "test.rs");
+        let m = build_report_for_code("let a = 1\nlet b = a + 2", "Rust", "test.rs")?;
 
         assert_eq!(m.distinct_operators, 3, "n1 should be 3");
         assert_eq!(m.total_operators, 5, "N1 should be 5");
@@ -386,13 +395,14 @@ mod end_to_end_metrics {
             round_f64(expected_effort, 2),
             m.effort
         );
+        Ok(())
     }
 
     #[test]
-    fn single_operator_no_operands() {
+    fn single_operator_no_operands() -> anyhow::Result<()> {
         // `return` → n1=1, N1=1, n2=0, N2=0
         // vocabulary=1, length=1, volume=1*log2(1)=0, difficulty=0, effort=0
-        let m = build_report_for_code("return", "Rust", "test.rs");
+        let m = build_report_for_code("return", "Rust", "test.rs")?;
         assert_eq!(m.distinct_operators, 1);
         assert_eq!(m.total_operators, 1);
         assert_eq!(m.distinct_operands, 0);
@@ -405,13 +415,14 @@ mod end_to_end_metrics {
         assert_eq!(m.effort, 0.0);
         assert_eq!(m.time_seconds, 0.0);
         assert_eq!(m.estimated_bugs, 0.0);
+        Ok(())
     }
 
     #[test]
-    fn single_operand_no_operators() {
+    fn single_operand_no_operators() -> anyhow::Result<()> {
         // `foo_bar` → n1=0, N1=0, n2=1, N2=1
         // vocabulary=1, length=1, volume=0
-        let m = build_report_for_code("foo_bar", "Rust", "test.rs");
+        let m = build_report_for_code("foo_bar", "Rust", "test.rs")?;
         assert_eq!(m.distinct_operators, 0);
         assert_eq!(m.total_operators, 0);
         assert_eq!(m.distinct_operands, 1);
@@ -419,11 +430,12 @@ mod end_to_end_metrics {
         assert_eq!(m.vocabulary, 1);
         assert_eq!(m.length, 1);
         assert_eq!(m.volume, 0.0, "volume should be 0 when vocabulary is 1");
+        Ok(())
     }
 
     #[test]
-    fn empty_file_all_zeros() {
-        let m = build_report_for_code("", "Rust", "empty.rs");
+    fn empty_file_all_zeros() -> anyhow::Result<()> {
+        let m = build_report_for_code("", "Rust", "empty.rs")?;
         assert_eq!(m.distinct_operators, 0);
         assert_eq!(m.distinct_operands, 0);
         assert_eq!(m.total_operators, 0);
@@ -435,20 +447,22 @@ mod end_to_end_metrics {
         assert_eq!(m.effort, 0.0);
         assert_eq!(m.time_seconds, 0.0);
         assert_eq!(m.estimated_bugs, 0.0);
+        Ok(())
     }
 
     #[test]
-    fn volume_positive_for_nontrivial_code() {
-        let m = build_report_for_code("fn add(a: i32, b: i32) -> i32 { a + b }", "Rust", "f.rs");
+    fn volume_positive_for_nontrivial_code() -> anyhow::Result<()> {
+        let m = build_report_for_code("fn add(a: i32, b: i32) -> i32 { a + b }", "Rust", "f.rs")?;
         assert!(
             m.volume > 0.0,
             "volume should be positive for code with multiple distinct tokens"
         );
+        Ok(())
     }
 
     #[test]
-    fn metrics_increase_with_larger_code() {
-        let small = build_report_for_code("let x = 1;", "Rust", "small.rs");
+    fn metrics_increase_with_larger_code() -> anyhow::Result<()> {
+        let small = build_report_for_code("let x = 1;", "Rust", "small.rs")?;
         let large_code = "\
 fn compute(a: i32, b: i32, c: i32) -> i32 {
     let x = a + b;
@@ -461,7 +475,7 @@ fn compute(a: i32, b: i32, c: i32) -> i32 {
     }
 }
 ";
-        let large = build_report_for_code(large_code, "Rust", "large.rs");
+        let large = build_report_for_code(large_code, "Rust", "large.rs")?;
         assert!(
             large.length > small.length,
             "larger code should have greater length"
@@ -470,6 +484,7 @@ fn compute(a: i32, b: i32, c: i32) -> i32 {
             large.volume > small.volume,
             "larger code should have greater volume"
         );
+        Ok(())
     }
 }
 
@@ -541,71 +556,76 @@ mod math_invariants {
     }
 
     #[test]
-    fn rust_invariants() {
+    fn rust_invariants() -> anyhow::Result<()> {
         let m = build_report_for_code(
             "fn f(x: i32) -> i32 { if x > 0 { x * 2 } else { x + 1 } }",
             "Rust",
             "f.rs",
-        );
+        )?;
         verify_invariants(&m);
+        Ok(())
     }
 
     #[test]
-    fn python_invariants() {
+    fn python_invariants() -> anyhow::Result<()> {
         let m = build_report_for_code(
             "def f(x):\n    if x > 0:\n        return x * 2\n    return x + 1\n",
             "Python",
             "f.py",
-        );
+        )?;
         verify_invariants(&m);
+        Ok(())
     }
 
     #[test]
-    fn javascript_invariants() {
+    fn javascript_invariants() -> anyhow::Result<()> {
         let m = build_report_for_code(
             "function f(x) { if (x > 0) { return x * 2; } return x + 1; }",
             "JavaScript",
             "f.js",
-        );
+        )?;
         verify_invariants(&m);
+        Ok(())
     }
 
     #[test]
-    fn go_invariants() {
+    fn go_invariants() -> anyhow::Result<()> {
         let m = build_report_for_code(
             "func f(x int) int {\n    if x > 0 {\n        return x * 2\n    }\n    return x + 1\n}",
             "Go",
             "f.go",
-        );
+        )?;
         verify_invariants(&m);
+        Ok(())
     }
 
     #[test]
-    fn ruby_invariants() {
+    fn ruby_invariants() -> anyhow::Result<()> {
         let m = build_report_for_code(
             "def f(x)\n  if x > 0\n    return x * 2\n  end\n  x + 1\nend\n",
             "Ruby",
             "f.rb",
-        );
+        )?;
         verify_invariants(&m);
+        Ok(())
     }
 
     #[test]
-    fn empty_invariants() {
-        let m = build_report_for_code("", "Rust", "empty.rs");
+    fn empty_invariants() -> anyhow::Result<()> {
+        let m = build_report_for_code("", "Rust", "empty.rs")?;
         verify_invariants(&m);
+        Ok(())
     }
 
     #[test]
-    fn multi_file_invariants() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a.rs"), "fn a() { let x = 1 + 2; }").unwrap();
+    fn multi_file_invariants() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::write(dir.path().join("a.rs"), "fn a() { let x = 1 + 2; }")?;
         std::fs::write(
             dir.path().join("b.rs"),
             "fn b(y: i32) { if y > 0 { return y; } }",
-        )
-        .unwrap();
-        std::fs::write(dir.path().join("c.py"), "def c(z):\n    return z * 2\n").unwrap();
+        )?;
+        std::fs::write(dir.path().join("c.py"), "def c(z):\n    return z * 2\n")?;
 
         let export = make_export(vec![
             make_row("a.rs", "Rust"),
@@ -617,8 +637,9 @@ mod math_invariants {
             PathBuf::from("b.rs"),
             PathBuf::from("c.py"),
         ];
-        let m = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
+        let m = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
         verify_invariants(&m);
+        Ok(())
     }
 }
 
@@ -821,11 +842,11 @@ mod determinism {
     }
 
     #[test]
-    fn ten_runs_identical_report() {
+    fn ten_runs_identical_report() -> anyhow::Result<()> {
         let code = "fn f(x: i32) -> i32 { let y = x + 1; if y > 10 { y * 2 } else { y - 1 } }";
-        let first = build_report_for_code(code, "Rust", "f.rs");
+        let first = build_report_for_code(code, "Rust", "f.rs")?;
         for _ in 0..9 {
-            let run = build_report_for_code(code, "Rust", "f.rs");
+            let run = build_report_for_code(code, "Rust", "f.rs")?;
             assert_eq!(first.distinct_operators, run.distinct_operators);
             assert_eq!(first.distinct_operands, run.distinct_operands);
             assert_eq!(first.total_operators, run.total_operators);
@@ -838,6 +859,7 @@ mod determinism {
             assert!((first.time_seconds - run.time_seconds).abs() < f64::EPSILON);
             assert!((first.estimated_bugs - run.estimated_bugs).abs() < f64::EPSILON);
         }
+        Ok(())
     }
 }
 
@@ -984,15 +1006,14 @@ mod serialization {
     use super::*;
 
     #[test]
-    fn halstead_metrics_roundtrip_json() {
+    fn halstead_metrics_roundtrip_json() -> anyhow::Result<()> {
         let m = build_report_for_code(
             "fn compute(a: i32, b: i32) -> i32 { if a > b { a * 2 } else { b + 1 } }",
             "Rust",
             "f.rs",
-        );
-        let json = serde_json::to_string(&m).unwrap();
-        let deserialized: tokmd_analysis_types::HalsteadMetrics =
-            serde_json::from_str(&json).unwrap();
+        )?;
+        let json = serde_json::to_string(&m)?;
+        let deserialized: tokmd_analysis_types::HalsteadMetrics = serde_json::from_str(&json)?;
 
         assert_eq!(deserialized.distinct_operators, m.distinct_operators);
         assert_eq!(deserialized.distinct_operands, m.distinct_operands);
@@ -1005,23 +1026,24 @@ mod serialization {
         assert!((deserialized.effort - m.effort).abs() < f64::EPSILON);
         assert!((deserialized.time_seconds - m.time_seconds).abs() < f64::EPSILON);
         assert!((deserialized.estimated_bugs - m.estimated_bugs).abs() < f64::EPSILON);
+        Ok(())
     }
 
     #[test]
-    fn zero_metrics_roundtrip_json() {
-        let m = build_report_for_code("", "Rust", "empty.rs");
-        let json = serde_json::to_string(&m).unwrap();
-        let deserialized: tokmd_analysis_types::HalsteadMetrics =
-            serde_json::from_str(&json).unwrap();
+    fn zero_metrics_roundtrip_json() -> anyhow::Result<()> {
+        let m = build_report_for_code("", "Rust", "empty.rs")?;
+        let json = serde_json::to_string(&m)?;
+        let deserialized: tokmd_analysis_types::HalsteadMetrics = serde_json::from_str(&json)?;
         assert_eq!(deserialized.vocabulary, 0);
         assert_eq!(deserialized.length, 0);
         assert_eq!(deserialized.volume, 0.0);
+        Ok(())
     }
 
     #[test]
-    fn json_contains_all_expected_fields() {
-        let m = build_report_for_code("let x = 1;", "Rust", "f.rs");
-        let json = serde_json::to_string(&m).unwrap();
+    fn json_contains_all_expected_fields() -> anyhow::Result<()> {
+        let m = build_report_for_code("let x = 1;", "Rust", "f.rs")?;
+        let json = serde_json::to_string(&m)?;
         for field in &[
             "distinct_operators",
             "distinct_operands",
@@ -1037,6 +1059,7 @@ mod serialization {
         ] {
             assert!(json.contains(field), "JSON should contain field '{field}'");
         }
+        Ok(())
     }
 }
 
@@ -1179,51 +1202,54 @@ mod build_report_advanced {
     use super::*;
 
     #[test]
-    fn non_halstead_language_file_skipped() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("readme.md"), "# Title\nSome text").unwrap();
+    fn non_halstead_language_file_skipped() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::write(dir.path().join("readme.md"), "# Title\nSome text")?;
         let export = make_export(vec![make_row("readme.md", "Markdown")]);
         let files = vec![PathBuf::from("readme.md")];
-        let m = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
+        let m = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
         assert_eq!(m.vocabulary, 0);
         assert_eq!(m.length, 0);
+        Ok(())
     }
 
     #[test]
-    fn mixed_halstead_and_non_halstead_files() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("main.rs"), "fn main() { let x = 1; }").unwrap();
-        std::fs::write(dir.path().join("style.css"), "body { color: red; }").unwrap();
+    fn mixed_halstead_and_non_halstead_files() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::write(dir.path().join("main.rs"), "fn main() { let x = 1; }")?;
+        std::fs::write(dir.path().join("style.css"), "body { color: red; }")?;
         let export = make_export(vec![
             make_row("main.rs", "Rust"),
             make_row("style.css", "CSS"),
         ]);
         let files = vec![PathBuf::from("main.rs"), PathBuf::from("style.css")];
-        let m = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
+        let m = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
         // Only Rust should be counted
         assert!(m.total_operators > 0);
         assert!(m.total_operands > 0);
+        Ok(())
     }
 
     #[test]
-    fn child_kind_rows_skipped() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("f.rs"), "fn main() { let x = 1; }").unwrap();
+    fn child_kind_rows_skipped() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::write(dir.path().join("f.rs"), "fn main() { let x = 1; }")?;
         let mut row = make_row("f.rs", "Rust");
         row.kind = FileKind::Child;
         let export = make_export(vec![row]);
         let files = vec![PathBuf::from("f.rs")];
-        let m = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
+        let m = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
         assert_eq!(m.vocabulary, 0);
+        Ok(())
     }
 
     #[test]
-    fn max_bytes_budget_stops_scanning() {
-        let dir = tempfile::tempdir().unwrap();
+    fn max_bytes_budget_stops_scanning() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let code_a = "fn a() { let x = 1 + 2; }";
         let code_b = "fn b() { let y = 3 + 4 + 5 + 6 + 7; }";
-        std::fs::write(dir.path().join("a.rs"), code_a).unwrap();
-        std::fs::write(dir.path().join("b.rs"), code_b).unwrap();
+        std::fs::write(dir.path().join("a.rs"), code_a)?;
+        std::fs::write(dir.path().join("b.rs"), code_b)?;
 
         let export = make_export(vec![make_row("a.rs", "Rust"), make_row("b.rs", "Rust")]);
         let files = vec![PathBuf::from("a.rs"), PathBuf::from("b.rs")];
@@ -1232,18 +1258,24 @@ mod build_report_advanced {
             max_bytes: Some(code_a.len() as u64),
             ..no_limits()
         };
-        let m = build_halstead_report(dir.path(), &files, &export, &tight).unwrap();
-        // Only first file should be processed
-        let full = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
-        assert!(m.total_operators <= full.total_operators);
+        let m = build_halstead_report(dir.path(), &files, &export, &tight)?;
+        let single =
+            build_halstead_report(dir.path(), &[PathBuf::from("a.rs")], &export, &no_limits())?;
+        let full = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
+        assert_eq!(
+            (m.total_operators, m.total_operands, m.length),
+            (single.total_operators, single.total_operands, single.length)
+        );
+        assert!(m.total_operators > 0 && m.total_operators < full.total_operators);
+        Ok(())
     }
 
     #[test]
-    fn multi_language_aggregation() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a.rs"), "fn f() { let x = 1; }").unwrap();
-        std::fs::write(dir.path().join("b.py"), "def g():\n    return 1 + 2\n").unwrap();
-        std::fs::write(dir.path().join("c.js"), "function h() { return 1; }").unwrap();
+    fn multi_language_aggregation() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::write(dir.path().join("a.rs"), "fn f() { let x = 1; }")?;
+        std::fs::write(dir.path().join("b.py"), "def g():\n    return 1 + 2\n")?;
+        std::fs::write(dir.path().join("c.js"), "function h() { return 1; }")?;
 
         let export = make_export(vec![
             make_row("a.rs", "Rust"),
@@ -1255,23 +1287,25 @@ mod build_report_advanced {
             PathBuf::from("b.py"),
             PathBuf::from("c.js"),
         ];
-        let m = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
+        let m = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
 
         // Should aggregate operators from all three languages
         assert!(m.distinct_operators > 0);
         assert!(m.distinct_operands > 0);
         assert_eq!(m.vocabulary, m.distinct_operators + m.distinct_operands);
         assert_eq!(m.length, m.total_operators + m.total_operands);
+        Ok(())
     }
 
     #[test]
-    fn file_not_in_export_data_skipped() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("orphan.rs"), "fn orphan() { let x = 1; }").unwrap();
+    fn file_not_in_export_data_skipped() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::write(dir.path().join("orphan.rs"), "fn orphan() { let x = 1; }")?;
         let export = make_export(vec![]);
         let files = vec![PathBuf::from("orphan.rs")];
-        let m = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
+        let m = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
         assert_eq!(m.vocabulary, 0);
+        Ok(())
     }
 }
 

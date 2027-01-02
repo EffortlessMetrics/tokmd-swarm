@@ -8,6 +8,7 @@
 //! - Receipt structural invariants (row ordering, field presence)
 //! - Envelope mutual exclusivity (`data` XOR `error`)
 
+use anyhow::Context as _;
 use serde_json::Value;
 use tokmd_core::ffi::run_json;
 use tokmd_core::{
@@ -19,23 +20,24 @@ use tokmd_core::{
 // Helpers
 // ============================================================================
 
-fn parse_envelope(result: &str) -> Value {
-    let v: Value = serde_json::from_str(result).expect("run_json must always return valid JSON");
+fn parse_envelope(result: &str) -> anyhow::Result<Value> {
+    let v: Value =
+        serde_json::from_str(result).context("run_json must always return valid JSON")?;
     assert!(v.get("ok").is_some(), "envelope must have 'ok': {result}");
-    v
+    Ok(v)
 }
 
-fn assert_ok(result: &str) -> Value {
-    let v = parse_envelope(result);
+fn assert_ok(result: &str) -> anyhow::Result<Value> {
+    let v = parse_envelope(result)?;
     assert_eq!(v["ok"], true, "expected ok:true — {result}");
-    v
+    Ok(v)
 }
 
-fn assert_err(result: &str) -> Value {
-    let v = parse_envelope(result);
+fn assert_err(result: &str) -> anyhow::Result<Value> {
+    let v = parse_envelope(result)?;
     assert_eq!(v["ok"], false, "expected ok:false — {result}");
     assert!(v.get("error").is_some(), "error envelope needs 'error' key");
-    v
+    Ok(v)
 }
 
 // ============================================================================
@@ -43,25 +45,26 @@ fn assert_err(result: &str) -> Value {
 // ============================================================================
 
 #[test]
-fn version_returns_valid_semver_format() {
+fn version_returns_valid_semver_format() -> anyhow::Result<()> {
     let v = tokmd_core::version();
-    assert_semver_format(v, "version");
+    assert_semver_format(v, "version")?;
+    Ok(())
 }
 
-fn assert_semver_format(version: &str, label: &str) {
+fn assert_semver_format(version: &str, label: &str) -> anyhow::Result<()> {
     assert!(
         version.contains('.'),
         "{label} should look like semver: {version}"
     );
 
     let mut meta_parts = version.split('+');
-    let core = meta_parts.next().unwrap();
+    let core = meta_parts.next().context("version component")?;
     assert!(
         meta_parts.next().is_none(),
         "{label} should only have optional +metadata once: {version}"
     );
 
-    let core_version = core.split('-').next().unwrap();
+    let core_version = core.split('-').next().context("version component")?;
 
     let parts: Vec<&str> = core_version.split('.').collect();
     assert_eq!(
@@ -75,6 +78,7 @@ fn assert_semver_format(version: &str, label: &str) {
             "{label} semver part {i} should be numeric, got: {part}"
         );
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -96,17 +100,21 @@ fn core_schema_version_is_positive() {
 // ============================================================================
 
 #[test]
-fn ffi_version_matches_run_json_version_data() {
+fn ffi_version_matches_run_json_version_data() -> anyhow::Result<()> {
     let ffi_ver = tokmd_core::ffi::version();
     let ffi_sv = tokmd_core::ffi::schema_version();
 
     let result = run_json("version", "{}");
-    let v = assert_ok(&result);
+    let v = assert_ok(&result)?;
 
-    let run_ver = v["data"]["version"].as_str().expect("version string");
-    let run_sv = v["data"]["schema_version"]
-        .as_u64()
-        .expect("schema_version");
+    let run_ver = v
+        .pointer("/data/version")
+        .and_then(serde_json::Value::as_str)
+        .context("version string")?;
+    let run_sv = v
+        .pointer("/data/schema_version")
+        .and_then(serde_json::Value::as_u64)
+        .context("schema_version")?;
 
     assert_eq!(
         ffi_ver, run_ver,
@@ -117,6 +125,7 @@ fn ffi_version_matches_run_json_version_data() {
         run_sv,
         "ffi::schema_version() must match run_json schema_version"
     );
+    Ok(())
 }
 
 #[test]
@@ -133,7 +142,7 @@ fn ffi_version_matches_lib_version() {
 // ============================================================================
 
 #[test]
-fn envelope_success_has_data_xor_error() {
+fn envelope_success_has_data_xor_error() -> anyhow::Result<()> {
     let modes_args: &[(&str, &str)] = &[
         ("version", "{}"),
         ("lang", r#"{"paths":["src"]}"#),
@@ -143,7 +152,7 @@ fn envelope_success_has_data_xor_error() {
 
     for &(mode, args) in modes_args {
         let result = run_json(mode, args);
-        let v = assert_ok(&result);
+        let v = assert_ok(&result)?;
         assert!(
             v.get("data").is_some(),
             "success must have 'data' for mode={mode}"
@@ -153,10 +162,11 @@ fn envelope_success_has_data_xor_error() {
             "success must NOT have 'error' for mode={mode}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn envelope_error_has_error_xor_data() {
+fn envelope_error_has_error_xor_data() -> anyhow::Result<()> {
     let modes_args: &[(&str, &str)] = &[
         ("nonexistent", "{}"),
         ("lang", "bad json"),
@@ -166,7 +176,7 @@ fn envelope_error_has_error_xor_data() {
 
     for &(mode, args) in modes_args {
         let result = run_json(mode, args);
-        let v = assert_err(&result);
+        let v = assert_err(&result)?;
         assert!(
             v.get("error").is_some(),
             "error must have 'error' for mode={mode}"
@@ -176,6 +186,7 @@ fn envelope_error_has_error_xor_data() {
             "error must NOT have 'data' for mode={mode} args={args}"
         );
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -183,23 +194,41 @@ fn envelope_error_has_error_xor_data() {
 // ============================================================================
 
 #[test]
-fn run_json_lang_rows_sorted_by_code_descending() {
-    let result = run_json("lang", r#"{"paths":["src"]}"#);
-    let v = assert_ok(&result);
+fn run_json_lang_rows_sorted_by_code_descending() -> anyhow::Result<()> {
+    // A Rust-only source directory can return a single row and exercise no comparisons.
+    let inputs = serde_json::json!({
+        "inputs": [
+            {"path": "lib.py", "text": "print(1)\n"},
+            {"path": "main.rs", "text": "fn main() {\n    println!(\"ok\");\n}\n"},
+            {"path": "index.js", "text": "const n = 1;\nconsole.log(n);\n"}
+        ]
+    });
+    let fixture = lang_row_codes(&inputs.to_string())?;
+    assert_eq!(fixture, [3, 2, 1]);
 
-    let rows = v["data"]["rows"].as_array().expect("rows array");
-    let codes: Vec<u64> = rows
-        .iter()
-        .map(|r| r["code"].as_u64().unwrap_or(0))
-        .collect();
+    let codes = lang_row_codes(r#"{"paths":["src"],"config":"none","no_ignore_parent":true}"#)?;
+    assert!(!codes.is_empty(), "source scan should include Rust");
+    assert!(
+        codes.is_sorted_by(|a, b| a >= b),
+        "rows should be sorted by code descending: {codes:?}"
+    );
+    Ok(())
+}
 
-    for window in codes.windows(2) {
-        assert!(
-            window[0] >= window[1],
-            "rows should be sorted by code descending: {:?}",
-            codes
-        );
-    }
+fn lang_row_codes(args: &str) -> anyhow::Result<Vec<u64>> {
+    let v = assert_ok(&run_json("lang", args))?;
+
+    let rows = v
+        .pointer("/data/rows")
+        .and_then(serde_json::Value::as_array)
+        .context("rows array")?;
+    rows.iter()
+        .map(|r| {
+            r.get("code")
+                .and_then(serde_json::Value::as_u64)
+                .context("row code")
+        })
+        .collect()
 }
 
 // ============================================================================
@@ -207,10 +236,10 @@ fn run_json_lang_rows_sorted_by_code_descending() {
 // ============================================================================
 
 #[test]
-fn run_json_lang_receipt_has_all_required_fields() {
+fn run_json_lang_receipt_has_all_required_fields() -> anyhow::Result<()> {
     let result = run_json("lang", r#"{"paths":["src"]}"#);
-    let v = assert_ok(&result);
-    let data = &v["data"];
+    let v = assert_ok(&result)?;
+    let data = v.get("data").context("missing data")?;
 
     let required = [
         "schema_version",
@@ -228,6 +257,7 @@ fn run_json_lang_receipt_has_all_required_fields() {
             "lang receipt missing required field: {field}"
         );
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -288,14 +318,15 @@ fn export_workflow_nonexistent_path_returns_error() {
 // ============================================================================
 
 #[test]
-fn run_json_nonexistent_path_produces_valid_envelope() {
+fn run_json_nonexistent_path_produces_valid_envelope() -> anyhow::Result<()> {
     let result = run_json(
         "lang",
         r#"{"paths":["/absolutely/nonexistent/path/xyzzy123"]}"#,
     );
     // Must always produce valid JSON with ok field, regardless of path validity
-    let v = parse_envelope(&result);
+    let v = parse_envelope(&result)?;
     assert!(v["ok"].is_boolean());
+    Ok(())
 }
 
 // ============================================================================
@@ -303,32 +334,31 @@ fn run_json_nonexistent_path_produces_valid_envelope() {
 // ============================================================================
 
 #[test]
-fn lang_workflow_deterministic_row_order() {
+fn lang_workflow_deterministic_row_order() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let lang = LangSettings::default();
 
-    let r1 = lang_workflow(&scan, &lang).expect("first call");
-    let r2 = lang_workflow(&scan, &lang).expect("second call");
+    let r1 = lang_workflow(&scan, &lang)?;
+    let r2 = lang_workflow(&scan, &lang)?;
 
-    assert_eq!(r1.report.rows.len(), r2.report.rows.len());
-    for (a, b) in r1.report.rows.iter().zip(r2.report.rows.iter()) {
-        assert_eq!(a.lang, b.lang, "row languages must match across calls");
-        assert_eq!(a.code, b.code, "row code counts must match across calls");
-    }
+    assert!(!r1.report.rows.is_empty(), "expected source rows");
+    assert_eq!(r1.report.rows, r2.report.rows, "row order and contents");
+    assert_eq!(r1.report.total, r2.report.total);
+    Ok(())
 }
 
 #[test]
-fn module_workflow_deterministic_row_order() {
+fn module_workflow_deterministic_row_order() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let module = ModuleSettings::default();
 
-    let r1 = module_workflow(&scan, &module).expect("first call");
-    let r2 = module_workflow(&scan, &module).expect("second call");
+    let r1 = module_workflow(&scan, &module)?;
+    let r2 = module_workflow(&scan, &module)?;
 
-    assert_eq!(r1.report.rows.len(), r2.report.rows.len());
-    for (a, b) in r1.report.rows.iter().zip(r2.report.rows.iter()) {
-        assert_eq!(a.module, b.module, "module names must match across calls");
-    }
+    assert!(!r1.report.rows.is_empty(), "expected source rows");
+    assert_eq!(r1.report.rows, r2.report.rows, "row order and contents");
+    assert_eq!(r1.report.total, r2.report.total);
+    Ok(())
 }
 
 // ============================================================================
@@ -336,11 +366,11 @@ fn module_workflow_deterministic_row_order() {
 // ============================================================================
 
 #[test]
-fn export_receipt_rows_have_required_fields() {
+fn export_receipt_rows_have_required_fields() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let export = ExportSettings::default();
 
-    let receipt = export_workflow(&scan, &export).expect("export_workflow");
+    let receipt = export_workflow(&scan, &export).context("export_workflow")?;
     assert!(!receipt.data.rows.is_empty(), "should have rows");
 
     for row in &receipt.data.rows {
@@ -353,6 +383,7 @@ fn export_receipt_rows_have_required_fields() {
             row.path
         );
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -374,7 +405,7 @@ fn run_json_version_idempotent() {
 // ============================================================================
 
 #[test]
-fn error_codes_are_snake_case() {
+fn error_codes_are_snake_case() -> anyhow::Result<()> {
     let cases: &[(&str, &str)] = &[
         ("nonexistent", "{}"),
         ("lang", "not json"),
@@ -391,13 +422,15 @@ fn error_codes_are_snake_case() {
 
     for &(mode, args) in cases {
         let result = run_json(mode, args);
-        let v = assert_err(&result);
-        let code = v["error"]["code"]
-            .as_str()
-            .expect("error.code should be string");
+        let v = assert_err(&result)?;
+        let code = v
+            .pointer("/error/code")
+            .and_then(serde_json::Value::as_str)
+            .context("error.code should be string")?;
         assert!(
             is_snake_case(code),
             "error code should be snake_case, got: {code}"
         );
     }
+    Ok(())
 }

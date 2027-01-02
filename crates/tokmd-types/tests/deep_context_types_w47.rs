@@ -98,18 +98,19 @@ fn minimal_handoff_manifest() -> HandoffManifest {
 // ===========================================================================
 
 #[test]
-fn context_receipt_serializes_and_deserializes() {
+fn context_receipt_serializes_and_deserializes() -> serde_json::Result<()> {
     let receipt = minimal_context_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: ContextReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: ContextReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, CONTEXT_SCHEMA_VERSION);
     assert_eq!(back.budget_tokens, 128_000);
     assert_eq!(back.used_tokens, 5_000);
     assert_eq!(back.file_count, 1);
+    Ok(())
 }
 
 #[test]
-fn context_receipt_from_minimal_json() {
+fn context_receipt_from_minimal_json() -> serde_json::Result<()> {
     let json = r#"{
         "schema_version": 4,
         "generated_at_ms": 0,
@@ -123,17 +124,18 @@ fn context_receipt_from_minimal_json() {
         "file_count": 0,
         "files": []
     }"#;
-    let receipt: ContextReceipt = serde_json::from_str(json).unwrap();
+    let receipt: ContextReceipt = serde_json::from_str(json)?;
     assert_eq!(receipt.schema_version, CONTEXT_SCHEMA_VERSION);
     assert!(receipt.excluded_by_policy.is_empty());
     assert!(receipt.token_estimation.is_none());
     assert!(receipt.bundle_audit.is_none());
+    Ok(())
 }
 
 #[test]
-fn context_receipt_optional_fields_absent_by_default() {
+fn context_receipt_optional_fields_absent_by_default() -> serde_json::Result<()> {
     let receipt = minimal_context_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
+    let json = serde_json::to_string(&receipt)?;
 
     assert!(
         !json.contains("rank_by_effective"),
@@ -147,10 +149,11 @@ fn context_receipt_optional_fields_absent_by_default() {
         !json.contains("token_estimation"),
         "optional field should be omitted"
     );
+    Ok(())
 }
 
 #[test]
-fn context_receipt_with_excluded_by_policy() {
+fn context_receipt_with_excluded_by_policy() -> serde_json::Result<()> {
     let mut receipt = minimal_context_receipt();
     receipt.excluded_by_policy = vec![PolicyExcludedFile {
         path: "vendor/big.js".into(),
@@ -160,23 +163,25 @@ fn context_receipt_with_excluded_by_policy() {
         classifications: vec![FileClassification::Vendored],
     }];
 
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: ContextReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: ContextReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.excluded_by_policy.len(), 1);
     assert_eq!(back.excluded_by_policy[0].original_tokens, 50_000);
+    Ok(())
 }
 
 #[test]
-fn context_receipt_with_token_estimation() {
+fn context_receipt_with_token_estimation() -> Result<(), Box<dyn std::error::Error>> {
     let mut receipt = minimal_context_receipt();
     receipt.token_estimation = Some(TokenEstimationMeta::from_bytes(4000, 4.0));
 
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: ContextReceipt = serde_json::from_str(&json).unwrap();
-    let est = back.token_estimation.unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: ContextReceipt = serde_json::from_str(&json)?;
+    let est = back.token_estimation.ok_or("missing token_estimation")?;
     assert_eq!(est.tokens_est, 1000);
     assert!(est.tokens_min <= est.tokens_est);
     assert!(est.tokens_est <= est.tokens_max);
+    Ok(())
 }
 
 // ===========================================================================
@@ -184,18 +189,19 @@ fn context_receipt_with_token_estimation() {
 // ===========================================================================
 
 #[test]
-fn handoff_manifest_serializes_and_deserializes() {
+fn handoff_manifest_serializes_and_deserializes() -> serde_json::Result<()> {
     let manifest = minimal_handoff_manifest();
-    let json = serde_json::to_string(&manifest).unwrap();
-    let back: HandoffManifest = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&manifest)?;
+    let back: HandoffManifest = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, HANDOFF_SCHEMA_VERSION);
     assert_eq!(back.intelligence_preset, "receipt");
     assert_eq!(back.total_files, 10);
     assert_eq!(back.bundled_files, 1);
+    Ok(())
 }
 
 #[test]
-fn handoff_manifest_with_capabilities() {
+fn handoff_manifest_with_capabilities() -> serde_json::Result<()> {
     let mut manifest = minimal_handoff_manifest();
     manifest.capabilities = vec![
         CapabilityStatus {
@@ -210,15 +216,16 @@ fn handoff_manifest_with_capabilities() {
         },
     ];
 
-    let json = serde_json::to_string(&manifest).unwrap();
-    let back: HandoffManifest = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&manifest)?;
+    let back: HandoffManifest = serde_json::from_str(&json)?;
     assert_eq!(back.capabilities.len(), 2);
     assert_eq!(back.capabilities[0].status, CapabilityState::Available);
     assert_eq!(back.capabilities[1].status, CapabilityState::Skipped);
+    Ok(())
 }
 
 #[test]
-fn handoff_manifest_with_artifacts() {
+fn handoff_manifest_with_artifacts() -> serde_json::Result<()> {
     let mut manifest = minimal_handoff_manifest();
     manifest.artifacts = vec![ArtifactEntry {
         name: "receipt.json".into(),
@@ -231,15 +238,16 @@ fn handoff_manifest_with_artifacts() {
         }),
     }];
 
-    let json = serde_json::to_string(&manifest).unwrap();
-    let back: HandoffManifest = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&manifest)?;
+    let back: HandoffManifest = serde_json::from_str(&json)?;
     assert_eq!(back.artifacts.len(), 1);
     assert_eq!(back.artifacts[0].bytes, 1024);
     assert!(back.artifacts[0].hash.is_some());
+    Ok(())
 }
 
 #[test]
-fn handoff_manifest_with_excluded_paths_and_patterns() {
+fn handoff_manifest_with_excluded_paths_and_patterns() -> serde_json::Result<()> {
     let mut manifest = minimal_handoff_manifest();
     manifest.excluded_paths = vec![HandoffExcludedPath {
         path: "target/".into(),
@@ -252,11 +260,12 @@ fn handoff_manifest_with_excluded_paths_and_patterns() {
         tokens: 5000,
     }];
 
-    let json = serde_json::to_string(&manifest).unwrap();
-    let back: HandoffManifest = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&manifest)?;
+    let back: HandoffManifest = serde_json::from_str(&json)?;
     assert_eq!(back.excluded_paths.len(), 1);
     assert_eq!(back.excluded_patterns, vec!["*.log"]);
     assert_eq!(back.smart_excluded_files.len(), 1);
+    Ok(())
 }
 
 // ===========================================================================
@@ -292,38 +301,41 @@ fn context_file_row_with_classifications() {
 }
 
 #[test]
-fn context_file_row_with_head_tail_policy() {
+fn context_file_row_with_head_tail_policy() -> serde_json::Result<()> {
     let mut row = make_row("src/big.rs", 20_000, Some(5_000));
     row.policy = InclusionPolicy::HeadTail;
     row.policy_reason = Some("file exceeds cap".into());
 
-    let json = serde_json::to_string(&row).unwrap();
-    let back: ContextFileRow = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&row)?;
+    let back: ContextFileRow = serde_json::from_str(&json)?;
     assert_eq!(back.policy, InclusionPolicy::HeadTail);
     assert_eq!(back.effective_tokens, Some(5_000));
     assert!(back.policy_reason.is_some());
+    Ok(())
 }
 
 #[test]
-fn context_file_row_full_policy_omitted_in_json() {
+fn context_file_row_full_policy_omitted_in_json() -> serde_json::Result<()> {
     let row = make_row("src/lib.rs", 500, None);
-    let json = serde_json::to_string(&row).unwrap();
+    let json = serde_json::to_string(&row)?;
     // Full policy is default, should be skipped in serialization
     assert!(
         !json.contains("\"policy\""),
         "Full policy should be omitted: {json}"
     );
+    Ok(())
 }
 
 #[test]
-fn context_file_row_skip_policy_present_in_json() {
+fn context_file_row_skip_policy_present_in_json() -> serde_json::Result<()> {
     let mut row = make_row("src/lib.rs", 500, None);
     row.policy = InclusionPolicy::Skip;
-    let json = serde_json::to_string(&row).unwrap();
+    let json = serde_json::to_string(&row)?;
     assert!(
         json.contains("\"skip\""),
         "Skip policy should be present: {json}"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -353,23 +365,25 @@ fn context_bundle_schema_version_is_u32() {
 // ===========================================================================
 
 #[test]
-fn context_schema_version_roundtrip() {
+fn context_schema_version_roundtrip() -> serde_json::Result<()> {
     let receipt = minimal_context_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let v: serde_json::Value = serde_json::from_str(&json)?;
     assert_eq!(v["schema_version"], CONTEXT_SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn handoff_schema_version_roundtrip() {
+fn handoff_schema_version_roundtrip() -> serde_json::Result<()> {
     let manifest = minimal_handoff_manifest();
-    let json = serde_json::to_string(&manifest).unwrap();
-    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&manifest)?;
+    let v: serde_json::Value = serde_json::from_str(&json)?;
     assert_eq!(v["schema_version"], HANDOFF_SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn context_bundle_schema_version_roundtrip() {
+fn context_bundle_schema_version_roundtrip() -> serde_json::Result<()> {
     let bundle = ContextBundleManifest {
         schema_version: CONTEXT_BUNDLE_SCHEMA_VERSION,
         generated_at_ms: 0,
@@ -393,9 +407,10 @@ fn context_bundle_schema_version_roundtrip() {
         bundle_audit: None,
     };
 
-    let json = serde_json::to_string(&bundle).unwrap();
-    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&bundle)?;
+    let v: serde_json::Value = serde_json::from_str(&json)?;
     assert_eq!(v["schema_version"], CONTEXT_BUNDLE_SCHEMA_VERSION);
+    Ok(())
 }
 
 // ===========================================================================
@@ -408,21 +423,22 @@ fn inclusion_policy_default_is_full() {
 }
 
 #[test]
-fn inclusion_policy_serde_roundtrip() {
+fn inclusion_policy_serde_roundtrip() -> serde_json::Result<()> {
     for policy in [
         InclusionPolicy::Full,
         InclusionPolicy::HeadTail,
         InclusionPolicy::Summary,
         InclusionPolicy::Skip,
     ] {
-        let json = serde_json::to_string(&policy).unwrap();
-        let back: InclusionPolicy = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&policy)?;
+        let back: InclusionPolicy = serde_json::from_str(&json)?;
         assert_eq!(back, policy);
     }
+    Ok(())
 }
 
 #[test]
-fn file_classification_serde_roundtrip() {
+fn file_classification_serde_roundtrip() -> serde_json::Result<()> {
     for class in [
         FileClassification::Generated,
         FileClassification::Fixture,
@@ -432,10 +448,11 @@ fn file_classification_serde_roundtrip() {
         FileClassification::DataBlob,
         FileClassification::Sourcemap,
     ] {
-        let json = serde_json::to_string(&class).unwrap();
-        let back: FileClassification = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&class)?;
+        let back: FileClassification = serde_json::from_str(&json)?;
         assert_eq!(back, class);
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -463,19 +480,20 @@ fn token_estimation_zero_bytes() {
 // ===========================================================================
 
 #[test]
-fn context_excluded_path_roundtrip() {
+fn context_excluded_path_roundtrip() -> serde_json::Result<()> {
     let excl = ContextExcludedPath {
         path: "target/".into(),
         reason: "build output".into(),
     };
-    let json = serde_json::to_string(&excl).unwrap();
-    let back: ContextExcludedPath = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&excl)?;
+    let back: ContextExcludedPath = serde_json::from_str(&json)?;
     assert_eq!(back.path, "target/");
     assert_eq!(back.reason, "build output");
+    Ok(())
 }
 
 #[test]
-fn handoff_derived_roundtrip() {
+fn handoff_derived_roundtrip() -> serde_json::Result<()> {
     let derived = HandoffDerived {
         total_files: 100,
         total_code: 50_000,
@@ -485,14 +503,15 @@ fn handoff_derived_roundtrip() {
         dominant_lang: "Rust".into(),
         dominant_pct: 65.5,
     };
-    let json = serde_json::to_string(&derived).unwrap();
-    let back: HandoffDerived = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&derived)?;
+    let back: HandoffDerived = serde_json::from_str(&json)?;
     assert_eq!(back.total_files, 100);
     assert_eq!(back.dominant_lang, "Rust");
+    Ok(())
 }
 
 #[test]
-fn handoff_complexity_roundtrip() {
+fn handoff_complexity_roundtrip() -> serde_json::Result<()> {
     let complexity = HandoffComplexity {
         total_functions: 50,
         avg_function_length: 25.0,
@@ -501,10 +520,11 @@ fn handoff_complexity_roundtrip() {
         max_cyclomatic: 15,
         high_risk_files: 2,
     };
-    let json = serde_json::to_string(&complexity).unwrap();
-    let back: HandoffComplexity = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&complexity)?;
+    let back: HandoffComplexity = serde_json::from_str(&json)?;
     assert_eq!(back.total_functions, 50);
     assert_eq!(back.high_risk_files, 2);
+    Ok(())
 }
 
 // ===========================================================================
@@ -545,8 +565,8 @@ proptest! {
             classifications: vec![],
         };
 
-        let json = serde_json::to_string(&row).unwrap();
-        let back: ContextFileRow = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&row)?;
+        let back: ContextFileRow = serde_json::from_str(&json)?;
         prop_assert_eq!(back.tokens, row.tokens);
         prop_assert_eq!(back.code, row.code);
         prop_assert_eq!(back.lines, row.lines);
@@ -573,8 +593,8 @@ proptest! {
             InclusionPolicy::Skip,
         ];
         let policy = policies[idx];
-        let json = serde_json::to_string(&policy).unwrap();
-        let back: InclusionPolicy = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&policy)?;
+        let back: InclusionPolicy = serde_json::from_str(&json)?;
         prop_assert_eq!(back, policy);
     }
 
@@ -592,8 +612,8 @@ proptest! {
             FileClassification::Sourcemap,
         ];
         let class = classes[idx];
-        let json = serde_json::to_string(&class).unwrap();
-        let back: FileClassification = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&class)?;
+        let back: FileClassification = serde_json::from_str(&json)?;
         prop_assert_eq!(back, class);
     }
 }

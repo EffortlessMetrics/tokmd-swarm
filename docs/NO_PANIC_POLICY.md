@@ -80,9 +80,17 @@ source path as the checker when choosing the package.
 | All other paths, including `tools/helper/…` | `workspace.toml` |
 
 The `owner` field identifies the team responsible for the exception.
-To retire an exception, delete its record and run
-`cargo xtask check-no-panic-family --strict`. Remove an empty file and
-its index entry together.
+To retire an exception, delete its record. Remove an empty package file
+and its index entry together while other exceptions remain.
+
+When retiring the last exception, keep one tracked page so Git recreates
+`policy/no-panic/` on checkout. Set `parts = ["workspace.toml"]` in the
+version 0.4 index. Keep only `schema_version = "0.3"` in that page, with
+no `[[allow]]` records. Remove the empty page and its index entry when
+another package gets a record, or reuse it for a workspace record.
+Both checker modes still reject missing and unlisted parts.
+
+Run `cargo xtask check-no-panic-family --strict` after editing the ledger.
 
 For a new package, list its filename in the index and use this format
 in the package file. Choose an unused ID.

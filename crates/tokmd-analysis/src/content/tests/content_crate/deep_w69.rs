@@ -131,46 +131,41 @@ fn is_text_like_detects_text_and_binary() {
 // =========================================================================
 
 #[test]
-fn read_head_respects_limit() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_head_respects_limit() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("file.txt");
-    File::create(&path)
-        .unwrap()
-        .write_all(b"abcdefghij")
-        .unwrap();
-    let bytes = read_head(&path, 5).unwrap();
+    File::create(&path)?.write_all(b"abcdefghij")?;
+    let bytes = read_head(&path, 5)?;
     assert_eq!(bytes, b"abcde");
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_small_file_returns_all() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_head_tail_small_file_returns_all() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("small.txt");
-    File::create(&path).unwrap().write_all(b"tiny").unwrap();
-    assert_eq!(read_head_tail(&path, 100).unwrap(), b"tiny");
-    assert!(read_head_tail(&path, 0).unwrap().is_empty());
+    File::create(&path)?.write_all(b"tiny")?;
+    assert_eq!(read_head_tail(&path, 100)?, b"tiny");
+    assert!(read_head_tail(&path, 0)?.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_lines_max_zero_returns_empty() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_lines_max_zero_returns_empty() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("lines.txt");
-    writeln!(File::create(&path).unwrap(), "line1").unwrap();
-    assert!(read_lines(&path, 0, 10000).unwrap().is_empty());
+    writeln!(File::create(&path)?, "line1")?;
+    assert!(read_lines(&path, 0, 10000)?.is_empty());
+    Ok(())
 }
 
 #[test]
-fn hash_file_matches_hash_bytes() {
-    let tmp = tempfile::tempdir().unwrap();
+fn hash_file_matches_hash_bytes() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("hash.txt");
-    File::create(&path)
-        .unwrap()
-        .write_all(b"deterministic")
-        .unwrap();
-    assert_eq!(
-        hash_file(&path, 1000).unwrap(),
-        hash_bytes(b"deterministic")
-    );
+    File::create(&path)?.write_all(b"deterministic")?;
+    assert_eq!(hash_file(&path, 1000)?, hash_bytes(b"deterministic"));
+    Ok(())
 }
 
 // =========================================================================

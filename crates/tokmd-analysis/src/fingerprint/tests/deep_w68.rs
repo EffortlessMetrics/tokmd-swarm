@@ -5,6 +5,7 @@
 //! edge cases (empty, single commit, no @), and serde round-trips.
 
 use crate::fingerprint::build_corporate_fingerprint;
+use anyhow::Context;
 use tokmd_analysis_types::CorporateFingerprint;
 use tokmd_git::GitCommit;
 
@@ -137,17 +138,26 @@ fn tie_breaking_alphabetical() {
 // ── 12. Percentage accuracy ─────────────────────────────────────
 
 #[test]
-fn percentage_accuracy() {
+fn percentage_accuracy() -> anyhow::Result<()> {
     let commits = vec![
         commit("a@corp.io"),
         commit("b@corp.io"),
         commit("c@other.io"),
     ];
     let fp = build_corporate_fingerprint(&commits);
-    let corp = fp.domains.iter().find(|d| d.domain == "corp.io").unwrap();
-    let other = fp.domains.iter().find(|d| d.domain == "other.io").unwrap();
+    let corp = fp
+        .domains
+        .iter()
+        .find(|d| d.domain == "corp.io")
+        .context("missing corp.io domain")?;
+    let other = fp
+        .domains
+        .iter()
+        .find(|d| d.domain == "other.io")
+        .context("missing other.io domain")?;
     assert!((corp.pct - 2.0 / 3.0).abs() < 0.001);
     assert!((other.pct - 1.0 / 3.0).abs() < 0.001);
+    Ok(())
 }
 
 // ── 13. Mixed corporate and public ──────────────────────────────
@@ -187,15 +197,24 @@ fn deterministic_output() {
 // ── 15. Serde round-trip for CorporateFingerprint ───────────────
 
 #[test]
-fn serde_round_trip() {
+fn serde_round_trip() -> anyhow::Result<()> {
     let commits = vec![commit("a@corp.com"), commit("b@gmail.com")];
     let fp = build_corporate_fingerprint(&commits);
-    let json = serde_json::to_string(&fp).unwrap();
-    let deserialized: CorporateFingerprint = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&fp)?;
+    let deserialized: CorporateFingerprint = serde_json::from_str(&json)?;
+    assert_eq!(
+        deserialized
+            .domains
+            .iter()
+            .map(|d| (d.domain.as_str(), d.commits, d.pct))
+            .collect::<Vec<_>>(),
+        [("corp.com", 1, 1.0 / 2.0), ("public-email", 1, 1.0 / 2.0)]
+    );
     assert_eq!(fp.domains.len(), deserialized.domains.len());
     for (a, b) in fp.domains.iter().zip(deserialized.domains.iter()) {
         assert_eq!(a.domain, b.domain);
         assert_eq!(a.commits, b.commits);
         assert!((a.pct - b.pct).abs() < f32::EPSILON);
     }
+    Ok(())
 }

@@ -38,19 +38,20 @@ fn assert_absolute_path_error(message: &str) {
 }
 
 #[test]
-fn list_files_from_memfs_empty_root_returns_all_files() {
+fn list_files_from_memfs_empty_root_returns_all_files() -> anyhow::Result<()> {
     let fs = sample_memfs();
 
-    let files = list_files_from_memfs(&fs, Path::new(""), None).unwrap();
+    let files = list_files_from_memfs(&fs, Path::new(""), None)?;
 
     assert_eq!(files, expected_all_files());
+    Ok(())
 }
 
 #[test]
-fn list_files_from_memfs_returns_sorted_root_relative_paths() {
+fn list_files_from_memfs_returns_sorted_root_relative_paths() -> anyhow::Result<()> {
     let fs = sample_memfs();
 
-    let files = list_files_from_memfs(&fs, Path::new("src"), None).unwrap();
+    let files = list_files_from_memfs(&fs, Path::new("src"), None)?;
 
     assert_eq!(
         files,
@@ -60,32 +61,35 @@ fn list_files_from_memfs_returns_sorted_root_relative_paths() {
             Path::new("nested/mod.rs").to_path_buf(),
         ]
     );
+    Ok(())
 }
 
 #[test]
-fn list_files_from_memfs_root_dot_returns_all_files() {
+fn list_files_from_memfs_root_dot_returns_all_files() -> anyhow::Result<()> {
     let fs = sample_memfs();
 
-    let files = list_files_from_memfs(&fs, Path::new("."), None).unwrap();
+    let files = list_files_from_memfs(&fs, Path::new("."), None)?;
 
     assert_eq!(files, expected_all_files());
+    Ok(())
 }
 
 #[test]
-fn list_files_from_memfs_dot_prefixed_root_matches_plain_root() {
+fn list_files_from_memfs_dot_prefixed_root_matches_plain_root() -> anyhow::Result<()> {
     let fs = sample_memfs();
 
-    let plain = list_files_from_memfs(&fs, Path::new("src"), None).unwrap();
-    let dotted = list_files_from_memfs(&fs, Path::new("./src"), None).unwrap();
+    let plain = list_files_from_memfs(&fs, Path::new("src"), None)?;
+    let dotted = list_files_from_memfs(&fs, Path::new("./src"), None)?;
 
     assert_eq!(dotted, plain);
+    Ok(())
 }
 
 #[test]
-fn list_files_from_memfs_respects_max_files() {
+fn list_files_from_memfs_respects_max_files() -> anyhow::Result<()> {
     let fs = sample_memfs();
 
-    let files = list_files_from_memfs(&fs, Path::new("."), Some(2)).unwrap();
+    let files = list_files_from_memfs(&fs, Path::new("."), Some(2))?;
 
     assert_eq!(
         files,
@@ -94,52 +98,58 @@ fn list_files_from_memfs_respects_max_files() {
             Path::new("assets/logo.svg").to_path_buf(),
         ]
     );
+    Ok(())
 }
 
 #[test]
-fn list_files_from_memfs_zero_limit_returns_empty() {
+fn list_files_from_memfs_zero_limit_returns_empty() -> anyhow::Result<()> {
     let fs = sample_memfs();
 
-    let files = list_files_from_memfs(&fs, Path::new("."), Some(0)).unwrap();
+    let files = list_files_from_memfs(&fs, Path::new("."), Some(0))?;
 
     assert!(files.is_empty());
+    Ok(())
 }
 
 #[test]
-fn list_files_from_memfs_missing_root_returns_empty() {
+fn list_files_from_memfs_missing_root_returns_empty() -> anyhow::Result<()> {
     let fs = sample_memfs();
 
-    let files = list_files_from_memfs(&fs, Path::new("missing"), None).unwrap();
+    let files = list_files_from_memfs(&fs, Path::new("missing"), None)?;
 
     assert!(files.is_empty());
+    Ok(())
 }
 
 #[test]
-fn file_size_from_memfs_reads_relative_bytes() {
+fn file_size_from_memfs_reads_relative_bytes() -> anyhow::Result<()> {
     let fs = sample_memfs();
 
-    let size = file_size_from_memfs(&fs, Path::new("src"), Path::new("lib.rs")).unwrap();
+    let size = file_size_from_memfs(&fs, Path::new("src"), Path::new("lib.rs"))?;
 
     assert_eq!(size, "pub fn lib() {}".len() as u64);
+    Ok(())
 }
 
 #[test]
-fn file_size_from_memfs_empty_root_reads_root_relative_file() {
+fn file_size_from_memfs_empty_root_reads_root_relative_file() -> anyhow::Result<()> {
     let fs = sample_memfs();
 
-    let size = file_size_from_memfs(&fs, Path::new(""), Path::new("README.md")).unwrap();
+    let size = file_size_from_memfs(&fs, Path::new(""), Path::new("README.md"))?;
 
     assert_eq!(size, "# repo".len() as u64);
+    Ok(())
 }
 
 #[test]
-fn file_size_from_memfs_dot_prefixed_root_matches_plain_root() {
+fn file_size_from_memfs_dot_prefixed_root_matches_plain_root() -> anyhow::Result<()> {
     let fs = sample_memfs();
 
-    let plain = file_size_from_memfs(&fs, Path::new("src"), Path::new("lib.rs")).unwrap();
-    let dotted = file_size_from_memfs(&fs, Path::new("./src"), Path::new("./lib.rs")).unwrap();
+    let plain = file_size_from_memfs(&fs, Path::new("src"), Path::new("lib.rs"))?;
+    let dotted = file_size_from_memfs(&fs, Path::new("./src"), Path::new("./lib.rs"))?;
 
     assert_eq!(dotted, plain);
+    Ok(())
 }
 
 #[test]

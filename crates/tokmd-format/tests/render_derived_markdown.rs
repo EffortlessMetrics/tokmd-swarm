@@ -6,6 +6,7 @@
 //!
 //! Run with: `cargo test -p tokmd-format --test render_derived_markdown`
 
+use anyhow::Context as _;
 use tokmd_analysis_types::{
     ANALYSIS_SCHEMA_VERSION, AnalysisArgsMeta, AnalysisReceipt, AnalysisSource, BoilerplateReport,
     CocomoReport, ContextWindowReport, DerivedReport, DerivedTotals, DistributionReport,
@@ -245,11 +246,13 @@ fn sample_derived() -> DerivedReport {
 
 /// Render an `AnalysisReceipt` to a Markdown string via the public entry
 /// point.
-fn render_md(receipt: &AnalysisReceipt) -> String {
-    match render(receipt, AnalysisFormat::Md).expect("Md rendering must succeed") {
-        RenderedOutput::Text(t) => t,
-        RenderedOutput::Binary(_) => panic!("Md rendering must return text"),
-    }
+fn render_md(receipt: &AnalysisReceipt) -> anyhow::Result<String> {
+    Ok(
+        match render(receipt, AnalysisFormat::Md).context("Md rendering must succeed")? {
+            RenderedOutput::Text(t) => t,
+            RenderedOutput::Binary(_) => anyhow::bail!("Md rendering must return text"),
+        },
+    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -259,10 +262,10 @@ fn render_md(receipt: &AnalysisReceipt) -> String {
 /// Baseline derived rendering: every always-present section is emitted with
 /// expected headers and key values from `derived.totals`/`derived.ratios`.
 #[test]
-fn derived_baseline_emits_totals_ratios_and_tables() {
+fn derived_baseline_emits_totals_ratios_and_tables() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let md = render_md(&receipt);
+    let md = render_md(&receipt)?;
 
     // Totals section header and totals row.
     assert!(md.contains("## Totals"), "expected Totals header");
@@ -342,12 +345,13 @@ fn derived_baseline_emits_totals_ratios_and_tables() {
     assert!(md.contains("## Integrity"));
     assert!(md.contains("Hash: `deadbeefcafebabe` (`blake3`)"));
     assert!(md.contains("Entries: `12`"));
+    Ok(())
 }
 
 /// Optional `context_window` populates a dedicated section with utilization
 /// and fit boolean fields.
 #[test]
-fn derived_renders_context_window_when_present() {
+fn derived_renders_context_window_when_present() -> anyhow::Result<()> {
     let mut derived = sample_derived();
     derived.context_window = Some(ContextWindowReport {
         window_tokens: 8192,
@@ -357,34 +361,36 @@ fn derived_renders_context_window_when_present() {
     });
     let mut receipt = minimal_receipt();
     receipt.derived = Some(derived);
-    let md = render_md(&receipt);
+    let md = render_md(&receipt)?;
 
     assert!(md.contains("## Context window"));
     assert!(md.contains("Window tokens: `8192`"));
     assert!(md.contains("Total tokens: `6000`"));
     assert!(md.contains("Utilization: `73.2%`"));
     assert!(md.contains("Fits: `true`"));
+    Ok(())
 }
 
 /// When `context_window` is absent the section header must not appear.
 #[test]
-fn derived_omits_context_window_when_absent() {
+fn derived_omits_context_window_when_absent() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut derived = sample_derived();
     derived.context_window = None;
     receipt.derived = Some(derived);
-    let md = render_md(&receipt);
+    let md = render_md(&receipt)?;
 
     assert!(!md.contains("## Context window"));
     // Other always-present sections still render.
     assert!(md.contains("## Totals"));
     assert!(md.contains("## Integrity"));
+    Ok(())
 }
 
 /// The legacy `derived.cocomo` fallback section is rendered only when
 /// `receipt.effort` is `None` but `derived.cocomo` is populated.
 #[test]
-fn derived_renders_legacy_cocomo_fallback_when_effort_absent() {
+fn derived_renders_legacy_cocomo_fallback_when_effort_absent() -> anyhow::Result<()> {
     let mut derived = sample_derived();
     derived.cocomo = Some(CocomoReport {
         mode: "organic".to_string(),
@@ -402,7 +408,7 @@ fn derived_renders_legacy_cocomo_fallback_when_effort_absent() {
     // No top-level `effort` – the legacy COCOMO path must be taken.
     receipt.effort = None;
 
-    let md = render_md(&receipt);
+    let md = render_md(&receipt)?;
     assert!(md.contains("## Effort estimate"));
     // Legacy renderer emits a "Size basis" block including KLOC.
     assert!(md.contains("### Size basis"));
@@ -416,28 +422,30 @@ fn derived_renders_legacy_cocomo_fallback_when_effort_absent() {
     assert!(md.contains("Coefficients: `a=2.40`, `b=1.05`, `c=2.50`, `d=0.38`"));
     // It also notes the absence of delta data.
     assert!(md.contains("Baseline comparison is not available for this receipt."));
+    Ok(())
 }
 
 /// When neither `derived.cocomo` nor `receipt.effort` is populated the
 /// Effort estimate section is omitted entirely.
 #[test]
-fn derived_omits_effort_section_when_both_absent() {
+fn derived_omits_effort_section_when_both_absent() -> anyhow::Result<()> {
     let mut derived = sample_derived();
     derived.cocomo = None;
     let mut receipt = minimal_receipt();
     receipt.derived = Some(derived);
     receipt.effort = None;
 
-    let md = render_md(&receipt);
+    let md = render_md(&receipt)?;
     assert!(!md.contains("## Effort estimate"));
     // Integrity must still follow, since it is rendered unconditionally.
     assert!(md.contains("## Integrity"));
+    Ok(())
 }
 
 /// Optional `todo` section is rendered with its summary fields and tag
 /// breakdown table when present.
 #[test]
-fn derived_renders_todo_section_when_present() {
+fn derived_renders_todo_section_when_present() -> anyhow::Result<()> {
     let mut derived = sample_derived();
     derived.todo = Some(TodoReport {
         total: 7,
@@ -455,19 +463,20 @@ fn derived_renders_todo_section_when_present() {
     });
     let mut receipt = minimal_receipt();
     receipt.derived = Some(derived);
-    let md = render_md(&receipt);
+    let md = render_md(&receipt)?;
 
     assert!(md.contains("## TODOs"));
     assert!(md.contains("Total: `7`"));
     assert!(md.contains("Density (per KLOC): `2.90`"));
     assert!(md.contains("|TODO|4|"));
     assert!(md.contains("|FIXME|3|"));
+    Ok(())
 }
 
 /// File-row tables emit `-` placeholders when a row's optional doc/bytes
 /// metrics are `None`, exercising the `Option` branch in `render_file_table`.
 #[test]
-fn derived_file_table_renders_dash_for_missing_optional_metrics() {
+fn derived_file_table_renders_dash_for_missing_optional_metrics() -> anyhow::Result<()> {
     let mut derived = sample_derived();
     // Force every top-offender row in `largest_lines` to have unset
     // `doc_pct` and `bytes_per_line` so the dash branch is exercised.
@@ -488,17 +497,19 @@ fn derived_file_table_renders_dash_for_missing_optional_metrics() {
     derived.top.largest_lines = vec![row_no_doc];
     let mut receipt = minimal_receipt();
     receipt.derived = Some(derived);
-    let md = render_md(&receipt);
+    let md = render_md(&receipt)?;
 
     // The dash placeholder appears in the optional Doc% / B/Line columns.
     assert!(
         md.contains("|src/nodoc.rs|Rust|85|80|2000|200|-|-|"),
         "expected dashes for missing optional metrics, got:\n{md}"
     );
+    Ok(())
 }
 
 #[test]
-fn derived_doc_density_by_lang_renders_pure_markdown_as_full_docs_zero_code() {
+fn derived_doc_density_by_lang_renders_pure_markdown_as_full_docs_zero_code() -> anyhow::Result<()>
+{
     let mut derived = sample_derived();
     derived.doc_density.by_lang = vec![RatioRow {
         key: "Markdown".to_string(),
@@ -508,10 +519,11 @@ fn derived_doc_density_by_lang_renders_pure_markdown_as_full_docs_zero_code() {
     }];
     let mut receipt = minimal_receipt();
     receipt.derived = Some(derived);
-    let md = render_md(&receipt);
+    let md = render_md(&receipt)?;
 
     assert!(
         md.contains("|Markdown|100.0%|7110|0|"),
         "expected pure Markdown to render as 100.0% with Code=0, got:\n{md}"
     );
+    Ok(())
 }

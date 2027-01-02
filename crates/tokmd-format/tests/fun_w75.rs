@@ -4,6 +4,7 @@
 //! Covers eco-label-style inputs, novelty output formats (OBJ/MIDI),
 //! various input sizes, and determinism guarantees.
 
+use anyhow::Context as _;
 use tokmd_format::fun::{MidiNote, ObjBuilding, render_midi, render_obj};
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -84,10 +85,11 @@ fn eco_label_proportional_heights() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn obj_format_starts_with_header_comment() {
+fn obj_format_starts_with_header_comment() -> anyhow::Result<()> {
     let out = render_obj(&[mk("test", 0.0, 0.0, 1.0, 1.0, 1.0)]);
-    let first_line = out.lines().next().unwrap();
+    let first_line = out.lines().next().context("missing first line")?;
     assert_eq!(first_line, "# tokmd code city");
+    Ok(())
 }
 
 #[test]
@@ -102,20 +104,22 @@ fn obj_format_contains_object_vertex_face_lines() {
 }
 
 #[test]
-fn midi_format_has_mthd_header() {
-    let bytes = render_midi(&[note(60, 0, 480)], 120).unwrap();
+fn midi_format_has_mthd_header() -> anyhow::Result<()> {
+    let bytes = render_midi(&[note(60, 0, 480)], 120)?;
     assert_eq!(&bytes[..4], b"MThd");
+    Ok(())
 }
 
 #[test]
-fn midi_format_has_mtrk_chunk() {
-    let bytes = render_midi(&[note(60, 0, 480)], 120).unwrap();
+fn midi_format_has_mtrk_chunk() -> anyhow::Result<()> {
+    let bytes = render_midi(&[note(60, 0, 480)], 120)?;
     // MIDI track chunk starts with MTrk after the 14-byte header
     let mtrk_pos = bytes
         .windows(4)
         .position(|w| w == b"MTrk")
-        .expect("MTrk chunk must be present");
+        .context("MTrk chunk must be present")?;
     assert!(mtrk_pos >= 14, "MTrk after header");
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -152,7 +156,7 @@ fn obj_many_buildings_scales_correctly() {
 }
 
 #[test]
-fn midi_many_notes_produces_valid_output() {
+fn midi_many_notes_produces_valid_output() -> anyhow::Result<()> {
     let notes: Vec<MidiNote> = (0..100)
         .map(|i| MidiNote {
             key: 40 + (i % 48) as u8,
@@ -162,19 +166,21 @@ fn midi_many_notes_produces_valid_output() {
             channel: (i % 16) as u8,
         })
         .collect();
-    let bytes = render_midi(&notes, 120).unwrap();
+    let bytes = render_midi(&notes, 120)?;
     assert_eq!(&bytes[..4], b"MThd");
     assert!(
         bytes.len() > 100,
         "many notes should produce substantial data"
     );
+    Ok(())
 }
 
 #[test]
-fn midi_single_note_minimal_output() {
-    let bytes = render_midi(&[note(60, 0, 480)], 120).unwrap();
+fn midi_single_note_minimal_output() -> anyhow::Result<()> {
+    let bytes = render_midi(&[note(60, 0, 480)], 120)?;
     assert_eq!(&bytes[..4], b"MThd");
     assert!(bytes.len() > 14);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -194,11 +200,12 @@ fn obj_deterministic_same_input() {
 }
 
 #[test]
-fn midi_deterministic_same_input() {
+fn midi_deterministic_same_input() -> anyhow::Result<()> {
     let notes = vec![note(60, 0, 480), note(64, 480, 480), note(67, 960, 480)];
-    let a = render_midi(&notes, 120).unwrap();
-    let b = render_midi(&notes, 120).unwrap();
+    let a = render_midi(&notes, 120)?;
+    let b = render_midi(&notes, 120)?;
     assert_eq!(a, b, "MIDI output must be deterministic");
+    Ok(())
 }
 
 #[test]
@@ -213,9 +220,10 @@ fn obj_deterministic_after_clone() {
 }
 
 #[test]
-fn midi_different_tempos_produce_different_output() {
+fn midi_different_tempos_produce_different_output() -> anyhow::Result<()> {
     let notes = vec![note(60, 0, 480)];
-    let slow = render_midi(&notes, 60).unwrap();
-    let fast = render_midi(&notes, 240).unwrap();
+    let slow = render_midi(&notes, 60)?;
+    let fast = render_midi(&notes, 240)?;
     assert_ne!(slow, fast, "different tempos must produce different MIDI");
+    Ok(())
 }

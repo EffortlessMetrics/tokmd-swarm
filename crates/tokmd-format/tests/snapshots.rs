@@ -3,6 +3,7 @@
 //! Each test exercises the public `write_*` API and pins the output
 //! with an insta snapshot so regressions are caught at review time.
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_format::{
@@ -153,7 +154,7 @@ fn global() -> ScanOptions {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_lang_md_without_files() {
+fn snapshot_lang_md_without_files() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -163,13 +164,14 @@ fn snapshot_lang_md_without_files() {
         children: ChildrenMode::Collapse,
     };
     write_lang_report_to(&mut buf, &lang_report(false), &global(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("lang_md_no_files", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_lang_md_with_files() {
+fn snapshot_lang_md_with_files() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -179,9 +181,10 @@ fn snapshot_lang_md_with_files() {
         children: ChildrenMode::Collapse,
     };
     write_lang_report_to(&mut buf, &lang_report(true), &global(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("lang_md_with_files", output);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -189,7 +192,7 @@ fn snapshot_lang_md_with_files() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_lang_tsv_without_files() {
+fn snapshot_lang_tsv_without_files() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -199,13 +202,14 @@ fn snapshot_lang_tsv_without_files() {
         children: ChildrenMode::Collapse,
     };
     write_lang_report_to(&mut buf, &lang_report(false), &global(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("lang_tsv_no_files", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_lang_tsv_with_files() {
+fn snapshot_lang_tsv_with_files() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -215,9 +219,10 @@ fn snapshot_lang_tsv_with_files() {
         children: ChildrenMode::Collapse,
     };
     write_lang_report_to(&mut buf, &lang_report(true), &global(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("lang_tsv_with_files", output);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -225,7 +230,7 @@ fn snapshot_lang_tsv_with_files() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_lang_json() {
+fn snapshot_lang_json() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -235,14 +240,17 @@ fn snapshot_lang_json() {
         children: ChildrenMode::Collapse,
     };
     write_lang_report_to(&mut buf, &lang_report(false), &global(), &args)
-        .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let mut v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
+        .context("write_lang_report_to failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
     // Normalise non-deterministic fields
-    v["generated_at_ms"] = serde_json::json!(0);
-    v["tool"]["version"] = serde_json::json!("0.0.0");
-    let pretty = serde_json::to_string_pretty(&v).expect("must serialize JSON");
+    *v.get_mut("generated_at_ms")
+        .context("missing generated_at_ms")? = serde_json::json!(0);
+    *v.pointer_mut("/tool/version")
+        .context("missing tool/version")? = serde_json::json!("0.0.0");
+    let pretty = serde_json::to_string_pretty(&v).context("must serialize JSON")?;
     insta::assert_snapshot!("lang_json", pretty);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -250,7 +258,7 @@ fn snapshot_lang_json() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_module_md() {
+fn snapshot_module_md() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = ModuleArgs {
         paths: vec![PathBuf::from(".")],
@@ -261,9 +269,10 @@ fn snapshot_module_md() {
         children: ChildIncludeMode::Separate,
     };
     write_module_report_to(&mut buf, &module_report(), &global(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_module_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("module_md", output);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -271,7 +280,7 @@ fn snapshot_module_md() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_module_tsv() {
+fn snapshot_module_tsv() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = ModuleArgs {
         paths: vec![PathBuf::from(".")],
@@ -282,9 +291,10 @@ fn snapshot_module_tsv() {
         children: ChildIncludeMode::Separate,
     };
     write_module_report_to(&mut buf, &module_report(), &global(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_module_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("module_tsv", output);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -292,7 +302,7 @@ fn snapshot_module_tsv() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_module_json() {
+fn snapshot_module_json() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = ModuleArgs {
         paths: vec![PathBuf::from(".")],
@@ -303,13 +313,16 @@ fn snapshot_module_json() {
         children: ChildIncludeMode::Separate,
     };
     write_module_report_to(&mut buf, &module_report(), &global(), &args)
-        .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let mut v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    v["generated_at_ms"] = serde_json::json!(0);
-    v["tool"]["version"] = serde_json::json!("0.0.0");
-    let pretty = serde_json::to_string_pretty(&v).expect("must serialize JSON");
+        .context("write_module_report_to failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    *v.get_mut("generated_at_ms")
+        .context("missing generated_at_ms")? = serde_json::json!(0);
+    *v.pointer_mut("/tool/version")
+        .context("missing tool/version")? = serde_json::json!("0.0.0");
+    let pretty = serde_json::to_string_pretty(&v).context("must serialize JSON")?;
     insta::assert_snapshot!("module_json", pretty);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -317,7 +330,7 @@ fn snapshot_module_json() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_export_csv() {
+fn snapshot_export_csv() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = ExportArgs {
         paths: vec![PathBuf::from(".")],
@@ -332,9 +345,10 @@ fn snapshot_export_csv() {
         meta: false,
         strip_prefix: None,
     };
-    write_export_csv_to(&mut buf, &export_data(), &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_csv_to(&mut buf, &export_data(), &args).context("write_export_csv_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("export_csv", output);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -342,7 +356,7 @@ fn snapshot_export_csv() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_export_jsonl_no_meta() {
+fn snapshot_export_jsonl_no_meta() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = ExportArgs {
         paths: vec![PathBuf::from(".")],
@@ -358,9 +372,10 @@ fn snapshot_export_jsonl_no_meta() {
         strip_prefix: None,
     };
     write_export_jsonl_to(&mut buf, &export_data(), &global(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_export_jsonl_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("export_jsonl_no_meta", output);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -368,7 +383,7 @@ fn snapshot_export_jsonl_no_meta() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_export_json_no_meta() {
+fn snapshot_export_json_no_meta() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = ExportArgs {
         paths: vec![PathBuf::from(".")],
@@ -384,11 +399,12 @@ fn snapshot_export_json_no_meta() {
         strip_prefix: None,
     };
     write_export_json_to(&mut buf, &export_data(), &global(), &args)
-        .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    let pretty = serde_json::to_string_pretty(&v).expect("must serialize JSON");
+        .context("write_export_json_to failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    let pretty = serde_json::to_string_pretty(&v).context("must serialize JSON")?;
     insta::assert_snapshot!("export_json_no_meta", pretty);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -396,7 +412,7 @@ fn snapshot_export_json_no_meta() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_export_cyclonedx() {
+fn snapshot_export_cyclonedx() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     write_export_cyclonedx_with_options(
         &mut buf,
@@ -405,13 +421,18 @@ fn snapshot_export_cyclonedx() {
         Some("urn:uuid:00000000-0000-0000-0000-000000000000".into()),
         Some("1970-01-01T00:00:00Z".into()),
     )
-    .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
+    .context("write_export_cyclonedx_with_options failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
     // Normalise tool version
-    let mut v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    v["metadata"]["tools"][0]["version"] = serde_json::json!("0.0.0");
-    let pretty = serde_json::to_string_pretty(&v).expect("must serialize JSON");
+    let mut v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    *v.pointer_mut("/metadata/tools")
+        .and_then(serde_json::Value::as_array_mut)
+        .and_then(|tools| tools.first_mut())
+        .and_then(|tool| tool.get_mut("version"))
+        .context("missing metadata/tools/0/version")? = serde_json::json!("0.0.0");
+    let pretty = serde_json::to_string_pretty(&v).context("must serialize JSON")?;
     insta::assert_snapshot!("export_cyclonedx", pretty);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -520,17 +541,20 @@ fn snapshot_diff_md_compact() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_diff_json() {
+fn snapshot_diff_json() -> anyhow::Result<()> {
     let (from, to) = diff_reports();
     let rows = compute_diff_rows(&from, &to);
     let totals = compute_diff_totals(&rows);
     let receipt = create_diff_receipt("v1.0.0", "v2.0.0", rows, totals);
-    let raw = serde_json::to_string(&receipt).expect("operation must succeed");
-    let mut v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    v["generated_at_ms"] = serde_json::json!(0);
-    v["tool"]["version"] = serde_json::json!("0.0.0");
-    let pretty = serde_json::to_string_pretty(&v).expect("must serialize JSON");
+    let raw = serde_json::to_string(&receipt).context("serde_json::to_string failed")?;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    *v.get_mut("generated_at_ms")
+        .context("missing generated_at_ms")? = serde_json::json!(0);
+    *v.pointer_mut("/tool/version")
+        .context("missing tool/version")? = serde_json::json!("0.0.0");
+    let pretty = serde_json::to_string_pretty(&v).context("must serialize JSON")?;
     insta::assert_snapshot!("diff_json", pretty);
+    Ok(())
 }
 
 // ===========================================================================
@@ -577,7 +601,7 @@ fn empty_module_report() -> ModuleReport {
 }
 
 #[test]
-fn snapshot_lang_md_empty() {
+fn snapshot_lang_md_empty() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -587,13 +611,14 @@ fn snapshot_lang_md_empty() {
         children: ChildrenMode::Collapse,
     };
     write_lang_report_to(&mut buf, &empty_lang_report(), &global(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("lang_md_empty", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_lang_tsv_empty() {
+fn snapshot_lang_tsv_empty() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -603,13 +628,14 @@ fn snapshot_lang_tsv_empty() {
         children: ChildrenMode::Collapse,
     };
     write_lang_report_to(&mut buf, &empty_lang_report(), &global(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("lang_tsv_empty", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_lang_json_empty() {
+fn snapshot_lang_json_empty() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -619,17 +645,20 @@ fn snapshot_lang_json_empty() {
         children: ChildrenMode::Collapse,
     };
     write_lang_report_to(&mut buf, &empty_lang_report(), &global(), &args)
-        .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let mut v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    v["generated_at_ms"] = serde_json::json!(0);
-    v["tool"]["version"] = serde_json::json!("0.0.0");
-    let pretty = serde_json::to_string_pretty(&v).expect("must serialize JSON");
+        .context("write_lang_report_to failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    *v.get_mut("generated_at_ms")
+        .context("missing generated_at_ms")? = serde_json::json!(0);
+    *v.pointer_mut("/tool/version")
+        .context("missing tool/version")? = serde_json::json!("0.0.0");
+    let pretty = serde_json::to_string_pretty(&v).context("must serialize JSON")?;
     insta::assert_snapshot!("lang_json_empty", pretty);
+    Ok(())
 }
 
 #[test]
-fn snapshot_module_md_empty() {
+fn snapshot_module_md_empty() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = ModuleArgs {
         paths: vec![PathBuf::from(".")],
@@ -640,13 +669,14 @@ fn snapshot_module_md_empty() {
         children: ChildIncludeMode::Separate,
     };
     write_module_report_to(&mut buf, &empty_module_report(), &global(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_module_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("module_md_empty", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_module_tsv_empty() {
+fn snapshot_module_tsv_empty() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = ModuleArgs {
         paths: vec![PathBuf::from(".")],
@@ -657,13 +687,14 @@ fn snapshot_module_tsv_empty() {
         children: ChildIncludeMode::Separate,
     };
     write_module_report_to(&mut buf, &empty_module_report(), &global(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_module_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("module_tsv_empty", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_module_json_empty() {
+fn snapshot_module_json_empty() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = ModuleArgs {
         paths: vec![PathBuf::from(".")],
@@ -674,17 +705,20 @@ fn snapshot_module_json_empty() {
         children: ChildIncludeMode::Separate,
     };
     write_module_report_to(&mut buf, &empty_module_report(), &global(), &args)
-        .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let mut v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    v["generated_at_ms"] = serde_json::json!(0);
-    v["tool"]["version"] = serde_json::json!("0.0.0");
-    let pretty = serde_json::to_string_pretty(&v).expect("must serialize JSON");
+        .context("write_module_report_to failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    *v.get_mut("generated_at_ms")
+        .context("missing generated_at_ms")? = serde_json::json!(0);
+    *v.pointer_mut("/tool/version")
+        .context("missing tool/version")? = serde_json::json!("0.0.0");
+    let pretty = serde_json::to_string_pretty(&v).context("must serialize JSON")?;
     insta::assert_snapshot!("module_json_empty", pretty);
+    Ok(())
 }
 
 #[test]
-fn snapshot_export_csv_empty() {
+fn snapshot_export_csv_empty() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let data = ExportData {
         rows: vec![],
@@ -705,9 +739,10 @@ fn snapshot_export_csv_empty() {
         meta: false,
         strip_prefix: None,
     };
-    write_export_csv_to(&mut buf, &data, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_csv_to(&mut buf, &data, &args).context("write_export_csv_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("export_csv_empty", output);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -740,7 +775,7 @@ fn single_lang_report() -> LangReport {
 }
 
 #[test]
-fn snapshot_lang_md_single() {
+fn snapshot_lang_md_single() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -750,13 +785,14 @@ fn snapshot_lang_md_single() {
         children: ChildrenMode::Collapse,
     };
     write_lang_report_to(&mut buf, &single_lang_report(), &global(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("lang_md_single", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_lang_tsv_single() {
+fn snapshot_lang_tsv_single() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -766,13 +802,14 @@ fn snapshot_lang_tsv_single() {
         children: ChildrenMode::Collapse,
     };
     write_lang_report_to(&mut buf, &single_lang_report(), &global(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("lang_tsv_single", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_lang_json_single() {
+fn snapshot_lang_json_single() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -782,13 +819,16 @@ fn snapshot_lang_json_single() {
         children: ChildrenMode::Collapse,
     };
     write_lang_report_to(&mut buf, &single_lang_report(), &global(), &args)
-        .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let mut v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    v["generated_at_ms"] = serde_json::json!(0);
-    v["tool"]["version"] = serde_json::json!("0.0.0");
-    let pretty = serde_json::to_string_pretty(&v).expect("must serialize JSON");
+        .context("write_lang_report_to failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    *v.get_mut("generated_at_ms")
+        .context("missing generated_at_ms")? = serde_json::json!(0);
+    *v.pointer_mut("/tool/version")
+        .context("missing tool/version")? = serde_json::json!("0.0.0");
+    let pretty = serde_json::to_string_pretty(&v).context("must serialize JSON")?;
     insta::assert_snapshot!("lang_json_single", pretty);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -888,7 +928,7 @@ fn many_lang_report() -> LangReport {
 }
 
 #[test]
-fn snapshot_lang_md_many() {
+fn snapshot_lang_md_many() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -898,13 +938,14 @@ fn snapshot_lang_md_many() {
         children: ChildrenMode::Collapse,
     };
     write_lang_report_to(&mut buf, &many_lang_report(), &global(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("lang_md_many", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_lang_tsv_many() {
+fn snapshot_lang_tsv_many() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -914,13 +955,14 @@ fn snapshot_lang_tsv_many() {
         children: ChildrenMode::Collapse,
     };
     write_lang_report_to(&mut buf, &many_lang_report(), &global(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("lang_tsv_many", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_lang_json_many() {
+fn snapshot_lang_json_many() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -930,13 +972,16 @@ fn snapshot_lang_json_many() {
         children: ChildrenMode::Collapse,
     };
     write_lang_report_to(&mut buf, &many_lang_report(), &global(), &args)
-        .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let mut v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    v["generated_at_ms"] = serde_json::json!(0);
-    v["tool"]["version"] = serde_json::json!("0.0.0");
-    let pretty = serde_json::to_string_pretty(&v).expect("must serialize JSON");
+        .context("write_lang_report_to failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    *v.get_mut("generated_at_ms")
+        .context("missing generated_at_ms")? = serde_json::json!(0);
+    *v.pointer_mut("/tool/version")
+        .context("missing tool/version")? = serde_json::json!("0.0.0");
+    let pretty = serde_json::to_string_pretty(&v).context("must serialize JSON")?;
     insta::assert_snapshot!("lang_json_many", pretty);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -957,7 +1002,7 @@ fn snapshot_diff_md_no_changes() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_export_jsonl_single_file() {
+fn snapshot_export_jsonl_single_file() -> anyhow::Result<()> {
     let data = ExportData {
         rows: vec![FileRow {
             path: "main.rs".into(),
@@ -989,9 +1034,11 @@ fn snapshot_export_jsonl_single_file() {
         meta: false,
         strip_prefix: None,
     };
-    write_export_jsonl_to(&mut buf, &data, &global(), &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_jsonl_to(&mut buf, &data, &global(), &args)
+        .context("write_export_jsonl_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("export_jsonl_single_file", output);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -999,7 +1046,7 @@ fn snapshot_export_jsonl_single_file() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_export_jsonl_with_meta() {
+fn snapshot_export_jsonl_with_meta() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = ExportArgs {
         paths: vec![PathBuf::from(".")],
@@ -1015,27 +1062,25 @@ fn snapshot_export_jsonl_with_meta() {
         strip_prefix: None,
     };
     write_export_jsonl_to(&mut buf, &export_data(), &global(), &args)
-        .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_export_jsonl_to failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
     // Normalise non-deterministic meta fields
     let normalised = raw
         .lines()
-        .map(|line| {
-            if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(line) {
-                if v.get("generated_at_ms").is_some() {
-                    v["generated_at_ms"] = serde_json::json!(0);
-                }
-                if v.pointer("/tool/version").is_some() {
-                    v["tool"]["version"] = serde_json::json!("0.0.0");
-                }
-                serde_json::to_string(&v).expect("must serialize JSON")
-            } else {
-                line.to_string()
+        .map(|line| -> anyhow::Result<_> {
+            let mut v = serde_json::from_str::<serde_json::Value>(line)?;
+            if let Some(timestamp) = v.get_mut("generated_at_ms") {
+                *timestamp = serde_json::json!(0);
             }
+            if let Some(version) = v.pointer_mut("/tool/version") {
+                *version = serde_json::json!("0.0.0");
+            }
+            Ok(serde_json::to_string(&v)?)
         })
-        .collect::<Vec<_>>()
+        .collect::<anyhow::Result<Vec<_>>>()?
         .join("\n");
     insta::assert_snapshot!("export_jsonl_with_meta", normalised);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1043,7 +1088,7 @@ fn snapshot_export_jsonl_with_meta() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_export_json_with_meta() {
+fn snapshot_export_json_with_meta() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = ExportArgs {
         paths: vec![PathBuf::from(".")],
@@ -1059,17 +1104,18 @@ fn snapshot_export_json_with_meta() {
         strip_prefix: None,
     };
     write_export_json_to(&mut buf, &export_data(), &global(), &args)
-        .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let mut v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    if v.get("generated_at_ms").is_some() {
-        v["generated_at_ms"] = serde_json::json!(0);
+        .context("write_export_json_to failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    if let Some(field) = v.get_mut("generated_at_ms") {
+        *field = serde_json::json!(0);
     }
-    if v.pointer("/tool/version").is_some() {
-        v["tool"]["version"] = serde_json::json!("0.0.0");
+    if let Some(field) = v.pointer_mut("/tool/version") {
+        *field = serde_json::json!("0.0.0");
     }
-    let pretty = serde_json::to_string_pretty(&v).expect("must serialize JSON");
+    let pretty = serde_json::to_string_pretty(&v).context("must serialize JSON")?;
     insta::assert_snapshot!("export_json_with_meta", pretty);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1077,7 +1123,7 @@ fn snapshot_export_json_with_meta() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_module_md_single() {
+fn snapshot_module_md_single() -> anyhow::Result<()> {
     let report = ModuleReport {
         rows: vec![ModuleRow {
             module: "src".into(),
@@ -1110,9 +1156,11 @@ fn snapshot_module_md_single() {
         module_depth: 1,
         children: ChildIncludeMode::Separate,
     };
-    write_module_report_to(&mut buf, &report, &global(), &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_module_report_to(&mut buf, &report, &global(), &args)
+        .context("write_module_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("module_md_single", output);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

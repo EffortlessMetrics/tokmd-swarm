@@ -1,7 +1,10 @@
 #![cfg(feature = "analysis")]
 
 mod common;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
 
+use anyhow::Context;
 use assert_cmd::Command;
 
 #[test]
@@ -9,10 +12,8 @@ fn baseline_generates_output_file() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let out_file = dir.path().join("baseline.json");
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(common::fixture_root())
-        .arg("--no-progress")
-        .arg("baseline")
+    let mut cmd = Command::from_std(receipt_cmd::command(common::fixture_root()));
+    cmd.arg("baseline")
         .arg("--output")
         .arg(&out_file)
         .arg("--force")
@@ -32,10 +33,8 @@ fn baseline_with_determinism_flag() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let out_file = dir.path().join("baseline.json");
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(common::fixture_root())
-        .arg("--no-progress")
-        .arg("baseline")
+    let mut cmd = Command::from_std(receipt_cmd::command(common::fixture_root()));
+    cmd.arg("baseline")
         .arg("--determinism")
         .arg("--output")
         .arg(&out_file)
@@ -50,14 +49,18 @@ fn baseline_with_determinism_flag() -> Result<(), Box<dyn std::error::Error>> {
     // Determinism section should be present
     let det = json
         .get("determinism")
-        .expect("determinism section should be present");
+        .context("determinism section should be present")?;
 
     assert_eq!(det["baseline_version"].as_u64(), Some(1));
     assert!(det.get("generated_at").is_some());
     assert!(det.get("source_hash").is_some());
 
     // Source hash should be a 64-char hex string
-    let hash = det["source_hash"].as_str().unwrap();
+    let hash = det
+        .get("source_hash")
+        .context("missing source_hash")?
+        .as_str()
+        .context("expected text")?;
     assert_eq!(hash.len(), 64, "BLAKE3 hash should be 64 hex chars");
     assert!(
         hash.chars().all(|c| c.is_ascii_hexdigit()),
@@ -73,10 +76,8 @@ fn baseline_without_determinism_flag_has_no_determinism() -> Result<(), Box<dyn 
     let dir = tempfile::tempdir()?;
     let out_file = dir.path().join("baseline.json");
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(common::fixture_root())
-        .arg("--no-progress")
-        .arg("baseline")
+    let mut cmd = Command::from_std(receipt_cmd::command(common::fixture_root()));
+    cmd.arg("baseline")
         .arg("--output")
         .arg(&out_file)
         .arg("--force")

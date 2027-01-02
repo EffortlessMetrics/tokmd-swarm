@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Retire 14 test-helper Clippy exceptions (clippy-0018 through clippy-0031) across types, scan, format, cockpit, and analysis tests."

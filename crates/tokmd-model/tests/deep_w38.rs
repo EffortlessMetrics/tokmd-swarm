@@ -39,14 +39,15 @@ fn lang_report_single_lang_has_one_row() {
 }
 
 #[test]
-fn lang_report_single_lang_totals_equal_row() {
+fn lang_report_single_lang_totals_equal_row() -> Result<(), &'static str> {
     let langs = scan_self_src();
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
-    let row = &report.rows[0];
+    let row = report.rows.first().ok_or("expected at least one row")?;
     assert_eq!(report.total.code, row.code);
     assert_eq!(report.total.lines, row.lines);
     assert_eq!(report.total.bytes, row.bytes);
     assert_eq!(report.total.tokens, row.tokens);
+    Ok(())
 }
 
 #[test]
@@ -190,15 +191,24 @@ fn separate_mode_includes_rust_row() {
 }
 
 #[test]
-fn both_modes_agree_on_rust_code_count() {
+fn both_modes_agree_on_rust_code_count() -> Result<(), &'static str> {
     let langs = scan_self_src();
     let collapse = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let separate = create_lang_report(&langs, 0, false, ChildrenMode::Separate);
-    let c_rust = collapse.rows.iter().find(|r| r.lang == "Rust").unwrap();
-    let s_rust = separate.rows.iter().find(|r| r.lang == "Rust").unwrap();
+    let c_rust = collapse
+        .rows
+        .iter()
+        .find(|r| r.lang == "Rust")
+        .ok_or("Collapse report should include Rust row")?;
+    let s_rust = separate
+        .rows
+        .iter()
+        .find(|r| r.lang == "Rust")
+        .ok_or("Separate report should include Rust row")?;
     // For pure Rust crate, both should give the same Rust code
     assert!(c_rust.code > 0);
     assert!(s_rust.code > 0);
+    Ok(())
 }
 
 #[test]

@@ -30,8 +30,13 @@ pub(super) fn build_pairs(
         let pair_shared = shared_fingerprint_counts(&inverted);
 
         for ((a, b), shared) in pair_shared {
-            let fp_a = file_fingerprints[a].1.len();
-            let fp_b = file_fingerprints[b].1.len();
+            let (Some((idx_a, fps_a)), Some((idx_b, fps_b))) =
+                (file_fingerprints.get(a), file_fingerprints.get(b))
+            else {
+                continue;
+            };
+            let fp_a = fps_a.len();
+            let fp_b = fps_b.len();
             let union = fp_a + fp_b - shared;
             if union == 0 {
                 continue;
@@ -39,11 +44,12 @@ pub(super) fn build_pairs(
 
             let similarity = shared as f64 / union as f64;
             if similarity >= threshold {
-                let idx_a = file_fingerprints[a].0;
-                let idx_b = file_fingerprints[b].0;
+                let (Some(left), Some(right)) = (files.get(*idx_a), files.get(*idx_b)) else {
+                    continue;
+                };
                 pairs.push(NearDupPairRow {
-                    left: files[idx_a].path.clone(),
-                    right: files[idx_b].path.clone(),
+                    left: left.path.clone(),
+                    right: right.path.clone(),
                     similarity: round4(similarity),
                     shared_fingerprints: shared,
                     left_fingerprints: fp_a,

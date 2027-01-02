@@ -195,28 +195,27 @@ mod tests {
 
     // ── Serde naming ──────────────────────────────────────────────────
     #[test]
-    fn context_strategy_uses_kebab_case() {
+    fn context_strategy_uses_kebab_case() -> anyhow::Result<()> {
         assert_eq!(
-            serde_json::to_string(&ContextStrategy::Greedy).unwrap(),
+            serde_json::to_string(&ContextStrategy::Greedy)?,
             "\"greedy\""
         );
         assert_eq!(
-            serde_json::to_string(&ContextStrategy::Spread).unwrap(),
+            serde_json::to_string(&ContextStrategy::Spread)?,
             "\"spread\""
         );
+        Ok(())
     }
 
     #[test]
-    fn value_metric_uses_kebab_case() {
-        assert_eq!(
-            serde_json::to_string(&ValueMetric::Hotspot).unwrap(),
-            "\"hotspot\""
-        );
+    fn value_metric_uses_kebab_case() -> anyhow::Result<()> {
+        assert_eq!(serde_json::to_string(&ValueMetric::Hotspot)?, "\"hotspot\"");
+        Ok(())
     }
 
     // ── UserConfig serde roundtrip ────────────────────────────────────
     #[test]
-    fn user_config_serde_roundtrip() {
+    fn user_config_serde_roundtrip() -> anyhow::Result<()> {
         let mut c = UserConfig::default();
         c.profiles.insert(
             "llm_safe".into(),
@@ -229,10 +228,11 @@ mod tests {
         );
         c.repos.insert("owner/repo".into(), "llm_safe".into());
 
-        let json = serde_json::to_string(&c).unwrap();
-        let back: UserConfig = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&c)?;
+        let back: UserConfig = serde_json::from_str(&json)?;
         assert_eq!(back.profiles.len(), 1);
         assert_eq!(back.repos.len(), 1);
         assert_eq!(back.profiles["llm_safe"].top, Some(10));
+        Ok(())
     }
 }

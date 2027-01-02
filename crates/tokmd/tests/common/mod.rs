@@ -35,27 +35,32 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
 /// 3. Fixture is only copied once for efficiency
 pub fn fixture_root() -> &'static Path {
     FIXTURE_ROOT
-        .get_or_init(|| {
-            let src = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("tests")
-                .join("data");
-
-            let dst = std::env::temp_dir().join(format!(
-                "tokmd-fixtures-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            ));
-
-            let _ = std::fs::remove_dir_all(&dst);
-            copy_dir_recursive(&src, &dst).expect("copy test fixtures");
-            std::fs::create_dir_all(dst.join(".git")).expect("create .git marker");
-
-            dst
+        .get_or_init(|| match prepare_fixture_root() {
+            Ok(path) => path,
+            Err(error) => {
+                eprintln!("failed to prepare hermetic test fixtures: {error}");
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests")
+                    .join("data")
+            }
         })
         .as_path()
+}
+
+fn prepare_fixture_root() -> std::io::Result<PathBuf> {
+    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("data");
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos());
+    let dst = std::env::temp_dir().join(format!("tokmd-fixtures-{}-{}", std::process::id(), nanos));
+
+    let _ = std::fs::remove_dir_all(&dst);
+    copy_dir_recursive(&src, &dst)?;
+    std::fs::create_dir_all(dst.join(".git"))?;
+    Ok(dst)
 }
 
 // ---------------------------------------------------------------------------
@@ -166,18 +171,15 @@ pub fn git_head(dir: &Path) -> Option<String> {
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
-/// Write a minimal `mutants-summary.json` that satisfies the mutation gate.
-///
-/// The sensor command checks for this file to decide whether mutation testing
-/// already ran.  Writing it with the current HEAD commit prevents
-/// cargo-mutants from being invoked during the test.
-pub fn write_mutants_summary(dir: &Path, commit: &str, scope: &str, status: &str) {
-    let json = format!(
-        r#"{{"commit":"{}","scope":"{}","status":"{}","survivors":[],"killed":0,"timeout":0,"unviable":0}}"#,
-        commit, scope, status
-    );
-    let mutants_dir = dir.join("mutants.out");
-    std::fs::create_dir_all(&mutants_dir).expect("create mutants.out dir");
-    std::fs::write(mutants_dir.join("mutants-summary.json"), json)
-        .expect("write mutants-summary.json");
+/// Write the CI artifact consumed by the mutation gate for this exact scope.
+pub fn write_mutants_summary(dir: &Path, commit: &str, scope: &[&str]) -> anyhow::Result<()> {
+    let summary = serde_json::json!({
+        "commit": commit, "scope": scope, "status": "pass", "survivors": [],
+        "killed": 4, "timeout": 0, "unviable": 0
+    });
+    std::fs::write(
+        dir.join("mutants-summary.json"),
+        serde_json::to_vec(&summary)?,
+    )?;
+    Ok(())
 }

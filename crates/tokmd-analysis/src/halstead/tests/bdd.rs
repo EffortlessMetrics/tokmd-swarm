@@ -1,5 +1,6 @@
 //! BDD-style scenario tests for Halstead metric calculation.
 
+use anyhow::Context;
 use std::path::PathBuf;
 
 use crate::halstead::{
@@ -320,15 +321,16 @@ fn scenario_unknown_language_produces_only_operands() {
 }
 
 #[test]
-fn scenario_duplicate_operands_increase_total_but_not_distinct() {
+fn scenario_duplicate_operands_increase_total_but_not_distinct() -> anyhow::Result<()> {
     let code = "x + x + x";
     let counts = tokenize_for_halstead(code, "rust");
     // "x" appears 3 times → total_operands == 3, distinct == 1
     assert_eq!(counts.operands.len(), 1);
     assert_eq!(counts.total_operands, 3);
     // "+" appears 2 times
-    assert_eq!(*counts.operators.get("+").unwrap(), 2);
+    assert_eq!(*counts.operators.get("+").context("missing +")?, 2);
     assert_eq!(counts.total_operators, 2);
+    Ok(())
 }
 
 #[test]
@@ -422,13 +424,9 @@ fn scenario_zero_distinct_operands_yields_zero_difficulty() {
 // ── Scenario: round_f64 ─────────────────────────────────────────────
 
 #[test]
-#[expect(
-    clippy::approx_constant,
-    reason = "policy:clippy-0026 halstead BDD test uses literal float operands"
-)]
 fn scenario_round_f64_basic() {
-    assert_eq!(round_f64(std::f64::consts::PI, 2), 3.14);
-    assert_eq!(round_f64(std::f64::consts::PI, 4), 3.1416);
+    assert_eq!(round_f64(std::f64::consts::PI, 2), 314.0 / 100.0);
+    assert_eq!(round_f64(std::f64::consts::PI, 4), 31_416.0 / 10_000.0);
     assert_eq!(round_f64(std::f64::consts::PI, 0), 3.0);
 }
 
@@ -453,17 +451,17 @@ fn scenario_round_f64_large_decimals() {
 // ── Scenario: build_halstead_report with temp files ─────────────────
 
 #[test]
-fn scenario_build_report_with_rust_file() {
+fn scenario_build_report_with_rust_file() -> anyhow::Result<()> {
     // Given a temporary directory with a Rust source file
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir()?;
     let code = "fn main() {\n    let x = 1 + 2;\n    let y = x * 3;\n}\n";
-    std::fs::write(dir.path().join("main.rs"), code).unwrap();
+    std::fs::write(dir.path().join("main.rs"), code)?;
 
     let export = make_export(vec![make_row("main.rs", "Rust")]);
     let files = vec![PathBuf::from("main.rs")];
 
     // When we build the Halstead report
-    let metrics = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
+    let metrics = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
 
     // Then all metrics are populated and non-negative
     assert!(metrics.distinct_operators > 0);
@@ -483,44 +481,47 @@ fn scenario_build_report_with_rust_file() {
     assert!(metrics.effort >= 0.0);
     assert!(metrics.time_seconds >= 0.0);
     assert!(metrics.estimated_bugs >= 0.0);
+    Ok(())
 }
 
 #[test]
-fn scenario_build_report_skips_unsupported_language() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("readme.md"), "# Hello").unwrap();
+fn scenario_build_report_skips_unsupported_language() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("readme.md"), "# Hello")?;
 
     let export = make_export(vec![make_row("readme.md", "Markdown")]);
     let files = vec![PathBuf::from("readme.md")];
 
-    let metrics = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
+    let metrics = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
 
     // No Halstead metrics for unsupported language
     assert_eq!(metrics.distinct_operators, 0);
     assert_eq!(metrics.distinct_operands, 0);
     assert_eq!(metrics.volume, 0.0);
+    Ok(())
 }
 
 #[test]
-fn scenario_build_report_with_empty_file_list() {
-    let dir = tempfile::tempdir().unwrap();
+fn scenario_build_report_with_empty_file_list() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let export = make_export(vec![]);
     let files: Vec<PathBuf> = vec![];
 
-    let metrics = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
+    let metrics = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
     assert_eq!(metrics.length, 0);
     assert_eq!(metrics.vocabulary, 0);
     assert_eq!(metrics.volume, 0.0);
     assert_eq!(metrics.difficulty, 0.0);
     assert_eq!(metrics.effort, 0.0);
+    Ok(())
 }
 
 #[test]
-fn scenario_build_report_respects_max_bytes_limit() {
-    let dir = tempfile::tempdir().unwrap();
+fn scenario_build_report_respects_max_bytes_limit() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     // Write two files; first is large enough to hit a 10-byte limit
-    std::fs::write(dir.path().join("a.rs"), "fn a() { let x = 1; }").unwrap();
-    std::fs::write(dir.path().join("b.rs"), "fn b() { let y = 2; }").unwrap();
+    std::fs::write(dir.path().join("a.rs"), "fn a() { let x = 1; }")?;
+    std::fs::write(dir.path().join("b.rs"), "fn b() { let y = 2; }")?;
 
     let export = make_export(vec![make_row("a.rs", "Rust"), make_row("b.rs", "Rust")]);
     let files = vec![PathBuf::from("a.rs"), PathBuf::from("b.rs")];
@@ -530,63 +531,75 @@ fn scenario_build_report_respects_max_bytes_limit() {
         ..no_limits()
     };
 
-    let metrics = build_halstead_report(dir.path(), &files, &export, &limits).unwrap();
-    // Should still produce *some* metrics from partial scan
-    // (first file is read, second may be skipped)
-    let _ = metrics.length; // doesn't panic
+    let metrics = build_halstead_report(dir.path(), &files, &export, &limits)?;
+    // The first ten bytes are "fn a() { l". The second file gets no budget.
+    assert_eq!(
+        (
+            metrics.total_operators,
+            metrics.total_operands,
+            metrics.length
+        ),
+        (1, 2, 3)
+    );
+    let full = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
+    assert!(full.length > metrics.length);
+    Ok(())
 }
 
 #[test]
-fn scenario_build_report_skips_missing_files_gracefully() {
-    let dir = tempfile::tempdir().unwrap();
+fn scenario_build_report_skips_missing_files_gracefully() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let export = make_export(vec![make_row("nonexistent.rs", "Rust")]);
     let files = vec![PathBuf::from("nonexistent.rs")];
 
-    let metrics = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
+    let metrics = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
     assert_eq!(metrics.length, 0);
+    Ok(())
 }
 
 #[test]
-fn scenario_build_report_aggregates_multiple_files() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.rs"), "fn a() { let x = 1; }").unwrap();
-    std::fs::write(dir.path().join("b.rs"), "fn b() { let y = 2; }").unwrap();
+fn scenario_build_report_aggregates_multiple_files() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.rs"), "fn a() { let x = 1; }")?;
+    std::fs::write(dir.path().join("b.rs"), "fn b() { let y = 2; }")?;
 
     let export = make_export(vec![make_row("a.rs", "Rust"), make_row("b.rs", "Rust")]);
     let files = vec![PathBuf::from("a.rs"), PathBuf::from("b.rs")];
 
-    let multi = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
+    let multi = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
 
     // Metrics from two files should be >= metrics from one file
     let export_a = make_export(vec![make_row("a.rs", "Rust")]);
     let files_a = vec![PathBuf::from("a.rs")];
-    let single = build_halstead_report(dir.path(), &files_a, &export_a, &no_limits()).unwrap();
+    let single = build_halstead_report(dir.path(), &files_a, &export_a, &no_limits())?;
 
     assert!(multi.total_operators >= single.total_operators);
     assert!(multi.total_operands >= single.total_operands);
     assert!(multi.length >= single.length);
+    Ok(())
 }
 
 #[test]
-fn scenario_build_report_skips_child_file_kind() {
+fn scenario_build_report_skips_child_file_kind() -> anyhow::Result<()> {
     // Only FileKind::Parent rows should be processed
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("child.rs"), "fn x() {}").unwrap();
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("child.rs"), "fn x() {}")?;
 
     let mut row = make_row("child.rs", "Rust");
     row.kind = FileKind::Child;
     let export = make_export(vec![row]);
     let files = vec![PathBuf::from("child.rs")];
 
-    let metrics = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
+    let metrics = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
     assert_eq!(metrics.length, 0, "Child rows should be skipped");
+    Ok(())
 }
 
 #[test]
-fn scenario_build_report_mixed_languages() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("app.py"), "def f(x):\n    return x + 1\n").unwrap();
-    std::fs::write(dir.path().join("app.js"), "const f = (x) => x + 1;\n").unwrap();
+fn scenario_build_report_mixed_languages() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("app.py"), "def f(x):\n    return x + 1\n")?;
+    std::fs::write(dir.path().join("app.js"), "const f = (x) => x + 1;\n")?;
 
     let export = make_export(vec![
         make_row("app.py", "Python"),
@@ -594,7 +607,8 @@ fn scenario_build_report_mixed_languages() {
     ]);
     let files = vec![PathBuf::from("app.py"), PathBuf::from("app.js")];
 
-    let metrics = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
+    let metrics = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
     assert!(metrics.distinct_operators > 0);
     assert!(metrics.distinct_operands > 0);
+    Ok(())
 }

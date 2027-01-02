@@ -262,22 +262,24 @@ fn sample_derived() -> DerivedReport {
     }
 }
 
-fn text(output: RenderedOutput) -> String {
-    match output {
+fn text(output: RenderedOutput) -> anyhow::Result<String> {
+    Ok(match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text output"),
-    }
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text output"),
+    })
 }
 
 fn redact_timestamp(html: &str) -> String {
     let mut result = html.to_string();
     while let Some(pos) = result.find(" UTC") {
         if pos >= 19 {
-            let candidate = &result[pos - 19..pos + 4];
+            let Some(candidate) = result.get(pos - 19..pos + 4) else {
+                break;
+            };
             if candidate.len() == 23
-                && candidate.as_bytes()[4] == b'-'
-                && candidate.as_bytes()[7] == b'-'
-                && candidate.as_bytes()[10] == b' '
+                && candidate.as_bytes().get(4) == Some(&b'-')
+                && candidate.as_bytes().get(7) == Some(&b'-')
+                && candidate.as_bytes().get(10) == Some(&b' ')
             {
                 result.replace_range(pos - 19..pos + 4, "[TIMESTAMP]");
                 continue;
@@ -293,33 +295,36 @@ fn redact_timestamp(html: &str) -> String {
 // ===========================================================================
 
 #[test]
-fn w74_analysis_md_minimal() {
+fn w74_analysis_md_minimal() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let out = text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let out = text(render(&receipt, AnalysisFormat::Md)?)?;
     insta::assert_snapshot!("w74_analysis_md_minimal", out);
+    Ok(())
 }
 
 #[test]
-fn w74_analysis_md_with_derived() {
+fn w74_analysis_md_with_derived() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let out = text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let out = text(render(&receipt, AnalysisFormat::Md)?)?;
     insta::assert_snapshot!("w74_analysis_md_with_derived", out);
+    Ok(())
 }
 
 #[test]
-fn w74_analysis_md_with_warnings() {
+fn w74_analysis_md_with_warnings() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.warnings = vec![
         "truncated at max_files".into(),
         "git history unavailable".into(),
     ];
-    let out = text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let out = text(render(&receipt, AnalysisFormat::Md)?)?;
     insta::assert_snapshot!("w74_analysis_md_with_warnings", out);
+    Ok(())
 }
 
 #[test]
-fn w74_analysis_md_archetype_and_topics() {
+fn w74_analysis_md_archetype_and_topics() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.archetype = Some(Archetype {
         kind: "web-app".into(),
@@ -342,20 +347,22 @@ fn w74_analysis_md_archetype_and_topics() {
             },
         ],
     });
-    let out = text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let out = text(render(&receipt, AnalysisFormat::Md)?)?;
     insta::assert_snapshot!("w74_analysis_md_archetype_topics", out);
+    Ok(())
 }
 
 #[test]
-fn w74_analysis_md_derived_no_cocomo() {
+fn w74_analysis_md_derived_no_cocomo() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut d = sample_derived();
     d.cocomo = None;
     d.context_window = None;
     d.todo = None;
     receipt.derived = Some(d);
-    let out = text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let out = text(render(&receipt, AnalysisFormat::Md)?)?;
     insta::assert_snapshot!("w74_analysis_md_derived_no_cocomo", out);
+    Ok(())
 }
 
 // ===========================================================================
@@ -363,22 +370,24 @@ fn w74_analysis_md_derived_no_cocomo() {
 // ===========================================================================
 
 #[test]
-fn w74_analysis_json_minimal() {
+fn w74_analysis_json_minimal() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let out = text(render(&receipt, AnalysisFormat::Json).unwrap());
+    let out = text(render(&receipt, AnalysisFormat::Json)?)?;
     insta::assert_snapshot!("w74_analysis_json_minimal", out);
+    Ok(())
 }
 
 #[test]
-fn w74_analysis_json_with_derived() {
+fn w74_analysis_json_with_derived() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let out = text(render(&receipt, AnalysisFormat::Json).unwrap());
+    let out = text(render(&receipt, AnalysisFormat::Json)?)?;
     insta::assert_snapshot!("w74_analysis_json_with_derived", out);
+    Ok(())
 }
 
 #[test]
-fn w74_analysis_json_eco_label() {
+fn w74_analysis_json_eco_label() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.fun = Some(FunReport {
         eco_label: Some(EcoLabel {
@@ -388,8 +397,9 @@ fn w74_analysis_json_eco_label() {
             notes: "Size-based eco label (0.14 MB)".into(),
         }),
     });
-    let out = text(render(&receipt, AnalysisFormat::Json).unwrap());
+    let out = text(render(&receipt, AnalysisFormat::Json)?)?;
     insta::assert_snapshot!("w74_analysis_json_eco_label", out);
+    Ok(())
 }
 
 // ===========================================================================
@@ -397,11 +407,12 @@ fn w74_analysis_json_eco_label() {
 // ===========================================================================
 
 #[test]
-fn w74_analysis_xml_with_derived() {
+fn w74_analysis_xml_with_derived() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let out = text(render(&receipt, AnalysisFormat::Xml).unwrap());
+    let out = text(render(&receipt, AnalysisFormat::Xml)?)?;
     insta::assert_snapshot!("w74_analysis_xml_with_derived", out);
+    Ok(())
 }
 
 // ===========================================================================
@@ -409,11 +420,12 @@ fn w74_analysis_xml_with_derived() {
 // ===========================================================================
 
 #[test]
-fn w74_analysis_svg_with_context_window() {
+fn w74_analysis_svg_with_context_window() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let out = text(render(&receipt, AnalysisFormat::Svg).unwrap());
+    let out = text(render(&receipt, AnalysisFormat::Svg)?)?;
     insta::assert_snapshot!("w74_analysis_svg_with_context_window", out);
+    Ok(())
 }
 
 // ===========================================================================
@@ -421,7 +433,7 @@ fn w74_analysis_svg_with_context_window() {
 // ===========================================================================
 
 #[test]
-fn w74_analysis_mermaid_with_imports() {
+fn w74_analysis_mermaid_with_imports() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.imports = Some(ImportReport {
         granularity: "module".into(),
@@ -443,8 +455,9 @@ fn w74_analysis_mermaid_with_imports() {
             },
         ],
     });
-    let out = text(render(&receipt, AnalysisFormat::Mermaid).unwrap());
+    let out = text(render(&receipt, AnalysisFormat::Mermaid)?)?;
     insta::assert_snapshot!("w74_analysis_mermaid_with_imports", out);
+    Ok(())
 }
 
 // ===========================================================================
@@ -452,11 +465,12 @@ fn w74_analysis_mermaid_with_imports() {
 // ===========================================================================
 
 #[test]
-fn w74_analysis_tree_with_derived() {
+fn w74_analysis_tree_with_derived() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let out = text(render(&receipt, AnalysisFormat::Tree).unwrap());
+    let out = text(render(&receipt, AnalysisFormat::Tree)?)?;
     insta::assert_snapshot!("w74_analysis_tree_with_derived", out);
+    Ok(())
 }
 
 // ===========================================================================
@@ -464,11 +478,12 @@ fn w74_analysis_tree_with_derived() {
 // ===========================================================================
 
 #[test]
-fn w74_analysis_jsonld_with_derived() {
+fn w74_analysis_jsonld_with_derived() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let out = text(render(&receipt, AnalysisFormat::Jsonld).unwrap());
+    let out = text(render(&receipt, AnalysisFormat::Jsonld)?)?;
     insta::assert_snapshot!("w74_analysis_jsonld_with_derived", out);
+    Ok(())
 }
 
 // ===========================================================================
@@ -476,16 +491,18 @@ fn w74_analysis_jsonld_with_derived() {
 // ===========================================================================
 
 #[test]
-fn w74_analysis_html_with_derived() {
+fn w74_analysis_html_with_derived() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let out = redact_timestamp(&text(render(&receipt, AnalysisFormat::Html).unwrap()));
+    let out = redact_timestamp(&text(render(&receipt, AnalysisFormat::Html)?)?);
     insta::assert_snapshot!("w74_analysis_html_with_derived", out);
+    Ok(())
 }
 
 #[test]
-fn w74_analysis_html_minimal() {
+fn w74_analysis_html_minimal() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let out = redact_timestamp(&text(render(&receipt, AnalysisFormat::Html).unwrap()));
+    let out = redact_timestamp(&text(render(&receipt, AnalysisFormat::Html)?)?);
     insta::assert_snapshot!("w74_analysis_html_minimal", out);
+    Ok(())
 }

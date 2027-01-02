@@ -4,6 +4,7 @@
 //! keyword frequency accumulation, module root stopwords, and edge cases.
 
 use crate::topics::build_topic_clouds;
+use anyhow::Context as _;
 use tokmd_analysis_types::{TopicClouds, TopicTerm};
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
@@ -55,7 +56,7 @@ fn empty_export_produces_empty_clouds() {
 // ── 2. TopicClouds serialization roundtrip ──────────────────────
 
 #[test]
-fn topic_clouds_serialization_roundtrip() {
+fn topic_clouds_serialization_roundtrip() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("auth/login.rs", "auth", "Rust", 50),
@@ -64,8 +65,8 @@ fn topic_clouds_serialization_roundtrip() {
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    let json = serde_json::to_string_pretty(&clouds).unwrap();
-    let back: TopicClouds = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&clouds)?;
+    let back: TopicClouds = serde_json::from_str(&json)?;
 
     assert_eq!(clouds.overall.len(), back.overall.len());
     assert_eq!(clouds.per_module.len(), back.per_module.len());
@@ -75,25 +76,27 @@ fn topic_clouds_serialization_roundtrip() {
         assert_eq!(orig.tf, deser.tf);
         assert_eq!(orig.df, deser.df);
     }
+    Ok(())
 }
 
 // ── 3. TopicTerm serialization roundtrip ────────────────────────
 
 #[test]
-fn topic_term_serialization_roundtrip() {
+fn topic_term_serialization_roundtrip() -> anyhow::Result<()> {
     let term = TopicTerm {
         term: "widget".to_string(),
         score: 42.5,
         tf: 10,
         df: 3,
     };
-    let json = serde_json::to_string(&term).unwrap();
-    let back: TopicTerm = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&term)?;
+    let back: TopicTerm = serde_json::from_str(&json)?;
 
     assert_eq!(back.term, "widget");
     assert!((back.score - 42.5).abs() < 1e-10);
     assert_eq!(back.tf, 10);
     assert_eq!(back.df, 3);
+    Ok(())
 }
 
 // ── 4. Single language repo has correct per-module entries ──────
@@ -183,7 +186,7 @@ fn module_roots_are_stopwords() {
 // ── 8. Weight proportional to token count ───────────────────────
 
 #[test]
-fn higher_token_count_produces_higher_tf() {
+fn higher_token_count_produces_higher_tf() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("m/heavy_feature.rs", "m", "Rust", 1000),
@@ -192,7 +195,7 @@ fn higher_token_count_produces_higher_tf() {
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    let m_terms = clouds.per_module.get("m").expect("module 'm'");
+    let m_terms = clouds.per_module.get("m").context("module 'm'")?;
 
     let heavy = m_terms.iter().find(|t| t.term == "heavy");
     let light = m_terms.iter().find(|t| t.term == "light");
@@ -205,21 +208,23 @@ fn higher_token_count_produces_higher_tf() {
             l.tf
         );
     }
+    Ok(())
 }
 
 // ── 9. Zero-token file uses weight of 1 ─────────────────────────
 
 #[test]
-fn zero_token_file_uses_minimum_weight() {
+fn zero_token_file_uses_minimum_weight() -> anyhow::Result<()> {
     let data = export(vec![row("m/empty_weight.rs", "m", "Rust", 0)], &[]);
     let clouds = build_topic_clouds(&data);
-    let m_terms = clouds.per_module.get("m").expect("module 'm'");
+    let m_terms = clouds.per_module.get("m").context("module 'm'")?;
 
     // With weight clamped to max(tokens, 1) = 1, terms should still exist
     let empty_term = m_terms.iter().find(|t| t.term == "empty");
     if let Some(t) = empty_term {
         assert_eq!(t.tf, 1, "zero-token file should use weight of 1");
     }
+    Ok(())
 }
 
 // ── 10. Overall terms sorted by score desc ──────────────────────
@@ -236,13 +241,12 @@ fn overall_terms_sorted_by_score_descending() {
     );
     let clouds = build_topic_clouds(&data);
 
-    for window in clouds.overall.windows(2) {
+    for [prev, next] in clouds.overall.array_windows() {
         assert!(
-            window[0].score >= window[1].score
-                || (window[0].score - window[1].score).abs() < f64::EPSILON,
+            prev.score >= next.score || (prev.score - next.score).abs() < f64::EPSILON,
             "overall terms not sorted by score desc: {} < {}",
-            window[0].score,
-            window[1].score
+            prev.score,
+            next.score
         );
     }
 }
@@ -258,10 +262,9 @@ fn per_module_terms_sorted_by_score_descending() {
     let clouds = build_topic_clouds(&data);
 
     for terms in clouds.per_module.values() {
-        for window in terms.windows(2) {
+        for [prev, next] in terms.array_windows() {
             assert!(
-                window[0].score >= window[1].score
-                    || (window[0].score - window[1].score).abs() < f64::EPSILON,
+                prev.score >= next.score || (prev.score - next.score).abs() < f64::EPSILON,
                 "per-module terms not sorted by score desc"
             );
         }
@@ -271,19 +274,20 @@ fn per_module_terms_sorted_by_score_descending() {
 // ── 12. TOP_K=8 limit applied per module ────────────────────────
 
 #[test]
-fn top_k_limit_applied_per_module() {
+fn top_k_limit_applied_per_module() -> anyhow::Result<()> {
     let rows: Vec<FileRow> = (0..30)
         .map(|i| row(&format!("m/term{i}.rs"), "m", "Rust", (i + 1) * 10))
         .collect();
     let data = export(rows, &[]);
     let clouds = build_topic_clouds(&data);
 
-    let m_terms = clouds.per_module.get("m").expect("module 'm'");
+    let m_terms = clouds.per_module.get("m").context("module 'm'")?;
     assert!(
         m_terms.len() <= 8,
         "per-module terms should be capped at TOP_K=8, got {}",
         m_terms.len()
     );
+    Ok(())
 }
 
 // ── 13. TOP_K=8 limit applied to overall ────────────────────────
@@ -336,7 +340,7 @@ fn idf_formula_correctness() {
 // ── 15. Determinism across multiple runs ────────────────────────
 
 #[test]
-fn multiple_runs_produce_identical_results() {
+fn multiple_runs_produce_identical_results() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("api/handler.rs", "api", "Rust", 100),
@@ -349,15 +353,18 @@ fn multiple_runs_produce_identical_results() {
 
     let results: Vec<TopicClouds> = (0..5).map(|_| build_topic_clouds(&data)).collect();
 
-    for i in 1..5 {
-        assert_eq!(results[0].overall.len(), results[i].overall.len());
-        for (a, b) in results[0].overall.iter().zip(results[i].overall.iter()) {
+    assert_eq!(results.len(), 5);
+    let (first, rest) = results.split_first().context("expected a baseline run")?;
+    for current in rest {
+        assert_eq!(first.overall.len(), current.overall.len());
+        for (a, b) in first.overall.iter().zip(current.overall.iter()) {
             assert_eq!(a.term, b.term);
             assert!((a.score - b.score).abs() < f64::EPSILON);
             assert_eq!(a.tf, b.tf);
             assert_eq!(a.df, b.df);
         }
     }
+    Ok(())
 }
 
 // ── 16. Paths with only stopwords produce no terms ──────────────
@@ -528,7 +535,7 @@ fn single_file_many_segments_truncated() {
 // ── 24. Per-module and overall agree on single-module data ──────
 
 #[test]
-fn single_module_overall_matches_per_module() {
+fn single_module_overall_matches_per_module() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("m/alpha_feature.rs", "m", "Rust", 100),
@@ -538,7 +545,7 @@ fn single_module_overall_matches_per_module() {
     );
     let clouds = build_topic_clouds(&data);
     let overall = &clouds.overall;
-    let per_mod = clouds.per_module.get("m").expect("module 'm'");
+    let per_mod = clouds.per_module.get("m").context("module 'm'")?;
 
     // With single module, overall and per_module should have same terms
     assert_eq!(overall.len(), per_mod.len());
@@ -546,12 +553,13 @@ fn single_module_overall_matches_per_module() {
         assert_eq!(o.term, p.term);
         assert!((o.score - p.score).abs() < f64::EPSILON);
     }
+    Ok(())
 }
 
 // ── 25. Serialization roundtrip preserves per_module keys ───────
 
 #[test]
-fn serialization_preserves_per_module_keys() {
+fn serialization_preserves_per_module_keys() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("alpha/widget.rs", "alpha", "Rust", 50),
@@ -561,10 +569,11 @@ fn serialization_preserves_per_module_keys() {
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    let json = serde_json::to_string(&clouds).unwrap();
-    let back: TopicClouds = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&clouds)?;
+    let back: TopicClouds = serde_json::from_str(&json)?;
 
     let orig_keys: Vec<&String> = clouds.per_module.keys().collect();
     let back_keys: Vec<&String> = back.per_module.keys().collect();
     assert_eq!(orig_keys, back_keys);
+    Ok(())
 }

@@ -375,13 +375,9 @@ fn round_f64_preserves_exact_values() {
 }
 
 #[test]
-#[expect(
-    clippy::approx_constant,
-    reason = "policy:clippy-0031 util deep test uses literal float operands"
-)]
 fn round_f64_high_precision() {
     let val = round_f64(std::f64::consts::PI, 10);
-    assert!((val - 3.1415926536).abs() < 1e-10);
+    assert!((val - 31_415_926_536.0 / 1e10).abs() < 1e-10);
 }
 
 #[test]

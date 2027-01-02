@@ -1,31 +1,35 @@
 //! Deep tests for analysis_explain module: lookup and catalog edge cases.
 
+use super::required_lookup;
 use crate::analysis_explain::{catalog, lookup};
 
 // ── lookup: canonical key content verification ──────────────────────
 
 #[test]
-fn lookup_doc_density_mentions_ratio() {
-    let text = lookup("doc_density").unwrap();
+fn lookup_doc_density_mentions_ratio() -> anyhow::Result<()> {
+    let text = required_lookup("doc_density")?;
     assert!(
         text.contains("Ratio"),
         "doc_density explanation should mention Ratio"
     );
+    Ok(())
 }
 
 #[test]
-fn lookup_verbosity_mentions_bytes() {
-    let text = lookup("verbosity").unwrap();
+fn lookup_verbosity_mentions_bytes() -> anyhow::Result<()> {
+    let text = required_lookup("verbosity")?;
     assert!(text.contains("bytes"), "verbosity should mention bytes");
+    Ok(())
 }
 
 #[test]
-fn lookup_gini_mentions_inequality() {
-    let text = lookup("gini").unwrap();
+fn lookup_gini_mentions_inequality() -> anyhow::Result<()> {
+    let text = required_lookup("gini")?;
     assert!(
         text.to_lowercase().contains("inequality") || text.to_lowercase().contains("concentration"),
         "gini should mention inequality or concentration"
     );
+    Ok(())
 }
 
 #[test]
@@ -35,12 +39,13 @@ fn lookup_cocomo_related_key_is_absent() {
 }
 
 #[test]
-fn lookup_hotspots_mentions_change_frequency() {
-    let text = lookup("hotspots").unwrap();
+fn lookup_hotspots_mentions_change_frequency() -> anyhow::Result<()> {
+    let text = required_lookup("hotspots")?;
     assert!(
         text.to_lowercase().contains("change") || text.to_lowercase().contains("frequency"),
         "hotspots should mention change or frequency"
     );
+    Ok(())
 }
 
 // ── lookup: normalization edge cases ────────────────────────────────
@@ -52,10 +57,11 @@ fn lookup_normalizes_multiple_consecutive_separators() {
 }
 
 #[test]
-fn lookup_normalizes_mixed_case_alias() {
-    let via_alias = lookup("DOCUMENTATION_DENSITY").unwrap();
-    let canonical = lookup("doc_density").unwrap();
+fn lookup_normalizes_mixed_case_alias() -> anyhow::Result<()> {
+    let via_alias = required_lookup("DOCUMENTATION_DENSITY")?;
+    let canonical = required_lookup("doc_density")?;
     assert_eq!(via_alias, canonical);
+    Ok(())
 }
 
 #[test]
@@ -91,42 +97,46 @@ fn lookup_very_long_key_returns_none() {
 // ── lookup: all aliases produce same result as canonical ────────────
 
 #[test]
-fn lookup_all_doc_density_aliases_match_canonical() {
-    let canonical = lookup("doc_density").unwrap();
-    assert_eq!(lookup("documentation_density").unwrap(), canonical);
-    assert_eq!(lookup("docs").unwrap(), canonical);
+fn lookup_all_doc_density_aliases_match_canonical() -> anyhow::Result<()> {
+    let canonical = required_lookup("doc_density")?;
+    assert_eq!(required_lookup("documentation_density")?, canonical);
+    assert_eq!(required_lookup("docs")?, canonical);
+    Ok(())
 }
 
 #[test]
-fn lookup_all_context_window_fit_aliases_match() {
-    let canonical = lookup("context_window_fit").unwrap();
-    assert_eq!(lookup("window_fit").unwrap(), canonical);
-    assert_eq!(lookup("context_fit").unwrap(), canonical);
+fn lookup_all_context_window_fit_aliases_match() -> anyhow::Result<()> {
+    let canonical = required_lookup("context_window_fit")?;
+    assert_eq!(required_lookup("window_fit")?, canonical);
+    assert_eq!(required_lookup("context_fit")?, canonical);
+    Ok(())
 }
 
 #[test]
-fn lookup_all_code_age_aliases_match() {
-    let canonical = lookup("code_age_distribution").unwrap();
-    assert_eq!(lookup("code_age").unwrap(), canonical);
-    assert_eq!(lookup("age_buckets").unwrap(), canonical);
+fn lookup_all_code_age_aliases_match() -> anyhow::Result<()> {
+    let canonical = required_lookup("code_age_distribution")?;
+    assert_eq!(required_lookup("code_age")?, canonical);
+    assert_eq!(required_lookup("age_buckets")?, canonical);
+    Ok(())
 }
 
 // ── lookup: output format invariants ────────────────────────────────
 
 #[test]
-fn lookup_output_never_has_trailing_newline() {
+fn lookup_output_never_has_trailing_newline() -> anyhow::Result<()> {
     let keys = ["doc_density", "gini", "halstead", "archetype"];
     for key in keys {
-        let text = lookup(key).unwrap();
+        let text = required_lookup(key)?;
         assert!(
             !text.ends_with('\n'),
             "lookup({key}) should not end with newline"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn lookup_output_contains_exactly_one_colon_space_separator() {
+fn lookup_output_contains_exactly_one_colon_space_separator() -> anyhow::Result<()> {
     let keys = [
         "doc_density",
         "whitespace_ratio",
@@ -135,7 +145,7 @@ fn lookup_output_contains_exactly_one_colon_space_separator() {
         "hotspots",
     ];
     for key in keys {
-        let text = lookup(key).unwrap();
+        let text = required_lookup(key)?;
         let parts: Vec<&str> = text.splitn(2, ": ").collect();
         assert_eq!(parts.len(), 2, "'{key}' output should split into 2 parts");
         assert!(
@@ -144,10 +154,11 @@ fn lookup_output_contains_exactly_one_colon_space_separator() {
         );
         assert!(!parts[1].is_empty(), "summary part should not be empty");
     }
+    Ok(())
 }
 
 #[test]
-fn lookup_summaries_end_with_period() {
+fn lookup_summaries_end_with_period() -> anyhow::Result<()> {
     let keys = [
         "doc_density",
         "whitespace_ratio",
@@ -159,13 +170,17 @@ fn lookup_summaries_end_with_period() {
         "coupling",
     ];
     for key in keys {
-        let text = lookup(key).unwrap();
-        let summary = text.split_once(": ").unwrap().1;
+        let text = required_lookup(key)?;
+        let summary = text
+            .split_once(": ")
+            .ok_or_else(|| anyhow::anyhow!("expected a canonical key and summary"))?
+            .1;
         assert!(
             summary.ends_with('.'),
             "summary for '{key}' should end with period, got: {summary}"
         );
     }
+    Ok(())
 }
 
 // ── catalog: structure and content ──────────────────────────────────
@@ -196,10 +211,14 @@ fn catalog_every_key_is_resolvable_via_lookup() {
 }
 
 #[test]
-fn catalog_header_is_exactly_one_line() {
+fn catalog_header_is_exactly_one_line() -> anyhow::Result<()> {
     let text = catalog();
-    let first_line = text.lines().next().unwrap();
+    let first_line = text
+        .lines()
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("expected at least one line"))?;
     assert_eq!(first_line, "Available metric/finding keys:");
+    Ok(())
 }
 
 #[test]
@@ -223,7 +242,7 @@ fn catalog_is_idempotent() {
 // ── Cross-cutting: lookup vs catalog consistency ────────────────────
 
 #[test]
-fn every_lookupable_canonical_key_appears_in_catalog() {
+fn every_lookupable_canonical_key_appears_in_catalog() -> anyhow::Result<()> {
     let text = catalog();
     let catalog_keys: Vec<&str> = text
         .lines()
@@ -238,10 +257,11 @@ fn every_lookupable_canonical_key_appears_in_catalog() {
             result.is_some(),
             "catalog key '{key}' should resolve via lookup"
         );
-        let text = result.unwrap();
+        let text = result.ok_or_else(|| anyhow::anyhow!("metric lookup should succeed"))?;
         assert!(
             text.starts_with(&format!("{key}:")),
             "lookup for catalog key '{key}' should start with '{key}:'"
         );
     }
+    Ok(())
 }

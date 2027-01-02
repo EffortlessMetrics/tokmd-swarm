@@ -2,6 +2,7 @@
 //! lang purity, top offenders, and test density edge cases.
 
 use crate::derived::derive_report;
+use anyhow::Context;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
@@ -150,18 +151,23 @@ mod lang_purity {
     }
 
     #[test]
-    fn given_mixed_lang_module_then_purity_reflects_dominant() {
+    fn given_mixed_lang_module_then_purity_reflects_dominant() -> anyhow::Result<()> {
         let rows = vec![
             make_row("src/lib.rs", "src", "Rust", 300, 0, 0, 12000, 2400),
             make_row("src/helper.py", "src", "Python", 100, 0, 0, 4000, 800),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.lang_purity.rows.len(), 1);
-        let row = &report.lang_purity.rows[0];
+        let row = report
+            .lang_purity
+            .rows
+            .first()
+            .context("missing purity row")?;
         assert_eq!(row.lang_count, 2);
         assert_eq!(row.dominant_lang, "Rust");
         // Rust: 300 lines, Python: 100 lines → 300/400 = 0.75
         assert_eq!(row.dominant_pct, 0.75);
+        Ok(())
     }
 
     #[test]

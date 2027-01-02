@@ -7,7 +7,12 @@
 //! determinism and independence.
 
 mod common;
+#[path = "support/export_jsonl.rs"]
+mod export_jsonl;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
 
+use anyhow::Context;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use serde_json::Value;
@@ -19,40 +24,35 @@ use tempfile::tempdir;
 
 /// Build a `Command` pointing at the compiled `tokmd` binary.
 fn tokmd() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-}
-
-/// Build a `Command` running against the shared hermetic fixture root.
-fn tokmd_fixture() -> Command {
-    let mut cmd = tokmd();
-    cmd.current_dir(common::fixture_root());
-    cmd
+    Command::from_std(receipt_cmd::command(common::fixture_root()))
 }
 
 /// Create a temp directory with `.git` marker so the `ignore` crate honours rules.
-fn hermetic_dir() -> tempfile::TempDir {
-    let dir = tempdir().expect("create temp dir");
-    std::fs::create_dir_all(dir.path().join(".git")).expect("create .git marker");
-    dir
+fn hermetic_dir() -> anyhow::Result<tempfile::TempDir> {
+    let dir = tempdir().context("create temp dir")?;
+    std::fs::create_dir_all(dir.path().join(".git")).context("create .git marker")?;
+    Ok(dir)
 }
 
 /// Write a file into `dir`.
-fn write_file(dir: &std::path::Path, name: &str, body: &str) {
+fn write_file(dir: &std::path::Path, name: &str, body: &str) -> anyhow::Result<()> {
     if let Some(parent) = dir.join(name).parent() {
-        std::fs::create_dir_all(parent).unwrap();
+        std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(dir.join(name), body).unwrap();
+    std::fs::write(dir.join(name), body)?;
+
+    Ok(())
 }
 
 /// Run tokmd with args, assert success, parse JSON.
-fn run_json(dir: &std::path::Path, args: &[&str]) -> Value {
+fn run_json(dir: &std::path::Path, args: &[&str]) -> anyhow::Result<Value> {
     let output = tokmd()
         .args(args)
         .current_dir(dir)
         .output()
-        .expect("run tokmd");
+        .context("run tokmd")?;
     assert!(output.status.success(), "tokmd failed: {:?}", output.status);
-    serde_json::from_slice(&output.stdout).expect("valid JSON")
+    serde_json::from_slice(&output.stdout).context("valid JSON")
 }
 
 // ===========================================================================
@@ -60,32 +60,52 @@ fn run_json(dir: &std::path::Path, args: &[&str]) -> Value {
 // ===========================================================================
 
 #[test]
-fn given_rust_project_when_lang_json_then_receipt_has_rust_with_code_gt_zero() {
+fn given_rust_project_when_lang_json_then_receipt_has_rust_with_code_gt_zero() -> anyhow::Result<()>
+{
     // Given: a directory with Cargo.toml and src/main.rs
-    let dir = hermetic_dir();
+    let dir = hermetic_dir()?;
     write_file(
         dir.path(),
         "Cargo.toml",
         "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-    );
+    )?;
     write_file(
         dir.path(),
         "src/main.rs",
         "fn main() {\n    println!(\"hello\");\n}\n",
-    );
+    )?;
 
     // When: `tokmd lang --format json`
-    let json = run_json(dir.path(), &["lang", "--format", "json"]);
+    let json = run_json(dir.path(), &["lang", "--format", "json"])?;
 
     // Then: receipt contains Rust and total code lines > 0
-    let rows = json["rows"].as_array().expect("rows array");
-    let langs: Vec<&str> = rows.iter().filter_map(|r| r["lang"].as_str()).collect();
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows array")?;
+    let langs: Vec<&str> = rows
+        .iter()
+        .map(|r| {
+            r.get("lang")
+                .and_then(serde_json::Value::as_str)
+                .context("missing lang")
+        })
+        .collect::<anyhow::Result<_>>()?;
     assert!(langs.contains(&"Rust"), "should contain Rust: {langs:?}");
-    let total_code = json["total"]["code"].as_u64().unwrap_or(0);
+    let total_code = json
+        .get("total")
+        .context("missing total")?
+        .get("code")
+        .context("missing code")?
+        .as_u64()
+        .context("expected code count")?;
     assert!(
         total_code > 0,
         "total code lines should be > 0, got {total_code}"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -93,23 +113,35 @@ fn given_rust_project_when_lang_json_then_receipt_has_rust_with_code_gt_zero() {
 // ===========================================================================
 
 #[test]
-fn given_multi_lang_project_when_lang_json_then_all_languages_present_sorted_desc() {
+fn given_multi_lang_project_when_lang_json_then_all_languages_present_sorted_desc()
+-> anyhow::Result<()> {
     // Given: a directory with .rs, .py, .js files
-    let dir = hermetic_dir();
+    let dir = hermetic_dir()?;
     write_file(
         dir.path(),
         "main.rs",
         "fn main() {\n    let a = 1;\n    let b = 2;\n    let c = 3;\n}\n",
-    );
-    write_file(dir.path(), "app.py", "x = 1\n");
-    write_file(dir.path(), "index.js", "let y = 2;\n");
+    )?;
+    write_file(dir.path(), "app.py", "x = 1\n")?;
+    write_file(dir.path(), "index.js", "let y = 2;\n")?;
 
     // When: `tokmd lang --format json`
-    let json = run_json(dir.path(), &["lang", "--format", "json"]);
+    let json = run_json(dir.path(), &["lang", "--format", "json"])?;
 
     // Then: rows for Rust, Python, JavaScript
-    let rows = json["rows"].as_array().expect("rows array");
-    let langs: Vec<&str> = rows.iter().filter_map(|r| r["lang"].as_str()).collect();
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows array")?;
+    let langs: Vec<&str> = rows
+        .iter()
+        .map(|r| {
+            r.get("lang")
+                .and_then(serde_json::Value::as_str)
+                .context("missing lang")
+        })
+        .collect::<anyhow::Result<_>>()?;
     assert!(langs.contains(&"Rust"), "missing Rust: {langs:?}");
     assert!(langs.contains(&"Python"), "missing Python: {langs:?}");
     assert!(
@@ -118,13 +150,22 @@ fn given_multi_lang_project_when_lang_json_then_all_languages_present_sorted_des
     );
 
     // And: sorted descending by code lines
-    let codes: Vec<u64> = rows.iter().filter_map(|r| r["code"].as_u64()).collect();
+    let codes: Vec<u64> = rows
+        .iter()
+        .map(|r| {
+            r.get("code")
+                .and_then(serde_json::Value::as_u64)
+                .context("missing code")
+        })
+        .collect::<anyhow::Result<_>>()?;
     for w in codes.windows(2) {
         assert!(
             w[0] >= w[1],
             "rows should be sorted desc by code: {codes:?}"
         );
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -132,21 +173,32 @@ fn given_multi_lang_project_when_lang_json_then_all_languages_present_sorted_des
 // ===========================================================================
 
 #[test]
-fn given_nested_dirs_when_module_depth1_then_modules_listed() {
+fn given_nested_dirs_when_module_depth1_then_modules_listed() -> anyhow::Result<()> {
     // Given: a directory with foo/bar.rs and baz/qux.rs
-    let dir = hermetic_dir();
-    write_file(dir.path(), "foo/bar.rs", "fn bar() { let x = 1; }\n");
-    write_file(dir.path(), "baz/qux.rs", "fn qux() { let y = 2; }\n");
+    let dir = hermetic_dir()?;
+    write_file(dir.path(), "foo/bar.rs", "fn bar() { let x = 1; }\n")?;
+    write_file(dir.path(), "baz/qux.rs", "fn qux() { let y = 2; }\n")?;
 
     // When: `tokmd module --format json --module-depth 1`
     let json = run_json(
         dir.path(),
         &["module", "--format", "json", "--module-depth", "1"],
-    );
+    )?;
 
     // Then: modules for foo and baz
-    let rows = json["rows"].as_array().expect("rows array");
-    let modules: Vec<&str> = rows.iter().filter_map(|r| r["module"].as_str()).collect();
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows array")?;
+    let modules: Vec<&str> = rows
+        .iter()
+        .map(|r| {
+            r.get("module")
+                .and_then(serde_json::Value::as_str)
+                .context("missing module")
+        })
+        .collect::<anyhow::Result<_>>()?;
     assert!(
         modules.iter().any(|m| m.contains("foo")),
         "should have foo module: {modules:?}"
@@ -155,6 +207,8 @@ fn given_nested_dirs_when_module_depth1_then_modules_listed() {
         modules.iter().any(|m| m.contains("baz")),
         "should have baz module: {modules:?}"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -162,40 +216,39 @@ fn given_nested_dirs_when_module_depth1_then_modules_listed() {
 // ===========================================================================
 
 #[test]
-fn given_multiple_files_when_export_jsonl_then_each_line_valid_json_with_fields() {
+fn given_multiple_files_when_export_jsonl_then_each_line_valid_json_with_fields()
+-> anyhow::Result<()> {
     // Given: a directory with multiple files
-    let dir = hermetic_dir();
-    write_file(dir.path(), "alpha.rs", "fn a() { let x = 1; }\n");
-    write_file(dir.path(), "beta.rs", "fn b() { let y = 2; }\n");
-    write_file(dir.path(), "gamma.rs", "fn g() { let z = 3; }\n");
+    let dir = hermetic_dir()?;
+    write_file(dir.path(), "alpha.rs", "fn a() { let x = 1; }\n")?;
+    write_file(dir.path(), "beta.rs", "fn b() { let y = 2; }\n")?;
+    write_file(dir.path(), "gamma.rs", "fn g() { let z = 3; }\n")?;
 
     // When: `tokmd export --format jsonl`
     let output = tokmd()
         .args(["export", "--format", "jsonl"])
         .current_dir(dir.path())
         .output()
-        .expect("run tokmd");
+        .context("run tokmd")?;
 
     // Then: each line is valid JSON with path, language, code fields
     assert!(output.status.success());
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let lines: Vec<&str> = stdout.lines().filter(|l| !l.trim().is_empty()).collect();
-    assert!(
-        lines.len() >= 2,
-        "should have meta + data lines, got {}",
-        lines.len()
-    );
-
-    for (i, line) in lines.iter().enumerate() {
-        let v: Value = serde_json::from_str(line)
-            .unwrap_or_else(|e| panic!("line {} not valid JSON: {e}", i + 1));
-        // Data rows (after meta) should have path, lang, code
-        if v.get("schema_version").is_none() {
-            assert!(v["path"].is_string(), "line {}: missing path", i + 1);
-            assert!(v["lang"].is_string(), "line {}: missing lang", i + 1);
-            assert!(v["code"].is_number(), "line {}: missing code", i + 1);
-        }
+    let rows = export_jsonl::rows(std::str::from_utf8(&output.stdout)?)?;
+    let mut paths = Vec::new();
+    for row in &rows {
+        assert_eq!(row.get("kind").and_then(Value::as_str), Some("parent"));
+        assert_eq!(row.get("lang").and_then(Value::as_str), Some("Rust"));
+        assert_eq!(row.get("code").and_then(Value::as_u64), Some(1));
+        paths.push(
+            row.get("path")
+                .and_then(Value::as_str)
+                .context("missing path")?,
+        );
     }
+    paths.sort_unstable();
+    assert_eq!(paths, ["alpha.rs", "beta.rs", "gamma.rs"]);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -203,34 +256,44 @@ fn given_multiple_files_when_export_jsonl_then_each_line_valid_json_with_fields(
 // ===========================================================================
 
 #[test]
-fn given_small_project_when_context_json_budget_then_tokens_within_budget() {
+fn given_small_project_when_context_json_budget_then_tokens_within_budget() -> anyhow::Result<()> {
     // Given: a small project with a few files
-    let dir = hermetic_dir();
+    let dir = hermetic_dir()?;
     write_file(
         dir.path(),
         "lib.rs",
         "pub fn add(a: i32, b: i32) -> i32 { a + b }\n",
-    );
+    )?;
     write_file(
         dir.path(),
         "util.rs",
         "pub fn sub(a: i32, b: i32) -> i32 { a - b }\n",
-    );
+    )?;
 
     // When: `tokmd context --mode json --budget 10000`
     let json = run_json(
         dir.path(),
         &["context", "--mode", "json", "--budget", "10000"],
-    );
+    )?;
 
     // Then: total tokens in context <= 10000
-    let used = json["used_tokens"].as_u64().expect("used_tokens");
-    let budget = json["budget_tokens"].as_u64().expect("budget_tokens");
+    let used = json
+        .get("used_tokens")
+        .context("missing used_tokens")?
+        .as_u64()
+        .context("used_tokens")?;
+    let budget = json
+        .get("budget_tokens")
+        .context("missing budget_tokens")?
+        .as_u64()
+        .context("budget_tokens")?;
     assert!(used <= 10000, "used_tokens ({used}) should be <= 10000");
     assert_eq!(
         budget, 10000,
         "budget_tokens should reflect requested budget"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -242,7 +305,7 @@ fn given_source_code_when_badge_then_valid_svg_output() {
     // Given: a directory with source code
     // When: `tokmd badge`
     // Then: valid SVG output containing <svg
-    tokmd_fixture()
+    tokmd()
         .args(["badge", "--metric", "lines"])
         .assert()
         .success()
@@ -254,13 +317,13 @@ fn given_source_code_when_badge_then_valid_svg_output() {
 // ===========================================================================
 
 #[test]
-fn given_source_when_analyze_receipt_then_derived_metrics_present() {
+fn given_source_when_analyze_receipt_then_derived_metrics_present() -> anyhow::Result<()> {
     // Given: a directory with source code
     // When: `tokmd analyze --format json --preset receipt`
     let json = run_json(
         common::fixture_root(),
         &["analyze", "--preset", "receipt", "--format", "json"],
-    );
+    )?;
 
     // Then: derived metrics including density and distribution
     assert_eq!(json["mode"], "analysis", "mode should be 'analysis'");
@@ -270,6 +333,8 @@ fn given_source_when_analyze_receipt_then_derived_metrics_present() {
         json["schema_version"].is_number(),
         "should have schema_version"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -277,10 +342,10 @@ fn given_source_when_analyze_receipt_then_derived_metrics_present() {
 // ===========================================================================
 
 #[test]
-fn given_exclude_when_check_ignore_then_explains_ignored() {
+fn given_exclude_when_check_ignore_then_explains_ignored() -> anyhow::Result<()> {
     // Given: a directory with a source file and an --exclude pattern
-    let dir = hermetic_dir();
-    write_file(dir.path(), "ignored_file.rs", "fn f() { let x = 1; }\n");
+    let dir = hermetic_dir()?;
+    write_file(dir.path(), "ignored_file.rs", "fn f() { let x = 1; }\n")?;
 
     // When: `tokmd --exclude ignored_file.rs check-ignore ignored_file.rs`
     // Then: output explains the file is ignored
@@ -295,6 +360,8 @@ fn given_exclude_when_check_ignore_then_explains_ignored() {
         .assert()
         .success()
         .stdout(predicate::str::contains("ignored"));
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -302,18 +369,24 @@ fn given_exclude_when_check_ignore_then_explains_ignored() {
 // ===========================================================================
 
 #[test]
-fn given_rust_only_when_lang_json_then_no_other_languages() {
+fn given_rust_only_when_lang_json_then_no_other_languages() -> anyhow::Result<()> {
     // Given: a directory with only Rust files
-    let dir = hermetic_dir();
-    write_file(dir.path(), "main.rs", "fn main() { let x = 1; }\n");
+    let dir = hermetic_dir()?;
+    write_file(dir.path(), "main.rs", "fn main() { let x = 1; }\n")?;
 
     // When: `tokmd lang --format json`
-    let json = run_json(dir.path(), &["lang", "--format", "json"]);
+    let json = run_json(dir.path(), &["lang", "--format", "json"])?;
 
     // Then: only Rust appears
-    let rows = json["rows"].as_array().expect("rows");
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows")?;
     assert_eq!(rows.len(), 1, "should have exactly one language row");
     assert_eq!(rows[0]["lang"], "Rust");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -321,16 +394,22 @@ fn given_rust_only_when_lang_json_then_no_other_languages() {
 // ===========================================================================
 
 #[test]
-fn given_empty_dir_when_lang_json_then_empty_rows() {
+fn given_empty_dir_when_lang_json_then_empty_rows() -> anyhow::Result<()> {
     // Given: an empty directory
-    let dir = hermetic_dir();
+    let dir = hermetic_dir()?;
 
     // When: `tokmd lang --format json`
-    let json = run_json(dir.path(), &["lang", "--format", "json"]);
+    let json = run_json(dir.path(), &["lang", "--format", "json"])?;
 
     // Then: valid receipt with empty rows
-    let rows = json["rows"].as_array().expect("rows");
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows")?;
     assert!(rows.is_empty(), "empty dir should produce empty rows");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -338,22 +417,28 @@ fn given_empty_dir_when_lang_json_then_empty_rows() {
 // ===========================================================================
 
 #[test]
-fn given_files_when_export_json_then_rows_have_path_and_code() {
+fn given_files_when_export_json_then_rows_have_path_and_code() -> anyhow::Result<()> {
     // Given: several source files
-    let dir = hermetic_dir();
-    write_file(dir.path(), "a.rs", "fn a() { let x = 1; }\n");
-    write_file(dir.path(), "b.rs", "fn b() { let y = 2; }\n");
+    let dir = hermetic_dir()?;
+    write_file(dir.path(), "a.rs", "fn a() { let x = 1; }\n")?;
+    write_file(dir.path(), "b.rs", "fn b() { let y = 2; }\n")?;
 
     // When: `tokmd export --format json`
-    let json = run_json(dir.path(), &["export", "--format", "json"]);
+    let json = run_json(dir.path(), &["export", "--format", "json"])?;
 
     // Then: each row has path and code count
-    let rows = json["rows"].as_array().expect("rows");
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows")?;
     assert!(!rows.is_empty());
     for row in rows {
         assert!(row["path"].is_string(), "row should have path");
         assert!(row["code"].is_number(), "row should have code");
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -361,13 +446,15 @@ fn given_files_when_export_json_then_rows_have_path_and_code() {
 // ===========================================================================
 
 #[test]
-fn given_project_when_lang_json_then_mode_is_lang() {
+fn given_project_when_lang_json_then_mode_is_lang() -> anyhow::Result<()> {
     // Given: fixture root with source files
     // When: `tokmd lang --format json`
-    let json = run_json(common::fixture_root(), &["lang", "--format", "json"]);
+    let json = run_json(common::fixture_root(), &["lang", "--format", "json"])?;
 
     // Then: mode is "lang"
     assert_eq!(json["mode"], "lang");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -375,17 +462,19 @@ fn given_project_when_lang_json_then_mode_is_lang() {
 // ===========================================================================
 
 #[test]
-fn given_project_when_module_json_then_total_has_code() {
+fn given_project_when_module_json_then_total_has_code() -> anyhow::Result<()> {
     // Given: project with source files
-    let dir = hermetic_dir();
-    write_file(dir.path(), "src/lib.rs", "pub fn f() { let x = 1; }\n");
+    let dir = hermetic_dir()?;
+    write_file(dir.path(), "src/lib.rs", "pub fn f() { let x = 1; }\n")?;
 
     // When: `tokmd module --format json`
-    let json = run_json(dir.path(), &["module", "--format", "json"]);
+    let json = run_json(dir.path(), &["module", "--format", "json"])?;
 
     // Then: total object with code count
     assert!(json["total"].is_object(), "should have total");
     assert!(json["total"]["code"].is_number(), "total should have code");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -393,21 +482,25 @@ fn given_project_when_module_json_then_total_has_code() {
 // ===========================================================================
 
 #[test]
-fn given_project_when_lang_json_then_has_schema_version() {
-    let json = run_json(common::fixture_root(), &["lang", "--format", "json"]);
+fn given_project_when_lang_json_then_has_schema_version() -> anyhow::Result<()> {
+    let json = run_json(common::fixture_root(), &["lang", "--format", "json"])?;
     assert!(
         json["schema_version"].is_number(),
         "should have schema_version"
     );
+
+    Ok(())
 }
 
 #[test]
-fn given_project_when_export_json_then_has_schema_version() {
-    let json = run_json(common::fixture_root(), &["export", "--format", "json"]);
+fn given_project_when_export_json_then_has_schema_version() -> anyhow::Result<()> {
+    let json = run_json(common::fixture_root(), &["export", "--format", "json"])?;
     assert!(
         json["schema_version"].is_number(),
         "should have schema_version"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -415,27 +508,37 @@ fn given_project_when_export_json_then_has_schema_version() {
 // ===========================================================================
 
 #[test]
-fn given_same_input_when_lang_json_twice_then_rows_identical() {
+fn given_same_input_when_lang_json_twice_then_rows_identical() -> anyhow::Result<()> {
     // Given: a fixed project
-    let dir = hermetic_dir();
+    let dir = hermetic_dir()?;
     write_file(
         dir.path(),
         "lib.rs",
         "pub fn add(a: i32, b: i32) -> i32 { a + b }\n",
-    );
-    write_file(dir.path(), "main.rs", "fn main() { println!(\"hi\"); }\n");
+    )?;
+    write_file(dir.path(), "main.rs", "fn main() { println!(\"hi\"); }\n")?;
 
     // When: run twice
-    let run = || -> String {
-        let json = run_json(dir.path(), &["lang", "--format", "json"]);
-        serde_json::to_string(&json["rows"]).unwrap()
+    let run = || -> anyhow::Result<String> {
+        let json = run_json(dir.path(), &["lang", "--format", "json"])?;
+        let rows = json.get("rows").context("missing rows")?;
+        let entries = rows.as_array().context("expected language rows")?;
+        let [rust] = entries.as_slice() else {
+            anyhow::bail!("expected one Rust row: {entries:?}")
+        };
+        assert_eq!(rust.get("lang").and_then(Value::as_str), Some("Rust"));
+        assert_eq!(rust.get("files").and_then(Value::as_u64), Some(2));
+        assert_eq!(rust.get("code").and_then(Value::as_u64), Some(2));
+        serde_json::to_string(rows).context("serialize rows")
     };
 
-    let first = run();
-    let second = run();
+    let first = run()?;
+    let second = run()?;
 
     // Then: row data is identical
     assert_eq!(first, second, "deterministic: rows must match across runs");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -443,18 +546,18 @@ fn given_same_input_when_lang_json_twice_then_rows_identical() {
 // ===========================================================================
 
 #[test]
-fn given_exclude_flag_when_export_then_excluded_files_absent() {
+fn given_exclude_flag_when_export_then_excluded_files_absent() -> anyhow::Result<()> {
     // Given: Rust and Python files
-    let dir = hermetic_dir();
-    write_file(dir.path(), "main.rs", "fn main() { let x = 1; }\n");
-    write_file(dir.path(), "script.py", "print('hi')\n");
+    let dir = hermetic_dir()?;
+    write_file(dir.path(), "main.rs", "fn main() { let x = 1; }\n")?;
+    write_file(dir.path(), "script.py", "print('hi')\n")?;
 
     // When: `tokmd --exclude *.py export --format json`
     let output = tokmd()
         .args(["--exclude", "*.py", "export", "--format", "json"])
         .current_dir(dir.path())
         .output()
-        .expect("run");
+        .context("run tokmd")?;
 
     // Then: Python file absent, Rust file present
     assert!(output.status.success());
@@ -464,6 +567,8 @@ fn given_exclude_flag_when_export_then_excluded_files_absent() {
         "script.py should be excluded"
     );
     assert!(stdout.contains("main.rs"), "main.rs should remain");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -471,18 +576,18 @@ fn given_exclude_flag_when_export_then_excluded_files_absent() {
 // ===========================================================================
 
 #[test]
-fn given_hidden_file_when_default_scan_then_hidden_excluded() {
+fn given_hidden_file_when_default_scan_then_hidden_excluded() -> anyhow::Result<()> {
     // Given: a visible file and a hidden file
-    let dir = hermetic_dir();
-    write_file(dir.path(), "visible.rs", "fn vis() { let x = 1; }\n");
-    write_file(dir.path(), ".hidden.rs", "fn hid() { let y = 2; }\n");
+    let dir = hermetic_dir()?;
+    write_file(dir.path(), "visible.rs", "fn vis() { let x = 1; }\n")?;
+    write_file(dir.path(), ".hidden.rs", "fn hid() { let y = 2; }\n")?;
 
     // When: `tokmd export --format json`
     let output = tokmd()
         .args(["export", "--format", "json"])
         .current_dir(dir.path())
         .output()
-        .expect("run");
+        .context("run tokmd")?;
 
     // Then: hidden file absent
     assert!(output.status.success());
@@ -492,6 +597,8 @@ fn given_hidden_file_when_default_scan_then_hidden_excluded() {
         "hidden file should be excluded"
     );
     assert!(stdout.contains("visible.rs"), "visible file should remain");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -499,9 +606,9 @@ fn given_hidden_file_when_default_scan_then_hidden_excluded() {
 // ===========================================================================
 
 #[test]
-fn given_source_when_badge_tokens_then_svg() {
-    let dir = hermetic_dir();
-    write_file(dir.path(), "lib.rs", "pub fn f() { let x = 1; }\n");
+fn given_source_when_badge_tokens_then_svg() -> anyhow::Result<()> {
+    let dir = hermetic_dir()?;
+    write_file(dir.path(), "lib.rs", "pub fn f() { let x = 1; }\n")?;
 
     tokmd()
         .args(["badge", "--metric", "tokens"])
@@ -509,6 +616,8 @@ fn given_source_when_badge_tokens_then_svg() {
         .assert()
         .success()
         .stdout(predicate::str::contains("<svg"));
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -516,10 +625,10 @@ fn given_source_when_badge_tokens_then_svg() {
 // ===========================================================================
 
 #[test]
-fn given_files_when_context_list_then_outputs_file_paths() {
+fn given_files_when_context_list_then_outputs_file_paths() -> anyhow::Result<()> {
     // Given: project with files
-    let dir = hermetic_dir();
-    write_file(dir.path(), "main.rs", "fn main() { let x = 1; }\n");
+    let dir = hermetic_dir()?;
+    write_file(dir.path(), "main.rs", "fn main() { let x = 1; }\n")?;
 
     // When: `tokmd context --mode list`
     tokmd()
@@ -528,6 +637,8 @@ fn given_files_when_context_list_then_outputs_file_paths() {
         .assert()
         .success()
         .stdout(predicate::str::contains("main.rs"));
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -535,9 +646,9 @@ fn given_files_when_context_list_then_outputs_file_paths() {
 // ===========================================================================
 
 #[test]
-fn given_empty_dir_when_init_then_tokeignore_created() {
+fn given_empty_dir_when_init_then_tokeignore_created() -> anyhow::Result<()> {
     // Given: an empty directory
-    let dir = hermetic_dir();
+    let dir = hermetic_dir()?;
 
     // When: `tokmd init`
     tokmd()
@@ -551,6 +662,8 @@ fn given_empty_dir_when_init_then_tokeignore_created() {
         dir.path().join(".tokeignore").exists(),
         ".tokeignore should be created"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -558,13 +671,13 @@ fn given_empty_dir_when_init_then_tokeignore_created() {
 // ===========================================================================
 
 #[test]
-fn given_project_when_lang_tsv_then_tab_separated_header() {
+fn given_project_when_lang_tsv_then_tab_separated_header() -> anyhow::Result<()> {
     // Given: fixture root
     // When: `tokmd lang --format tsv`
-    let output = tokmd_fixture()
+    let output = tokmd()
         .args(["lang", "--format", "tsv"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
 
     // Then: output contains tab-separated header
     assert!(output.status.success());
@@ -574,6 +687,8 @@ fn given_project_when_lang_tsv_then_tab_separated_header() {
         stdout.contains("Lang\tCode\tLines"),
         "TSV should have header"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -581,12 +696,14 @@ fn given_project_when_lang_tsv_then_tab_separated_header() {
 // ===========================================================================
 
 #[test]
-fn given_version_flag_when_run_then_semver_shown() {
+fn given_version_flag_when_run_then_semver_shown() -> anyhow::Result<()> {
     tokmd()
         .arg("--version")
         .assert()
         .success()
-        .stdout(predicate::str::is_match(r"\d+\.\d+\.\d+").unwrap());
+        .stdout(predicate::str::is_match(r"\d+\.\d+\.\d+")?);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -594,17 +711,19 @@ fn given_version_flag_when_run_then_semver_shown() {
 // ===========================================================================
 
 #[test]
-fn given_tools_openai_when_run_then_valid_schema_json() {
+fn given_tools_openai_when_run_then_valid_schema_json() -> anyhow::Result<()> {
     // When: `tokmd tools --format openai`
-    let output = tokmd_fixture()
+    let output = tokmd()
         .args(["tools", "--format", "openai"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
 
     // Then: valid JSON with functions key
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json.get("functions").is_some(), "should have functions key");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -625,12 +744,12 @@ fn given_bash_shell_when_completions_then_script_output() {
 // ===========================================================================
 
 #[test]
-fn given_gitignored_file_when_no_ignore_vcs_then_visible() {
+fn given_gitignored_file_when_no_ignore_vcs_then_visible() -> anyhow::Result<()> {
     // Given: a project with .gitignore that hides a file
-    let dir = hermetic_dir();
-    write_file(dir.path(), ".gitignore", "secret.rs\n");
-    write_file(dir.path(), "secret.rs", "fn secret() { let x = 1; }\n");
-    write_file(dir.path(), "public.rs", "fn public() { let y = 2; }\n");
+    let dir = hermetic_dir()?;
+    write_file(dir.path(), ".gitignore", "secret.rs\n")?;
+    write_file(dir.path(), "secret.rs", "fn secret() { let x = 1; }\n")?;
+    write_file(dir.path(), "public.rs", "fn public() { let y = 2; }\n")?;
 
     // When: `tokmd --no-ignore-vcs export`
     tokmd()
@@ -639,6 +758,8 @@ fn given_gitignored_file_when_no_ignore_vcs_then_visible() {
         .assert()
         .success()
         .stdout(predicate::str::contains("secret.rs"));
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -646,12 +767,12 @@ fn given_gitignored_file_when_no_ignore_vcs_then_visible() {
 // ===========================================================================
 
 #[test]
-fn given_multiple_excludes_when_lang_then_all_patterns_applied() {
+fn given_multiple_excludes_when_lang_then_all_patterns_applied() -> anyhow::Result<()> {
     // Given: Rust, Python, and JavaScript files
-    let dir = hermetic_dir();
-    write_file(dir.path(), "main.rs", "fn main() { let x = 1; }\n");
-    write_file(dir.path(), "app.py", "x = 1\n");
-    write_file(dir.path(), "index.js", "let y = 2;\n");
+    let dir = hermetic_dir()?;
+    write_file(dir.path(), "main.rs", "fn main() { let x = 1; }\n")?;
+    write_file(dir.path(), "app.py", "x = 1\n")?;
+    write_file(dir.path(), "index.js", "let y = 2;\n")?;
 
     // When: exclude both .rs and .py
     let json = run_json(
@@ -665,11 +786,22 @@ fn given_multiple_excludes_when_lang_then_all_patterns_applied() {
             "--format",
             "json",
         ],
-    );
+    )?;
 
     // Then: only JavaScript remains
-    let rows = json["rows"].as_array().unwrap();
-    let langs: Vec<&str> = rows.iter().filter_map(|r| r["lang"].as_str()).collect();
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected an array")?;
+    let langs: Vec<&str> = rows
+        .iter()
+        .map(|r| {
+            r.get("lang")
+                .and_then(serde_json::Value::as_str)
+                .context("missing lang")
+        })
+        .collect::<anyhow::Result<_>>()?;
     assert!(
         !langs.contains(&"Rust"),
         "Rust should be excluded: {langs:?}"
@@ -682,6 +814,8 @@ fn given_multiple_excludes_when_lang_then_all_patterns_applied() {
         langs.contains(&"JavaScript"),
         "JavaScript should remain: {langs:?}"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -689,26 +823,36 @@ fn given_multiple_excludes_when_lang_then_all_patterns_applied() {
 // ===========================================================================
 
 #[test]
-fn given_project_when_context_tight_budget_then_used_le_budget() {
+fn given_project_when_context_tight_budget_then_used_le_budget() -> anyhow::Result<()> {
     // Given: project with source files
-    let dir = hermetic_dir();
-    write_file(dir.path(), "a.rs", "fn a() { let x = 1; }\n");
-    write_file(dir.path(), "b.rs", "fn b() { let y = 2; }\n");
-    write_file(dir.path(), "c.rs", "fn c() { let z = 3; }\n");
+    let dir = hermetic_dir()?;
+    write_file(dir.path(), "a.rs", "fn a() { let x = 1; }\n")?;
+    write_file(dir.path(), "b.rs", "fn b() { let y = 2; }\n")?;
+    write_file(dir.path(), "c.rs", "fn c() { let z = 3; }\n")?;
 
     // When: `tokmd context --mode json --budget 500`
     let json = run_json(
         dir.path(),
         &["context", "--mode", "json", "--budget", "500"],
-    );
+    )?;
 
     // Then: used_tokens <= budget_tokens
-    let budget = json["budget_tokens"].as_u64().expect("budget_tokens");
-    let used = json["used_tokens"].as_u64().expect("used_tokens");
+    let budget = json
+        .get("budget_tokens")
+        .context("missing budget_tokens")?
+        .as_u64()
+        .context("budget_tokens")?;
+    let used = json
+        .get("used_tokens")
+        .context("missing used_tokens")?
+        .as_u64()
+        .context("used_tokens")?;
     assert!(
         used <= budget,
         "used_tokens ({used}) should not exceed budget_tokens ({budget})"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -716,23 +860,25 @@ fn given_project_when_context_tight_budget_then_used_le_budget() {
 // ===========================================================================
 
 #[test]
-fn given_unicode_filename_when_export_then_path_normalized() {
+fn given_unicode_filename_when_export_then_path_normalized() -> anyhow::Result<()> {
     // Given: a file with a Unicode name
-    let dir = hermetic_dir();
-    write_file(dir.path(), "café.rs", "fn greet() { let x = 1; }\n");
+    let dir = hermetic_dir()?;
+    write_file(dir.path(), "café.rs", "fn greet() { let x = 1; }\n")?;
 
     // When: `tokmd export --format json`
     let output = tokmd()
         .args(["export", "--format", "json"])
         .current_dir(dir.path())
         .output()
-        .expect("run");
+        .context("run tokmd")?;
 
     // Then: unicode filename appears with forward-slash paths
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("café.rs"), "unicode filename should appear");
     assert!(!stdout.contains('\\'), "paths should use forward slashes");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -740,15 +886,17 @@ fn given_unicode_filename_when_export_then_path_normalized() {
 // ===========================================================================
 
 #[test]
-fn given_project_when_analyze_json_then_schema_version_is_number() {
+fn given_project_when_analyze_json_then_schema_version_is_number() -> anyhow::Result<()> {
     let json = run_json(
         common::fixture_root(),
         &["analyze", "--preset", "receipt", "--format", "json"],
-    );
+    )?;
     assert!(
         json["schema_version"].is_number(),
         "should have numeric schema_version"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -756,21 +904,27 @@ fn given_project_when_analyze_json_then_schema_version_is_number() {
 // ===========================================================================
 
 #[test]
-fn given_project_when_context_json_then_has_utilization_pct() {
+fn given_project_when_context_json_then_has_utilization_pct() -> anyhow::Result<()> {
     // Given: project with source files
-    let dir = hermetic_dir();
-    write_file(dir.path(), "main.rs", "fn main() { println!(\"hi\"); }\n");
+    let dir = hermetic_dir()?;
+    write_file(dir.path(), "main.rs", "fn main() { println!(\"hi\"); }\n")?;
 
     // When: `tokmd context --mode json --budget 10000`
     let json = run_json(
         dir.path(),
         &["context", "--mode", "json", "--budget", "10000"],
-    );
+    )?;
 
     // Then: utilization_pct is a number between 0 and 100
-    let pct = json["utilization_pct"].as_f64().expect("utilization_pct");
+    let pct = json
+        .get("utilization_pct")
+        .context("missing utilization_pct")?
+        .as_f64()
+        .context("utilization_pct")?;
     assert!(
         (0.0..=100.0).contains(&pct),
         "utilization_pct should be 0..100, got {pct}"
     );
+
+    Ok(())
 }

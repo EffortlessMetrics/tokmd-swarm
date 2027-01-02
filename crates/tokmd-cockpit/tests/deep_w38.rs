@@ -1,6 +1,7 @@
 //! Deep tests for tokmd-cockpit: composition, contracts, health, risk,
 //! review plan, sparkline, trend, overall status, and serde.
 
+use anyhow::Context;
 use tokmd_cockpit::*;
 
 // =============================================================================
@@ -409,12 +410,8 @@ fn round_pct_negative() {
 // =============================================================================
 
 #[test]
-#[expect(
-    clippy::approx_constant,
-    reason = "policy:clippy-0022 cockpit deep test uses literal float thresholds"
-)]
 fn format_signed_positive() {
-    assert_eq!(format_signed_f64(3.14), "+3.14");
+    assert_eq!(format_signed_f64(3.24), "+3.24");
 }
 
 #[test]
@@ -449,7 +446,7 @@ fn trend_labels() {
 // =============================================================================
 
 #[test]
-fn cockpit_receipt_json_roundtrip() {
+fn cockpit_receipt_json_roundtrip() -> anyhow::Result<()> {
     let receipt = CockpitReceipt {
         schema_version: COCKPIT_SCHEMA_VERSION,
         mode: "cockpit".to_string(),
@@ -505,17 +502,18 @@ fn cockpit_receipt_json_roundtrip() {
         trend: None,
     };
 
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: CockpitReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: CockpitReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, COCKPIT_SCHEMA_VERSION);
     assert_eq!(back.change_surface.commits, 1);
     assert_eq!(back.code_health.grade, "A");
     // trend should be absent
     assert!(back.trend.is_none());
+    Ok(())
 }
 
 #[test]
-fn cockpit_receipt_trend_serializes_when_present() {
+fn cockpit_receipt_trend_serializes_when_present() -> anyhow::Result<()> {
     let receipt = CockpitReceipt {
         schema_version: COCKPIT_SCHEMA_VERSION,
         mode: "cockpit".to_string(),
@@ -579,12 +577,16 @@ fn cockpit_receipt_trend_serializes_when_present() {
         }),
     };
 
-    let json = serde_json::to_string(&receipt).unwrap();
+    let json = serde_json::to_string(&receipt)?;
     assert!(json.contains("\"trend\""));
-    let back: CockpitReceipt = serde_json::from_str(&json).unwrap();
-    let trend = back.trend.unwrap();
+    let back: CockpitReceipt = serde_json::from_str(&json)?;
+    let trend = back.trend.context("missing trend")?;
     assert!(trend.baseline_available);
-    assert_eq!(trend.health.unwrap().direction, TrendDirection::Degrading);
+    assert_eq!(
+        trend.health.context("missing health")?.direction,
+        TrendDirection::Degrading
+    );
+    Ok(())
 }
 
 // =============================================================================

@@ -359,27 +359,30 @@ mod tests {
     // ---- file_size tests ----
 
     #[test]
-    fn test_file_size_returns_correct_bytes() {
-        let dir = tempfile::tempdir().unwrap();
+    fn test_file_size_returns_correct_bytes() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let content = "hello world";
-        fs::write(dir.path().join("test.txt"), content).unwrap();
-        let size = file_size(dir.path(), Path::new("test.txt")).unwrap();
+        fs::write(dir.path().join("test.txt"), content)?;
+        let size = file_size(dir.path(), Path::new("test.txt"))?;
         assert_eq!(size, content.len() as u64);
+        Ok(())
     }
 
     #[test]
-    fn test_file_size_missing_file_errors() {
-        let dir = tempfile::tempdir().unwrap();
+    fn test_file_size_missing_file_errors() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let result = file_size(dir.path(), Path::new("nonexistent.txt"));
         assert!(result.is_err());
+        Ok(())
     }
 
     #[test]
-    fn test_file_size_empty_file() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("empty.txt"), "").unwrap();
-        let size = file_size(dir.path(), Path::new("empty.txt")).unwrap();
+    fn test_file_size_empty_file() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::write(dir.path().join("empty.txt"), "")?;
+        let size = file_size(dir.path(), Path::new("empty.txt"))?;
         assert_eq!(size, 0);
+        Ok(())
     }
 
     // ---- list_files tests ----
@@ -464,36 +467,38 @@ mod tests {
     }
 
     #[test]
-    fn test_list_files_max_zero_returns_empty() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("a.rs"), "content").unwrap();
-        let files = list_files(dir.path(), Some(0)).unwrap();
+    fn test_list_files_max_zero_returns_empty() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::write(dir.path().join("a.rs"), "content")?;
+        let files = list_files(dir.path(), Some(0))?;
         assert!(files.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn test_list_files_respects_max_limit() {
-        let dir = tempfile::tempdir().unwrap();
+    fn test_list_files_respects_max_limit() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         // Create .git dir so git_ls_files returns Some
-        fs::create_dir_all(dir.path().join(".git")).unwrap();
+        fs::create_dir_all(dir.path().join(".git"))?;
         for i in 0..10 {
-            fs::write(dir.path().join(format!("file{i}.txt")), "x").unwrap();
+            fs::write(dir.path().join(format!("file{i}.txt")), "x")?;
         }
-        let files = list_files(dir.path(), Some(3)).unwrap();
+        let files = list_files(dir.path(), Some(3))?;
         assert!(files.len() <= 3);
+        Ok(())
     }
 
     #[test]
-    fn test_list_files_deterministic_sort() {
-        let dir = tempfile::tempdir().unwrap();
+    fn test_list_files_deterministic_sort() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         // Create .git dir so git_ls_files returns Some
-        fs::create_dir_all(dir.path().join(".git")).unwrap();
-        fs::create_dir_all(dir.path().join("foo")).unwrap();
-        fs::write(dir.path().join("foo/bar"), "content").unwrap();
-        fs::write(dir.path().join("foo/bar.rs"), "content").unwrap();
-        fs::write(dir.path().join("foo.rs"), "content").unwrap();
+        fs::create_dir_all(dir.path().join(".git"))?;
+        fs::create_dir_all(dir.path().join("foo"))?;
+        fs::write(dir.path().join("foo/bar"), "content")?;
+        fs::write(dir.path().join("foo/bar.rs"), "content")?;
+        fs::write(dir.path().join("foo.rs"), "content")?;
 
-        let files = list_files(dir.path(), None).unwrap();
+        let files = list_files(dir.path(), None)?;
         // The resulting paths are relative to root
         // Expected sort: foo.rs, foo/bar, foo/bar.rs
         // rather than lossy string sort which puts foo/bar before foo.rs
@@ -513,53 +518,57 @@ mod tests {
             .collect();
         // They should already be sorted correctly, but if they aren't, the test will fail
         assert_eq!(actual, expected);
+        Ok(())
     }
 
     #[test]
-    fn test_list_files_resolves_parent_segments_before_walking() {
-        let dir = tempfile::tempdir().unwrap();
+    fn test_list_files_resolves_parent_segments_before_walking() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let root = dir.path().join("repo");
-        fs::create_dir_all(root.join("src")).unwrap();
-        fs::create_dir_all(root.join("nested")).unwrap();
-        fs::write(root.join("src/lib.rs"), "pub fn lib() {}\n").unwrap();
+        fs::create_dir_all(root.join("src"))?;
+        fs::create_dir_all(root.join("nested"))?;
+        fs::write(root.join("src/lib.rs"), "pub fn lib() {}\n")?;
 
-        let files = list_files(&root.join("nested").join(".."), None).unwrap();
+        let files = list_files(&root.join("nested").join(".."), None)?;
 
         assert_eq!(files, vec![PathBuf::from("src/lib.rs")]);
+        Ok(())
     }
 
     #[test]
-    fn test_list_files_does_not_return_symlink_escape_when_supported() {
-        let root_dir = tempfile::tempdir().unwrap();
-        let outside_dir = tempfile::tempdir().unwrap();
+    fn test_list_files_does_not_return_symlink_escape_when_supported() -> anyhow::Result<()> {
+        let root_dir = tempfile::tempdir()?;
+        let outside_dir = tempfile::tempdir()?;
         let outside_file = outside_dir.path().join("secret.rs");
         let link = root_dir.path().join("leak.rs");
-        fs::write(&outside_file, "fn secret() {}\n").unwrap();
+        fs::write(&outside_file, "fn secret() {}\n")?;
         if create_file_symlink(&outside_file, &link).is_err() {
-            return;
+            return Ok(());
         }
 
-        let files = list_files(root_dir.path(), None).unwrap();
+        let files = list_files(root_dir.path(), None)?;
 
         assert!(
             !files.iter().any(|path| path == Path::new("leak.rs")),
             "walk should not expose symlink escapes: {files:?}"
         );
+        Ok(())
     }
 
     #[test]
-    fn test_list_files_skips_dangling_symlink_when_supported() {
-        let root_dir = tempfile::tempdir().unwrap();
+    fn test_list_files_skips_dangling_symlink_when_supported() -> anyhow::Result<()> {
+        let root_dir = tempfile::tempdir()?;
         let missing_target = root_dir.path().join("missing-target.rs");
         let link = root_dir.path().join("broken-link.rs");
-        fs::write(root_dir.path().join("keep.rs"), "fn keep() {}\n").unwrap();
+        fs::write(root_dir.path().join("keep.rs"), "fn keep() {}\n")?;
         if create_file_symlink(&missing_target, &link).is_err() {
-            return;
+            return Ok(());
         }
 
-        let files = list_files(root_dir.path(), None).unwrap();
+        let files = list_files(root_dir.path(), None)?;
 
         assert_eq!(files, vec![PathBuf::from("keep.rs")]);
+        Ok(())
     }
 
     #[cfg(unix)]

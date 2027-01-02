@@ -8,11 +8,16 @@
 
 mod common;
 
+#[path = "support/fixture_export.rs"]
+mod fixture_export;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
+use anyhow::Context;
 use assert_cmd::Command;
 use predicates::prelude::*;
 
 fn tokmd() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
+    Command::from_std(receipt_cmd::command(common::fixture_root()))
 }
 
 fn fixture() -> std::path::PathBuf {
@@ -62,85 +67,107 @@ fn module_help_text_exits_successfully() {
 // ── JSON output structure tests ──────────────────────────────────────
 
 #[test]
-fn lang_json_output_has_schema_version() {
+fn lang_json_output_has_schema_version() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(fixture())
         .args(["lang", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
     assert!(output.status.success());
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
     assert!(
-        json.get("schema_version").is_some(),
+        json.get("schema_version")
+            .and_then(serde_json::Value::as_u64)
+            == Some(u64::from(tokmd_types::SCHEMA_VERSION)),
         "JSON must include schema_version"
     );
+
+    Ok(())
 }
 
 #[test]
-fn module_json_output_has_schema_version() {
+fn module_json_output_has_schema_version() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(fixture())
         .args(["module", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
     assert!(output.status.success());
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert!(json.get("schema_version").is_some());
-}
-
-#[test]
-fn analyze_receipt_json_has_schema_version() {
-    let output = tokmd()
-        .current_dir(fixture())
-        .args(["analyze", "--preset", "receipt", "--format", "json"])
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert!(json.get("schema_version").is_some());
-}
-
-#[test]
-fn analyze_receipt_json_has_warnings_field() {
-    let output = tokmd()
-        .current_dir(fixture())
-        .args(["analyze", "--preset", "receipt", "--format", "json"])
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
     assert!(
-        json.get("warnings").is_some(),
+        json.get("schema_version")
+            .and_then(serde_json::Value::as_u64)
+            == Some(u64::from(tokmd_types::SCHEMA_VERSION))
+    );
+
+    Ok(())
+}
+
+#[test]
+fn analyze_receipt_json_has_schema_version() -> anyhow::Result<()> {
+    let output = tokmd()
+        .current_dir(fixture())
+        .args(["analyze", "--preset", "receipt", "--format", "json"])
+        .output()?;
+    assert!(output.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(
+        json.get("schema_version")
+            .and_then(serde_json::Value::as_u64),
+        Some(u64::from(tokmd_analysis_types::ANALYSIS_SCHEMA_VERSION))
+    );
+    Ok(())
+}
+
+#[test]
+fn analyze_receipt_json_has_warnings_field() -> anyhow::Result<()> {
+    let output = tokmd()
+        .current_dir(fixture())
+        .args(["analyze", "--preset", "receipt", "--format", "json"])
+        .output()?;
+    assert!(output.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert!(
+        json.get("warnings")
+            .is_some_and(serde_json::Value::is_array),
         "analyze JSON must include warnings array"
     );
+
+    Ok(())
 }
 
 #[test]
-fn analyze_receipt_json_has_status_field() {
+fn analyze_receipt_json_has_status_field() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(fixture())
         .args(["analyze", "--preset", "receipt", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
     assert!(output.status.success());
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
     assert!(
-        json.get("status").is_some(),
+        matches!(
+            json.get("status").and_then(serde_json::Value::as_str),
+            Some("complete" | "partial")
+        ),
         "analyze JSON must include status"
     );
+
+    Ok(())
 }
 
 #[test]
-fn analyze_receipt_json_has_tool_field() {
+fn analyze_receipt_json_has_tool_field() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(fixture())
         .args(["analyze", "--preset", "receipt", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
     assert!(output.status.success());
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let tool = json.get("tool").expect("must have tool field");
-    assert_eq!(tool.get("name").unwrap().as_str().unwrap(), "tokmd");
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    let tool = json.get("tool").context("must have tool field")?;
+    assert_eq!(
+        tool.get("name").and_then(serde_json::Value::as_str),
+        Some("tokmd")
+    );
+
+    Ok(())
 }
 
 // ── graceful degradation tests ───────────────────────────────────────
@@ -155,19 +182,23 @@ fn analyze_with_unknown_preset_shows_error() {
 }
 
 #[test]
-fn export_json_produces_valid_json() {
+fn export_json_produces_valid_json() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(fixture())
         .args(["export", "--format", "json"])
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    let text = String::from_utf8_lossy(&output.stdout);
-    // JSONL: each non-empty line should parse
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        let parsed: Result<serde_json::Value, _> = serde_json::from_str(line);
-        assert!(parsed.is_ok(), "each line should be valid JSON: {line}");
-    }
+        .output()?;
+    assert!(output.status.success(), "{output:?}");
+    let receipt: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(
+        receipt.get("mode").and_then(serde_json::Value::as_str),
+        Some("export")
+    );
+    let rows = receipt
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("missing export rows")?;
+    assert_eq!(fixture_export::check(rows, None)?, 7);
+    Ok(())
 }
 
 #[test]
@@ -195,5 +226,6 @@ fn cockpit_without_git_feature_fails_with_message() {
         .current_dir(fixture())
         .args(["cockpit"])
         .assert()
-        .failure();
+        .failure()
+        .stderr(predicate::str::contains("requires the 'git' feature"));
 }

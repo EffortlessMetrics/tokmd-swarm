@@ -6,10 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 
 fn workspace_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("workspace parent")
-        .to_path_buf()
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
 #[test]
@@ -53,20 +50,19 @@ fn live_ci_yml_satisfies_ub_review_gate_contract() -> std::io::Result<()> {
 
 #[test]
 fn checker_rejects_retired_multi_lane_marker() -> std::io::Result<()> {
-    let dir = tempfile::tempdir().expect("tempdir");
+    let dir = tempfile::tempdir()?;
     let workflow = dir.path().join("bad-ci.yml");
     let mut text =
-        fs::read_to_string(workspace_root().join("fixtures/ci-gate-contract/reference-ci.yml"))
-            .expect("read reference fixture");
+        fs::read_to_string(workspace_root().join("fixtures/ci-gate-contract/reference-ci.yml"))?;
     text.push_str("\n# retired\nname: CI (Required)\n");
-    fs::write(&workflow, text).expect("write bad workflow");
+    fs::write(&workflow, text)?;
 
     let workflow_arg = workflow.to_string_lossy();
     let (_, stderr, success) =
         run_xtask(&["ci-gate-contract", "--check", "--workflow", &workflow_arg])?;
     assert!(
-        !success,
-        "retired aggregator marker must fail contract. stderr: {stderr}"
+        !success && stderr.contains("forbidden retired marker present: name: CI (Required)"),
+        "expected the retired aggregator marker diagnostic. stderr: {stderr}"
     );
     Ok(())
 }

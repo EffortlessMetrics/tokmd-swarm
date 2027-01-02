@@ -212,33 +212,36 @@ fn sensor_version_returns_semver() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn line_sensor_pass_under_threshold() {
+fn line_sensor_pass_under_threshold() -> anyhow::Result<()> {
     let sub = sample_substrate(); // 180 total code lines
     let settings = ThresholdSettings {
         max_code_lines: 500,
     };
-    let report = LineSensor.run(&settings, &sub).unwrap();
+    let report = LineSensor.run(&settings, &sub)?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn line_sensor_fail_over_threshold() {
+fn line_sensor_fail_over_threshold() -> anyhow::Result<()> {
     let sub = sample_substrate();
     let settings = ThresholdSettings {
         max_code_lines: 100,
     };
-    let report = LineSensor.run(&settings, &sub).unwrap();
+    let report = LineSensor.run(&settings, &sub)?;
     assert_eq!(report.verdict, Verdict::Fail);
+    Ok(())
 }
 
 #[test]
-fn line_sensor_pass_at_exact_threshold() {
+fn line_sensor_pass_at_exact_threshold() -> anyhow::Result<()> {
     let sub = sample_substrate(); // total = 180
     let settings = ThresholdSettings {
         max_code_lines: 180,
     };
-    let report = LineSensor.run(&settings, &sub).unwrap();
+    let report = LineSensor.run(&settings, &sub)?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -246,18 +249,20 @@ fn line_sensor_pass_at_exact_threshold() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn always_pass_returns_pass_with_empty_substrate() {
+fn always_pass_returns_pass_with_empty_substrate() -> anyhow::Result<()> {
     let sub = make_substrate(vec![], None);
-    let report = AlwaysPassSensor.run(&EmptySettings, &sub).unwrap();
+    let report = AlwaysPassSensor.run(&EmptySettings, &sub)?;
     assert_eq!(report.verdict, Verdict::Pass);
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 #[test]
-fn always_pass_schema_is_sensor_report_v1() {
+fn always_pass_schema_is_sensor_report_v1() -> anyhow::Result<()> {
     let sub = sample_substrate();
-    let report = AlwaysPassSensor.run(&EmptySettings, &sub).unwrap();
+    let report = AlwaysPassSensor.run(&EmptySettings, &sub)?;
     assert_eq!(report.schema, "sensor.report.v1");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -265,33 +270,40 @@ fn always_pass_schema_is_sensor_report_v1() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn finding_sensor_creates_one_finding_per_file() {
+fn finding_sensor_creates_one_finding_per_file() -> anyhow::Result<()> {
     let sub = sample_substrate();
-    let report = FindingSensor.run(&EmptySettings, &sub).unwrap();
+    let report = FindingSensor.run(&EmptySettings, &sub)?;
     assert_eq!(report.findings.len(), sub.files.len());
+    Ok(())
 }
 
 #[test]
-fn finding_sensor_each_finding_has_location() {
+fn finding_sensor_each_finding_has_location() -> anyhow::Result<()> {
     let sub = sample_substrate();
-    let report = FindingSensor.run(&EmptySettings, &sub).unwrap();
+    let report = FindingSensor.run(&EmptySettings, &sub)?;
     for finding in &report.findings {
         assert!(
             finding.location.is_some(),
             "every finding must have a location"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn finding_sensor_locations_match_file_paths() {
+fn finding_sensor_locations_match_file_paths() -> anyhow::Result<()> {
     let sub = sample_substrate();
-    let report = FindingSensor.run(&EmptySettings, &sub).unwrap();
+    let report = FindingSensor.run(&EmptySettings, &sub)?;
     let file_paths: Vec<&str> = sub.files.iter().map(|f| f.path.as_str()).collect();
     for finding in &report.findings {
-        let loc_path = &finding.location.as_ref().unwrap().path;
+        let loc_path = &finding
+            .location
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("expected Some"))?
+            .path;
         assert!(file_paths.contains(&loc_path.as_str()));
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -299,14 +311,15 @@ fn finding_sensor_locations_match_file_paths() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn diff_aware_sensor_pass_when_no_diff_files() {
+fn diff_aware_sensor_pass_when_no_diff_files() -> anyhow::Result<()> {
     let sub = make_substrate(vec![make_file("a.rs", "Rust", 10, false)], None);
-    let report = DiffAwareSensor.run(&EmptySettings, &sub).unwrap();
+    let report = DiffAwareSensor.run(&EmptySettings, &sub)?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn diff_aware_sensor_warn_when_diff_files_exist() {
+fn diff_aware_sensor_warn_when_diff_files_exist() -> anyhow::Result<()> {
     let sub = make_substrate(
         vec![
             make_file("a.rs", "Rust", 10, true),
@@ -314,9 +327,10 @@ fn diff_aware_sensor_warn_when_diff_files_exist() {
         ],
         None,
     );
-    let report = DiffAwareSensor.run(&EmptySettings, &sub).unwrap();
+    let report = DiffAwareSensor.run(&EmptySettings, &sub)?;
     assert_eq!(report.verdict, Verdict::Warn);
     assert!(report.summary.contains("1 files in diff"));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -324,19 +338,18 @@ fn diff_aware_sensor_warn_when_diff_files_exist() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn report_tool_meta_matches_sensor() {
+fn report_tool_meta_matches_sensor() -> anyhow::Result<()> {
     let sub = sample_substrate();
-    let report = LineSensor
-        .run(
-            &ThresholdSettings {
-                max_code_lines: 999,
-            },
-            &sub,
-        )
-        .unwrap();
+    let report = LineSensor.run(
+        &ThresholdSettings {
+            max_code_lines: 999,
+        },
+        &sub,
+    )?;
     assert_eq!(report.tool.name, "line-sensor");
     assert_eq!(report.tool.version, "0.2.0");
     assert_eq!(report.tool.mode, "check");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -344,22 +357,24 @@ fn report_tool_meta_matches_sensor() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_output_deterministic_across_runs() {
+fn sensor_output_deterministic_across_runs() -> anyhow::Result<()> {
     let sub = sample_substrate();
     let settings = ThresholdSettings {
         max_code_lines: 500,
     };
-    let r1 = serde_json::to_string(&LineSensor.run(&settings, &sub).unwrap()).unwrap();
-    let r2 = serde_json::to_string(&LineSensor.run(&settings, &sub).unwrap()).unwrap();
+    let r1 = serde_json::to_string(&LineSensor.run(&settings, &sub)?)?;
+    let r2 = serde_json::to_string(&LineSensor.run(&settings, &sub)?)?;
     assert_eq!(r1, r2, "same input must produce identical JSON");
+    Ok(())
 }
 
 #[test]
-fn finding_sensor_deterministic_across_runs() {
+fn finding_sensor_deterministic_across_runs() -> anyhow::Result<()> {
     let sub = sample_substrate();
-    let r1 = serde_json::to_string(&FindingSensor.run(&EmptySettings, &sub).unwrap()).unwrap();
-    let r2 = serde_json::to_string(&FindingSensor.run(&EmptySettings, &sub).unwrap()).unwrap();
+    let r1 = serde_json::to_string(&FindingSensor.run(&EmptySettings, &sub)?)?;
+    let r2 = serde_json::to_string(&FindingSensor.run(&EmptySettings, &sub)?)?;
     assert_eq!(r1, r2);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -367,19 +382,21 @@ fn finding_sensor_deterministic_across_runs() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn threshold_settings_serde_roundtrip() {
+fn threshold_settings_serde_roundtrip() -> anyhow::Result<()> {
     let s = ThresholdSettings { max_code_lines: 42 };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: ThresholdSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: ThresholdSettings = serde_json::from_str(&json)?;
     assert_eq!(back.max_code_lines, 42);
+    Ok(())
 }
 
 #[test]
-fn empty_settings_serde_roundtrip() {
+fn empty_settings_serde_roundtrip() -> anyhow::Result<()> {
     let s = EmptySettings;
-    let json = serde_json::to_string(&s).unwrap();
-    let back: EmptySettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: EmptySettings = serde_json::from_str(&json)?;
     let _ = back; // just confirm deserialization succeeded
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -387,12 +404,14 @@ fn empty_settings_serde_roundtrip() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_can_attach_capabilities_to_report() {
+fn sensor_can_attach_capabilities_to_report() -> anyhow::Result<()> {
     let sub = sample_substrate();
-    let mut report = AlwaysPassSensor.run(&EmptySettings, &sub).unwrap();
+    let mut report = AlwaysPassSensor.run(&EmptySettings, &sub)?;
     report.add_capability("loc-check", CapabilityStatus::available());
     report.add_capability("git-analysis", CapabilityStatus::unavailable("no git"));
-    let caps = report.capabilities.unwrap();
+    let caps = report
+        .capabilities
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(caps.len(), 2);
     assert_eq!(
         caps["loc-check"].status,
@@ -402,28 +421,32 @@ fn sensor_can_attach_capabilities_to_report() {
         caps["git-analysis"].status,
         tokmd_envelope::CapabilityState::Unavailable
     );
+    Ok(())
 }
 
 #[test]
-fn sensor_can_attach_artifacts_to_report() {
+fn sensor_can_attach_artifacts_to_report() -> anyhow::Result<()> {
     let sub = sample_substrate();
     let report = AlwaysPassSensor
-        .run(&EmptySettings, &sub)
-        .unwrap()
+        .run(&EmptySettings, &sub)?
         .with_artifacts(vec![Artifact::receipt("out/receipt.json")]);
-    let arts = report.artifacts.unwrap();
+    let arts = report
+        .artifacts
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(arts.len(), 1);
     assert_eq!(arts[0].artifact_type, "receipt");
+    Ok(())
 }
 
 #[test]
-fn sensor_report_serde_roundtrip_preserves_all_fields() {
+fn sensor_report_serde_roundtrip_preserves_all_fields() -> anyhow::Result<()> {
     let sub = sample_substrate();
-    let report = FindingSensor.run(&EmptySettings, &sub).unwrap();
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let report = FindingSensor.run(&EmptySettings, &sub)?;
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.tool.name, "finding-sensor");
     assert_eq!(back.verdict, Verdict::Warn);
     assert_eq!(back.findings.len(), sub.files.len());
     assert_eq!(back.schema, "sensor.report.v1");
+    Ok(())
 }

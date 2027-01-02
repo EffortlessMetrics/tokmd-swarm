@@ -5,6 +5,7 @@
 //! determinism, and snapshot tests for formatted metric output.
 
 use crate::derived::derive_report;
+use anyhow::Context;
 use proptest::prelude::*;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
@@ -226,29 +227,31 @@ fn cocomo_none_for_zero_code() {
 }
 
 #[test]
-fn cocomo_small_project() {
+fn cocomo_small_project() -> anyhow::Result<()> {
     let r = derive_report(&export(vec![row("a.rs", "Rust", 500, 0, 0)]), None);
-    let c = r.cocomo.unwrap();
+    let c = r.cocomo.context("missing COCOMO estimate")?;
     assert_eq!(c.kloc, 0.5);
     // Manual: effort = 2.4 * 0.5^1.05
     let expected_effort = 2.4 * 0.5_f64.powf(1.05);
     assert!((c.effort_pm - expected_effort).abs() < 0.1);
+    Ok(())
 }
 
 #[test]
-fn cocomo_100k_loc() {
+fn cocomo_100k_loc() -> anyhow::Result<()> {
     let r = derive_report(&export(vec![row("a.rs", "Rust", 100_000, 0, 0)]), None);
-    let c = r.cocomo.unwrap();
+    let c = r.cocomo.context("missing COCOMO estimate")?;
     assert_eq!(c.kloc, 100.0);
     assert!(
         c.effort_pm > 200.0,
         "100 KLOC should require significant effort"
     );
     assert!(c.duration_months > 10.0);
+    Ok(())
 }
 
 #[test]
-fn cocomo_multi_file_aggregation() {
+fn cocomo_multi_file_aggregation() -> anyhow::Result<()> {
     let r = derive_report(
         &export(vec![
             row("a.rs", "Rust", 3000, 0, 0),
@@ -256,38 +259,42 @@ fn cocomo_multi_file_aggregation() {
         ]),
         None,
     );
-    let c = r.cocomo.unwrap();
+    let c = r.cocomo.context("missing COCOMO estimate")?;
     assert_eq!(c.kloc, 5.0);
+    Ok(())
 }
 
 #[test]
-fn cocomo_staff_positive() {
+fn cocomo_staff_positive() -> anyhow::Result<()> {
     let r = derive_report(&export(vec![row("a.rs", "Rust", 10000, 0, 0)]), None);
-    let c = r.cocomo.unwrap();
+    let c = r.cocomo.context("missing COCOMO estimate")?;
     assert!(c.staff > 0.0);
     // staff = effort / duration
     let expected_staff = c.effort_pm / c.duration_months;
     assert!((c.staff - expected_staff).abs() < 0.01);
+    Ok(())
 }
 
 #[test]
-fn cocomo_effort_superlinear() {
+fn cocomo_effort_superlinear() -> anyhow::Result<()> {
     // Effort grows superlinearly with code size (b > 1)
     let r1 = derive_report(&export(vec![row("a.rs", "Rust", 1000, 0, 0)]), None);
     let r2 = derive_report(&export(vec![row("a.rs", "Rust", 2000, 0, 0)]), None);
-    let c1 = r1.cocomo.unwrap();
-    let c2 = r2.cocomo.unwrap();
+    let c1 = r1.cocomo.context("missing COCOMO estimate")?;
+    let c2 = r2.cocomo.context("missing COCOMO estimate")?;
     // If linear, effort doubles. With b=1.05, it more than doubles.
     assert!(c2.effort_pm > 2.0 * c1.effort_pm);
+    Ok(())
 }
 
 #[test]
-fn cocomo_1_loc() {
+fn cocomo_1_loc() -> anyhow::Result<()> {
     let r = derive_report(&export(vec![row("a.rs", "Rust", 1, 0, 0)]), None);
-    let c = r.cocomo.unwrap();
+    let c = r.cocomo.context("missing COCOMO estimate")?;
     assert_eq!(c.kloc, 0.001);
     // With 0.001 KLOC, effort = 2.4 * 0.001^1.05 ≈ 0.0018 which rounds to 0.0
     assert!(c.effort_pm >= 0.0);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -450,14 +457,16 @@ fn large_repo_top_offenders_capped() {
 }
 
 #[test]
-fn large_repo_multi_language() {
+fn large_repo_multi_language() -> anyhow::Result<()> {
     let langs = ["Rust", "Python", "TypeScript", "Go", "Java"];
     let rows: Vec<FileRow> = (0..250)
-        .map(|i| row(&format!("f{i}.rs"), langs[i % langs.len()], 50 + i, 10, 5))
+        .zip(langs.iter().cycle())
+        .map(|(i, &lang)| row(&format!("f{i}.rs"), lang, 50 + i, 10, 5))
         .collect();
     let r = derive_report(&export(rows), None);
     assert_eq!(r.polyglot.lang_count, 5);
     assert!(r.polyglot.entropy > 0.0);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -514,7 +523,7 @@ proptest! {
         let total_code: usize = rows.iter().map(|r| r.code).sum();
         let r = derive_report(&export(rows), None);
         if total_code > 0 {
-            let c = r.cocomo.unwrap();
+            let c = r.cocomo.ok_or_else(|| TestCaseError::fail("missing COCOMO estimate"))?;
             // Tiny nonzero inputs can round effort down to 0.0 at two decimal
             // places (for example 1-2 LOC), so only require strict positivity
             // once the aggregated code volume clears that rounding floor.
@@ -583,7 +592,7 @@ proptest! {
 // ═══════════════════════════════════════════════════════════════
 
 #[test]
-fn determinism_full_report() {
+fn determinism_full_report() -> anyhow::Result<()> {
     let data = export(vec![
         row("src/a.rs", "Rust", 200, 50, 20),
         row("src/b.py", "Python", 150, 30, 10),
@@ -605,11 +614,12 @@ fn determinism_full_report() {
     assert_eq!(r1.polyglot.entropy, r2.polyglot.entropy);
     assert_eq!(r1.integrity.hash, r2.integrity.hash);
 
-    let c1 = r1.cocomo.unwrap();
-    let c2 = r2.cocomo.unwrap();
+    let c1 = r1.cocomo.context("missing COCOMO estimate")?;
+    let c2 = r2.cocomo.context("missing COCOMO estimate")?;
     assert_eq!(c1.effort_pm, c2.effort_pm);
     assert_eq!(c1.duration_months, c2.duration_months);
     assert_eq!(c1.staff, c2.staff);
+    Ok(())
 }
 
 #[test]
@@ -631,29 +641,41 @@ fn determinism_integrity_hash_stable() {
 // ═══════════════════════════════════════════════════════════════
 
 #[test]
-fn snapshot_totals_json() {
+fn snapshot_totals_json() -> anyhow::Result<()> {
     let r = derive_report(&export(vec![row("src/main.rs", "Rust", 100, 20, 10)]), None);
-    let json = serde_json::to_value(&r.totals).unwrap();
+    let json = serde_json::to_value(&r.totals)?;
     assert_eq!(json["files"], 1);
     assert_eq!(json["code"], 100);
     assert_eq!(json["comments"], 20);
     assert_eq!(json["blanks"], 10);
     assert_eq!(json["lines"], 130);
+    Ok(())
 }
 
 #[test]
-fn snapshot_cocomo_json() {
+fn snapshot_cocomo_json() -> anyhow::Result<()> {
     let r = derive_report(&export(vec![row("a.rs", "Rust", 10000, 0, 0)]), None);
-    let c = r.cocomo.unwrap();
-    let json = serde_json::to_value(&c).unwrap();
+    let c = r.cocomo.context("missing COCOMO estimate")?;
+    let json = serde_json::to_value(&c)?;
     assert_eq!(json["mode"], "organic");
     assert_eq!(json["kloc"], 10.0);
-    assert!(json["effort_pm"].as_f64().unwrap() > 0.0);
-    assert!(json["duration_months"].as_f64().unwrap() > 0.0);
+    assert!(
+        json.get("effort_pm")
+            .and_then(|value| value.as_f64())
+            .context("missing numeric field")?
+            > 0.0
+    );
+    assert!(
+        json.get("duration_months")
+            .and_then(|value| value.as_f64())
+            .context("missing numeric field")?
+            > 0.0
+    );
+    Ok(())
 }
 
 #[test]
-fn snapshot_distribution_json() {
+fn snapshot_distribution_json() -> anyhow::Result<()> {
     let r = derive_report(
         &export(vec![
             row("a.rs", "Rust", 10, 0, 0),
@@ -661,20 +683,22 @@ fn snapshot_distribution_json() {
         ]),
         None,
     );
-    let json = serde_json::to_value(&r.distribution).unwrap();
+    let json = serde_json::to_value(&r.distribution)?;
     assert_eq!(json["count"], 2);
     assert_eq!(json["min"], 10);
     assert_eq!(json["max"], 100);
+    Ok(())
 }
 
 #[test]
-fn snapshot_context_window_json() {
+fn snapshot_context_window_json() -> anyhow::Result<()> {
     let r = derive_report(&export(vec![row("a.rs", "Rust", 100, 0, 0)]), Some(1000));
-    let cw = r.context_window.unwrap();
-    let json = serde_json::to_value(&cw).unwrap();
+    let cw = r.context_window.context("missing context window")?;
+    let json = serde_json::to_value(&cw)?;
     assert_eq!(json["window_tokens"], 1000);
     assert_eq!(json["total_tokens"], 500);
     assert_eq!(json["fits"], true);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -744,7 +768,7 @@ fn polyglot_dominant_is_largest_code() {
 }
 
 #[test]
-fn lang_purity_single_lang_module() {
+fn lang_purity_single_lang_module() -> anyhow::Result<()> {
     let r = derive_report(
         &export(vec![
             row("src/a.rs", "Rust", 100, 0, 0),
@@ -755,9 +779,10 @@ fn lang_purity_single_lang_module() {
     // Both files in "src" module, all Rust
     let src_row = r.lang_purity.rows.iter().find(|p| p.module == "src");
     assert!(src_row.is_some());
-    let src = src_row.unwrap();
+    let src = src_row.context("missing src row")?;
     assert_eq!(src.lang_count, 1);
     assert_eq!(src.dominant_pct, 1.0);
+    Ok(())
 }
 
 #[test]
@@ -774,16 +799,17 @@ fn nesting_report_multiple_depths() {
 }
 
 #[test]
-fn context_window_exact_boundary() {
+fn context_window_exact_boundary() -> anyhow::Result<()> {
     // tokens exactly equals window
     let r = derive_report(
         &export(vec![row("a.rs", "Rust", 20, 0, 0)]), // 20 lines * 5 = 100 tokens
         Some(100),
     );
-    let cw = r.context_window.unwrap();
+    let cw = r.context_window.context("missing context window")?;
     assert!(cw.fits); // total_tokens <= window_tokens
     assert_eq!(cw.total_tokens, 100);
     assert!((cw.pct - 1.0).abs() < 0.001);
+    Ok(())
 }
 
 #[test]

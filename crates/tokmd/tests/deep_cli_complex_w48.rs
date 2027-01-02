@@ -4,16 +4,17 @@
 //! baseline, diff.
 
 mod common;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
 
+use anyhow::Context;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use std::fs;
 use tempfile::tempdir;
 
 fn tokmd_cmd() -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(common::fixture_root());
-    cmd
+    Command::from_std(receipt_cmd::command(common::fixture_root()))
 }
 
 // ===========================================================================
@@ -30,40 +31,51 @@ fn context_list_mode_produces_file_paths() {
 }
 
 #[test]
-fn context_json_mode_produces_valid_json_with_schema_version() {
+fn context_json_mode_produces_valid_json_with_schema_version() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["context", "--mode", "json"])
         .output()
-        .expect("context --mode json");
+        .context("context --mode json")?;
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let json: serde_json::Value = serde_json::from_str(&stdout).expect("valid JSON");
+    let json: serde_json::Value = serde_json::from_str(&stdout).context("valid JSON")?;
 
     assert_eq!(json["schema_version"].as_u64(), Some(4));
     assert_eq!(json["mode"].as_str(), Some("context"));
     assert!(json["files"].is_array());
     assert!(json["tool"]["name"].as_str() == Some("tokmd"));
+
+    Ok(())
 }
 
 #[test]
-fn context_budget_respects_token_limit() {
+fn context_budget_respects_token_limit() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["context", "--mode", "json", "--budget", "1000"])
         .output()
-        .expect("context --budget 1000");
+        .context("context --budget 1000")?;
 
     assert!(output.status.success());
-    let json: serde_json::Value =
-        serde_json::from_str(&String::from_utf8_lossy(&output.stdout)).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&String::from_utf8_lossy(&output.stdout))?;
 
-    let budget = json["budget_tokens"].as_u64().unwrap();
-    let used = json["used_tokens"].as_u64().unwrap();
+    let budget = json
+        .get("budget_tokens")
+        .context("missing budget_tokens")?
+        .as_u64()
+        .context("expected an unsigned count")?;
+    let used = json
+        .get("used_tokens")
+        .context("missing used_tokens")?
+        .as_u64()
+        .context("expected an unsigned count")?;
     assert_eq!(budget, 1000);
     assert!(
         used <= budget,
         "used_tokens ({used}) should not exceed budget_tokens ({budget})"
     );
+
+    Ok(())
 }
 
 #[test]
@@ -87,40 +99,44 @@ fn context_help_exits_zero() {
 }
 
 #[test]
-fn context_json_files_have_path_and_tokens() {
-    let output = tokmd_cmd()
-        .args(["context", "--mode", "json"])
-        .output()
-        .unwrap();
+fn context_json_files_have_path_and_tokens() -> anyhow::Result<()> {
+    let output = tokmd_cmd().args(["context", "--mode", "json"]).output()?;
 
     assert!(output.status.success());
-    let json: serde_json::Value =
-        serde_json::from_str(&String::from_utf8_lossy(&output.stdout)).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&String::from_utf8_lossy(&output.stdout))?;
 
-    let files = json["files"].as_array().unwrap();
+    let files = json
+        .get("files")
+        .context("missing files")?
+        .as_array()
+        .context("expected an array")?;
     assert!(!files.is_empty());
     for f in files {
         assert!(f["path"].is_string(), "file row needs path");
         assert!(f["tokens"].is_number(), "file row needs tokens");
     }
+
+    Ok(())
 }
 
 #[test]
-fn context_json_utilization_within_bounds() {
-    let output = tokmd_cmd()
-        .args(["context", "--mode", "json"])
-        .output()
-        .unwrap();
+fn context_json_utilization_within_bounds() -> anyhow::Result<()> {
+    let output = tokmd_cmd().args(["context", "--mode", "json"]).output()?;
 
     assert!(output.status.success());
-    let json: serde_json::Value =
-        serde_json::from_str(&String::from_utf8_lossy(&output.stdout)).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&String::from_utf8_lossy(&output.stdout))?;
 
-    let pct = json["utilization_pct"].as_f64().unwrap();
+    let pct = json
+        .get("utilization_pct")
+        .context("missing utilization_pct")?
+        .as_f64()
+        .context("expected a number")?;
     assert!(
         (0.0..=100.0).contains(&pct),
         "utilization_pct out of range: {pct}"
     );
+
+    Ok(())
 }
 
 #[test]
@@ -137,8 +153,8 @@ fn context_bundle_mode_produces_output() {
 // ===========================================================================
 
 #[test]
-fn handoff_produces_manifest_and_artifacts() {
-    let dir = tempdir().unwrap();
+fn handoff_produces_manifest_and_artifacts() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_w48");
 
     tokmd_cmd()
@@ -151,11 +167,13 @@ fn handoff_produces_manifest_and_artifacts() {
     assert!(out_dir.join("map.jsonl").exists());
     assert!(out_dir.join("intelligence.json").exists());
     assert!(out_dir.join("code.txt").exists());
+
+    Ok(())
 }
 
 #[test]
-fn handoff_manifest_is_valid_json() {
-    let dir = tempdir().unwrap();
+fn handoff_manifest_is_valid_json() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_json_w48");
 
     tokmd_cmd()
@@ -164,8 +182,8 @@ fn handoff_manifest_is_valid_json() {
         .assert()
         .success();
 
-    let content = fs::read_to_string(out_dir.join("manifest.json")).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&content).expect("valid manifest JSON");
+    let content = fs::read_to_string(out_dir.join("manifest.json"))?;
+    let json: serde_json::Value = serde_json::from_str(&content).context("valid manifest JSON")?;
 
     assert_eq!(json["schema_version"].as_u64(), Some(5));
     assert_eq!(json["mode"].as_str(), Some("handoff"));
@@ -173,11 +191,13 @@ fn handoff_manifest_is_valid_json() {
     assert!(json["used_tokens"].is_number());
     assert!(json["artifacts"].is_array());
     assert!(json["included_files"].is_array());
+
+    Ok(())
 }
 
 #[test]
-fn handoff_preset_minimal_works() {
-    let dir = tempdir().unwrap();
+fn handoff_preset_minimal_works() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_minimal_w48");
 
     tokmd_cmd()
@@ -187,17 +207,19 @@ fn handoff_preset_minimal_works() {
         .assert()
         .success();
 
-    let intel = fs::read_to_string(out_dir.join("intelligence.json")).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&intel).unwrap();
+    let intel = fs::read_to_string(out_dir.join("intelligence.json"))?;
+    let json: serde_json::Value = serde_json::from_str(&intel)?;
     assert!(json["tree"].is_string());
     // minimal preset should not have complexity or derived
     assert!(json["complexity"].is_null());
     assert!(json["derived"].is_null());
+
+    Ok(())
 }
 
 #[test]
-fn handoff_preset_standard_works() {
-    let dir = tempdir().unwrap();
+fn handoff_preset_standard_works() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_standard_w48");
 
     tokmd_cmd()
@@ -207,16 +229,18 @@ fn handoff_preset_standard_works() {
         .assert()
         .success();
 
-    let intel = fs::read_to_string(out_dir.join("intelligence.json")).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&intel).unwrap();
+    let intel = fs::read_to_string(out_dir.join("intelligence.json"))?;
+    let json: serde_json::Value = serde_json::from_str(&intel)?;
     assert!(json["tree"].is_string());
     assert!(json["complexity"].is_object());
     assert!(json["derived"].is_object());
+
+    Ok(())
 }
 
 #[test]
-fn handoff_budget_respects_token_limits() {
-    let dir = tempdir().unwrap();
+fn handoff_budget_respects_token_limits() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_budget_w48");
 
     tokmd_cmd()
@@ -226,12 +250,22 @@ fn handoff_budget_respects_token_limits() {
         .assert()
         .success();
 
-    let content = fs::read_to_string(out_dir.join("manifest.json")).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&content).unwrap();
+    let content = fs::read_to_string(out_dir.join("manifest.json"))?;
+    let json: serde_json::Value = serde_json::from_str(&content)?;
 
-    let budget = json["budget_tokens"].as_u64().unwrap();
-    let used = json["used_tokens"].as_u64().unwrap();
+    let budget = json
+        .get("budget_tokens")
+        .context("missing budget_tokens")?
+        .as_u64()
+        .context("expected an unsigned count")?;
+    let used = json
+        .get("used_tokens")
+        .context("missing used_tokens")?
+        .as_u64()
+        .context("expected an unsigned count")?;
     assert!(used <= budget, "used ({used}) exceeds budget ({budget})");
+
+    Ok(())
 }
 
 #[test]
@@ -244,8 +278,8 @@ fn handoff_help_exits_zero() {
 }
 
 #[test]
-fn handoff_map_jsonl_each_line_valid_json() {
-    let dir = tempdir().unwrap();
+fn handoff_map_jsonl_each_line_valid_json() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_jsonl_w48");
 
     tokmd_cmd()
@@ -254,16 +288,33 @@ fn handoff_map_jsonl_each_line_valid_json() {
         .assert()
         .success();
 
-    let map = fs::read_to_string(out_dir.join("map.jsonl")).unwrap();
-    for line in map.lines().filter(|l| !l.trim().is_empty()) {
-        let _: serde_json::Value = serde_json::from_str(line)
-            .unwrap_or_else(|e| panic!("Invalid JSONL line: {e}\nLine: {line}"));
+    let map = fs::read_to_string(out_dir.join("map.jsonl"))?;
+    let mut paths = std::collections::BTreeSet::new();
+    for line in map.lines() {
+        let row: serde_json::Value =
+            serde_json::from_str(line).with_context(|| format!("invalid JSONL row: {line}"))?;
+        assert_eq!(
+            row.get("kind").and_then(serde_json::Value::as_str),
+            Some("parent")
+        );
+        let path = row
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            .context("missing handoff path")?;
+        assert!(
+            paths.insert(path.to_owned()),
+            "duplicate handoff path {path}"
+        );
     }
+    assert_eq!(paths.len(), 7, "incomplete handoff map: {paths:?}");
+    assert!(paths.contains("mixed.md") && paths.contains("src/main.rs"));
+
+    Ok(())
 }
 
 #[test]
-fn handoff_force_flag_allows_overwrite() {
-    let dir = tempdir().unwrap();
+fn handoff_force_flag_allows_overwrite() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_force_w48");
 
     // First run
@@ -280,11 +331,13 @@ fn handoff_force_flag_allows_overwrite() {
         .arg("--force")
         .assert()
         .success();
+
+    Ok(())
 }
 
 #[test]
-fn handoff_without_force_on_existing_dir_fails() {
-    let dir = tempdir().unwrap();
+fn handoff_without_force_on_existing_dir_fails() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_noforce_w48");
 
     tokmd_cmd()
@@ -299,6 +352,8 @@ fn handoff_without_force_on_existing_dir_fails() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("not empty").or(predicate::str::contains("--force")));
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -309,35 +364,34 @@ fn handoff_without_force_on_existing_dir_fails() {
 mod sensor_tests {
     use super::*;
 
-    fn setup_git_repo_with_feature_branch() -> Option<tempfile::TempDir> {
+    fn setup_git_repo_with_feature_branch() -> anyhow::Result<Option<tempfile::TempDir>> {
         if !crate::common::git_available() {
-            return None;
+            return Ok(None);
         }
 
-        let dir = tempdir().unwrap();
-        crate::common::init_git_repo(dir.path());
+        let dir = tempdir()?;
+        crate::common::try_init_git_repo(dir.path())?;
 
-        fs::create_dir_all(dir.path().join("src")).unwrap();
-        fs::write(dir.path().join("src/lib.rs"), "fn main() {}\n").unwrap();
-        crate::common::git_add_commit(dir.path(), "Initial commit");
+        fs::create_dir_all(dir.path().join("src"))?;
+        fs::write(dir.path().join("src/lib.rs"), "fn main() {}\n")?;
+        crate::common::try_git_add_commit(dir.path(), "Initial commit")?;
 
-        common::git_checkout_new_branch(dir.path(), "feature");
+        common::try_git_checkout_new_branch(dir.path(), "feature")?;
         fs::write(
             dir.path().join("src/lib.rs"),
             "fn main() { println!(\"hello\"); }\n",
-        )
-        .unwrap();
-        fs::write(dir.path().join("src/extra.rs"), "fn extra() {}\n").unwrap();
-        crate::common::git_add_commit(dir.path(), "Feature changes");
+        )?;
+        fs::write(dir.path().join("src/extra.rs"), "fn extra() {}\n")?;
+        crate::common::try_git_add_commit(dir.path(), "Feature changes")?;
 
-        Some(dir)
+        Ok(Some(dir))
     }
 
     #[test]
-    fn sensor_produces_report_v1_envelope() {
-        let Some(dir) = setup_git_repo_with_feature_branch() else {
+    fn sensor_produces_report_v1_envelope() -> anyhow::Result<()> {
+        let Some(dir) = setup_git_repo_with_feature_branch()? else {
             eprintln!("Skipping: git setup failed");
-            return;
+            return Ok(());
         };
 
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
@@ -347,23 +401,25 @@ mod sensor_tests {
                 "sensor", "--base", "main", "--head", "HEAD", "--format", "json",
             ])
             .output()
-            .expect("sensor json");
+            .context("sensor json")?;
 
         if !output.status.success() {
-            panic!("sensor failed: {}", String::from_utf8_lossy(&output.stderr));
+            anyhow::bail!("sensor failed: {}", String::from_utf8_lossy(&output.stderr));
         }
 
         let json: serde_json::Value =
-            serde_json::from_str(&String::from_utf8_lossy(&output.stdout)).expect("valid JSON");
+            serde_json::from_str(&String::from_utf8_lossy(&output.stdout)).context("valid JSON")?;
 
         assert_eq!(json["schema"], "sensor.report.v1");
+
+        Ok(())
     }
 
     #[test]
-    fn sensor_output_is_valid_json() {
-        let Some(dir) = setup_git_repo_with_feature_branch() else {
+    fn sensor_output_is_valid_json() -> anyhow::Result<()> {
+        let Some(dir) = setup_git_repo_with_feature_branch()? else {
             eprintln!("Skipping: git setup failed");
-            return;
+            return Ok(());
         };
 
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
@@ -373,18 +429,20 @@ mod sensor_tests {
                 "sensor", "--base", "main", "--head", "HEAD", "--format", "json",
             ])
             .output()
-            .expect("sensor json");
+            .context("sensor json")?;
 
         assert!(output.status.success());
         let _: serde_json::Value = serde_json::from_str(&String::from_utf8_lossy(&output.stdout))
-            .expect("stdout should be valid JSON");
+            .context("stdout should be valid JSON")?;
+
+        Ok(())
     }
 
     #[test]
-    fn sensor_report_has_required_envelope_fields() {
-        let Some(dir) = setup_git_repo_with_feature_branch() else {
+    fn sensor_report_has_required_envelope_fields() -> anyhow::Result<()> {
+        let Some(dir) = setup_git_repo_with_feature_branch()? else {
             eprintln!("Skipping: git setup failed");
-            return;
+            return Ok(());
         };
 
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
@@ -394,11 +452,11 @@ mod sensor_tests {
                 "sensor", "--base", "main", "--head", "HEAD", "--format", "json",
             ])
             .output()
-            .expect("sensor json");
+            .context("sensor json")?;
 
         assert!(output.status.success());
         let json: serde_json::Value =
-            serde_json::from_str(&String::from_utf8_lossy(&output.stdout)).unwrap();
+            serde_json::from_str(&String::from_utf8_lossy(&output.stdout))?;
 
         assert_eq!(json["schema"], "sensor.report.v1");
         assert_eq!(json["tool"]["name"], "tokmd");
@@ -412,13 +470,15 @@ mod sensor_tests {
             json.get("findings").is_some(),
             "envelope must have findings"
         );
+
+        Ok(())
     }
 
     #[test]
-    fn sensor_artifacts_include_receipt_and_cockpit() {
-        let Some(dir) = setup_git_repo_with_feature_branch() else {
+    fn sensor_artifacts_include_receipt_and_cockpit() -> anyhow::Result<()> {
+        let Some(dir) = setup_git_repo_with_feature_branch()? else {
             eprintln!("Skipping: git setup failed");
-            return;
+            return Ok(());
         };
 
         let output_path = dir
@@ -434,23 +494,36 @@ mod sensor_tests {
             .arg(&output_path)
             .args(["--format", "json"])
             .output()
-            .expect("sensor with output");
+            .context("sensor with output")?;
 
         assert!(output.status.success());
         let json: serde_json::Value =
-            serde_json::from_str(&String::from_utf8_lossy(&output.stdout)).unwrap();
+            serde_json::from_str(&String::from_utf8_lossy(&output.stdout))?;
 
-        let artifacts = json["artifacts"].as_array().expect("artifacts array");
-        let ids: Vec<&str> = artifacts.iter().filter_map(|a| a["id"].as_str()).collect();
+        let artifacts = json
+            .get("artifacts")
+            .context("missing artifacts")?
+            .as_array()
+            .context("artifacts array")?;
+        let ids: Vec<&str> = artifacts
+            .iter()
+            .map(|a| {
+                a.get("id")
+                    .and_then(serde_json::Value::as_str)
+                    .context("missing id")
+            })
+            .collect::<anyhow::Result<_>>()?;
         assert!(ids.contains(&"receipt"), "missing receipt artifact");
         assert!(ids.contains(&"cockpit"), "missing cockpit artifact");
+
+        Ok(())
     }
 
     #[test]
-    fn sensor_md_format_produces_markdown() {
-        let Some(dir) = setup_git_repo_with_feature_branch() else {
+    fn sensor_md_format_produces_markdown() -> anyhow::Result<()> {
+        let Some(dir) = setup_git_repo_with_feature_branch()? else {
             eprintln!("Skipping: git setup failed");
-            return;
+            return Ok(());
         };
 
         let output_path = dir.path().join("artifacts/tokmd/report.json");
@@ -462,7 +535,7 @@ mod sensor_tests {
             .arg(&output_path)
             .args(["--format", "md"])
             .output()
-            .expect("sensor md");
+            .context("sensor md")?;
 
         assert!(output.status.success());
         let stdout = String::from_utf8_lossy(&output.stdout);
@@ -470,6 +543,8 @@ mod sensor_tests {
             stdout.contains("## Sensor Report: tokmd"),
             "md format should contain report header"
         );
+
+        Ok(())
     }
 
     #[test]
@@ -487,44 +562,48 @@ mod sensor_tests {
 // ===========================================================================
 
 #[test]
-fn baseline_generates_valid_json_file() {
-    let dir = tempdir().unwrap();
+fn baseline_generates_valid_json_file() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_file = dir.path().join("baseline.json");
 
     tokmd_cmd()
-        .args(["--no-progress", "baseline", "--output"])
+        .args(["baseline", "--output"])
         .arg(&out_file)
         .arg("--force")
         .assert()
         .success();
 
-    let content = fs::read_to_string(&out_file).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&content).expect("valid baseline JSON");
+    let content = fs::read_to_string(&out_file)?;
+    let json: serde_json::Value = serde_json::from_str(&content).context("valid baseline JSON")?;
 
     assert_eq!(json["baseline_version"].as_u64(), Some(1));
     assert!(
         json.get("metrics").is_some(),
         "baseline should have metrics"
     );
+
+    Ok(())
 }
 
 #[test]
-fn baseline_output_has_expected_metrics() {
-    let dir = tempdir().unwrap();
+fn baseline_output_has_expected_metrics() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_file = dir.path().join("baseline_metrics.json");
 
     tokmd_cmd()
-        .args(["--no-progress", "baseline", "--output"])
+        .args(["baseline", "--output"])
         .arg(&out_file)
         .arg("--force")
         .assert()
         .success();
 
-    let content = fs::read_to_string(&out_file).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&content).unwrap();
+    let content = fs::read_to_string(&out_file)?;
+    let json: serde_json::Value = serde_json::from_str(&content)?;
 
-    let metrics = &json["metrics"];
+    let metrics = json.get("metrics").context("missing metrics")?;
     assert!(metrics.is_object(), "metrics should be an object");
+
+    Ok(())
 }
 
 #[test]
@@ -537,49 +616,77 @@ fn baseline_help_exits_zero() {
 }
 
 #[test]
-fn baseline_force_overwrites_existing() {
-    let dir = tempdir().unwrap();
+fn baseline_force_overwrites_existing() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_file = dir.path().join("baseline_force.json");
 
     // First run
     tokmd_cmd()
-        .args(["--no-progress", "baseline", "--output"])
+        .args(["baseline", "--output"])
         .arg(&out_file)
         .arg("--force")
         .assert()
         .success();
+
+    // A successful no-op must not pass the overwrite check.
+    let first: serde_json::Value = serde_json::from_slice(&fs::read(&out_file)?)?;
+    assert_eq!(
+        first
+            .get("baseline_version")
+            .and_then(serde_json::Value::as_u64),
+        Some(1)
+    );
+    fs::write(&out_file, r#"{"sentinel":true}"#)?;
 
     // Second run with --force should also succeed
     tokmd_cmd()
-        .args(["--no-progress", "baseline", "--output"])
+        .args(["baseline", "--output"])
         .arg(&out_file)
         .arg("--force")
         .assert()
         .success();
 
-    let content = fs::read_to_string(&out_file).unwrap();
-    let _: serde_json::Value = serde_json::from_str(&content).expect("valid JSON after overwrite");
+    let content = fs::read_to_string(&out_file)?;
+    let second: serde_json::Value =
+        serde_json::from_str(&content).context("valid JSON after overwrite")?;
+    assert_eq!(
+        second
+            .get("baseline_version")
+            .and_then(serde_json::Value::as_u64),
+        Some(1)
+    );
+    assert!(second.get("sentinel").is_none());
+    assert_eq!(
+        second
+            .pointer("/metrics/total_files")
+            .and_then(serde_json::Value::as_u64),
+        Some(7)
+    );
+
+    Ok(())
 }
 
 #[test]
-fn baseline_without_determinism_has_no_determinism_field() {
-    let dir = tempdir().unwrap();
+fn baseline_without_determinism_has_no_determinism_field() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_file = dir.path().join("baseline_nodet.json");
 
     tokmd_cmd()
-        .args(["--no-progress", "baseline", "--output"])
+        .args(["baseline", "--output"])
         .arg(&out_file)
         .arg("--force")
         .assert()
         .success();
 
-    let content = fs::read_to_string(&out_file).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&content).unwrap();
+    let content = fs::read_to_string(&out_file)?;
+    let json: serde_json::Value = serde_json::from_str(&content)?;
 
     assert!(
         json.get("determinism").is_none(),
         "determinism should be absent without --determinism flag"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -596,8 +703,8 @@ fn diff_no_args_shows_error() {
 }
 
 #[test]
-fn diff_same_receipt_twice_shows_zero_diff() {
-    let dir = tempdir().unwrap();
+fn diff_same_receipt_twice_shows_zero_diff() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let run_dir = dir.path().join("run_for_diff");
 
     // Generate a run
@@ -612,20 +719,33 @@ fn diff_same_receipt_twice_shows_zero_diff() {
     assert!(receipt.exists());
 
     // Diff same file against itself
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.arg("diff")
-        .arg("--from")
+    let out = tokmd_cmd()
+        .args(["diff", "--from"])
         .arg(&receipt)
         .arg("--to")
         .arg(&receipt)
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("## Diff:"));
+        .output()?;
+    assert!(out.status.success(), "diff failed: {out:?}");
+    let text = std::str::from_utf8(&out.stdout)?;
+    assert!(text.contains("## Diff:"), "{text}");
+    for metric in ["LOC", "Lines", "Files", "Bytes", "Tokens"] {
+        let prefix = format!("|{metric}|");
+        let line = text
+            .lines()
+            .find(|s| s.starts_with(&prefix))
+            .with_context(|| format!("missing {metric} row in {text}"))?;
+        assert_eq!(
+            line.split('|').nth(4),
+            Some("0"),
+            "expected zero delta in {line}"
+        );
+    }
+    Ok(())
 }
 
 #[test]
-fn diff_json_format_produces_valid_json() {
-    let dir = tempdir().unwrap();
+fn diff_json_format_produces_valid_json() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let run_dir = dir.path().join("run_diff_json");
 
     tokmd_cmd()
@@ -644,11 +764,13 @@ fn diff_json_format_produces_valid_json() {
         .arg("--to")
         .arg(&receipt)
         .output()
-        .expect("diff json");
+        .context("diff json")?;
 
     assert!(output.status.success());
     let _: serde_json::Value = serde_json::from_str(&String::from_utf8_lossy(&output.stdout))
-        .expect("diff JSON output should be valid");
+        .context("diff JSON output should be valid")?;
+
+    Ok(())
 }
 
 #[test]
@@ -661,8 +783,8 @@ fn diff_help_exits_zero() {
 }
 
 #[test]
-fn diff_compact_mode_works() {
-    let dir = tempdir().unwrap();
+fn diff_compact_mode_works() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let run_dir = dir.path().join("run_compact");
 
     tokmd_cmd()
@@ -684,6 +806,8 @@ fn diff_compact_mode_works() {
         .assert()
         .success()
         .stdout(predicate::str::contains("|Metric|Value|"));
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -713,8 +837,8 @@ fn context_invalid_mode_produces_error() {
 }
 
 #[test]
-fn handoff_invalid_preset_produces_error() {
-    let dir = tempdir().unwrap();
+fn handoff_invalid_preset_produces_error() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     tokmd_cmd()
         .args(["handoff", "--out-dir"])
         .arg(dir.path().join("bad"))
@@ -724,6 +848,8 @@ fn handoff_invalid_preset_produces_error() {
         .stderr(
             predicate::str::contains("invalid").or(predicate::str::contains("possible values")),
         );
+
+    Ok(())
 }
 
 #[test]
@@ -742,35 +868,36 @@ fn diff_invalid_format_produces_error() {
 // ===========================================================================
 
 #[test]
-fn context_json_output_is_parseable() {
-    let output = tokmd_cmd()
-        .args(["context", "--mode", "json"])
-        .output()
-        .unwrap();
+fn context_json_output_is_parseable() -> anyhow::Result<()> {
+    let output = tokmd_cmd().args(["context", "--mode", "json"]).output()?;
     assert!(output.status.success());
     let _: serde_json::Value =
-        serde_json::from_str(&String::from_utf8_lossy(&output.stdout)).expect("valid JSON");
+        serde_json::from_str(&String::from_utf8_lossy(&output.stdout)).context("valid JSON")?;
+
+    Ok(())
 }
 
 #[test]
-fn baseline_json_output_is_parseable() {
-    let dir = tempdir().unwrap();
+fn baseline_json_output_is_parseable() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_file = dir.path().join("bl_parse.json");
 
     tokmd_cmd()
-        .args(["--no-progress", "baseline", "--output"])
+        .args(["baseline", "--output"])
         .arg(&out_file)
         .arg("--force")
         .assert()
         .success();
 
-    let content = fs::read_to_string(&out_file).unwrap();
-    let _: serde_json::Value = serde_json::from_str(&content).expect("valid baseline JSON");
+    let content = fs::read_to_string(&out_file)?;
+    let _: serde_json::Value = serde_json::from_str(&content).context("valid baseline JSON")?;
+
+    Ok(())
 }
 
 #[test]
-fn handoff_intelligence_json_is_parseable() {
-    let dir = tempdir().unwrap();
+fn handoff_intelligence_json_is_parseable() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_parse_w48");
 
     tokmd_cmd()
@@ -779,7 +906,9 @@ fn handoff_intelligence_json_is_parseable() {
         .assert()
         .success();
 
-    let content = fs::read_to_string(out_dir.join("intelligence.json")).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&content).expect("valid JSON");
+    let content = fs::read_to_string(out_dir.join("intelligence.json"))?;
+    let json: serde_json::Value = serde_json::from_str(&content).context("valid JSON")?;
     assert!(json["tree"].is_string());
+
+    Ok(())
 }

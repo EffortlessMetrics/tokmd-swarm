@@ -3,6 +3,7 @@
 //! Covers preset resolution, enricher plans, analyze() with empty/minimal data,
 //! and receipt envelope structure.
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_analysis::{
@@ -318,40 +319,43 @@ fn preset_from_str_unknown_returns_none() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn analyze_empty_export_receipt_preset() {
+fn analyze_empty_export_receipt_preset() -> anyhow::Result<()> {
     let ctx = make_context(empty_export());
     let req = make_request(AnalysisPreset::Receipt);
-    let receipt = analyze(ctx, req).expect("analyze should succeed on empty data");
+    let receipt = analyze(ctx, req)?;
 
     assert_eq!(receipt.schema_version, ANALYSIS_SCHEMA_VERSION);
     assert_eq!(receipt.mode, "analysis");
-    let derived = receipt.derived.expect("derived should be present");
+    let derived = receipt.derived.context("derived should be present")?;
     assert_eq!(derived.totals.files, 0);
     assert_eq!(derived.totals.code, 0);
     assert_eq!(derived.totals.lines, 0);
+    Ok(())
 }
 
 #[test]
-fn analyze_empty_export_has_zero_cocomo() {
+fn analyze_empty_export_has_zero_cocomo() -> anyhow::Result<()> {
     let ctx = make_context(empty_export());
     let req = make_request(AnalysisPreset::Receipt);
-    let receipt = analyze(ctx, req).unwrap();
-    let derived = receipt.derived.unwrap();
+    let receipt = analyze(ctx, req)?;
+    let derived = receipt.derived.context("missing derived")?;
     assert!(
         derived.cocomo.is_none(),
         "COCOMO should be None for zero code"
     );
+    Ok(())
 }
 
 #[test]
-fn analyze_empty_export_has_zero_distribution() {
+fn analyze_empty_export_has_zero_distribution() -> anyhow::Result<()> {
     let ctx = make_context(empty_export());
     let req = make_request(AnalysisPreset::Receipt);
-    let receipt = analyze(ctx, req).unwrap();
-    let derived = receipt.derived.unwrap();
+    let receipt = analyze(ctx, req)?;
+    let derived = receipt.derived.context("missing derived")?;
     assert_eq!(derived.distribution.count, 0);
     assert_eq!(derived.distribution.min, 0);
     assert_eq!(derived.distribution.max, 0);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -359,43 +363,46 @@ fn analyze_empty_export_has_zero_distribution() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn analyze_minimal_export_has_derived() {
+fn analyze_minimal_export_has_derived() -> anyhow::Result<()> {
     let ctx = make_context(minimal_export());
     let req = make_request(AnalysisPreset::Receipt);
-    let receipt = analyze(ctx, req).unwrap();
+    let receipt = analyze(ctx, req)?;
 
-    let derived = receipt.derived.expect("derived should be present");
+    let derived = receipt.derived.context("derived should be present")?;
     assert_eq!(derived.totals.files, 1);
     assert_eq!(derived.totals.code, 100);
     assert_eq!(derived.totals.comments, 20);
     assert_eq!(derived.totals.blanks, 10);
     assert_eq!(derived.totals.lines, 130);
+    Ok(())
 }
 
 #[test]
-fn analyze_minimal_export_has_cocomo() {
+fn analyze_minimal_export_has_cocomo() -> anyhow::Result<()> {
     let ctx = make_context(minimal_export());
     let req = make_request(AnalysisPreset::Receipt);
-    let receipt = analyze(ctx, req).unwrap();
-    let derived = receipt.derived.unwrap();
+    let receipt = analyze(ctx, req)?;
+    let derived = receipt.derived.context("missing derived")?;
     let cocomo = derived
         .cocomo
-        .expect("COCOMO should be present for nonzero code");
+        .context("COCOMO should be present for nonzero code")?;
     assert_eq!(cocomo.mode, "organic");
     assert!(cocomo.kloc > 0.0);
     assert!(cocomo.effort_pm > 0.0);
     assert!(cocomo.duration_months > 0.0);
+    Ok(())
 }
 
 #[test]
-fn analyze_minimal_export_doc_density() {
+fn analyze_minimal_export_doc_density() -> anyhow::Result<()> {
     let ctx = make_context(minimal_export());
     let req = make_request(AnalysisPreset::Receipt);
-    let receipt = analyze(ctx, req).unwrap();
-    let derived = receipt.derived.unwrap();
+    let receipt = analyze(ctx, req)?;
+    let derived = receipt.derived.context("missing derived")?;
     // 20 comments / (100 code + 20 comments) = 0.1667
     let ratio = derived.doc_density.total.ratio;
     assert!(ratio > 0.16 && ratio < 0.17, "doc_density ratio={ratio}");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -403,35 +410,38 @@ fn analyze_minimal_export_doc_density() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn receipt_schema_version_matches_constant() {
+fn receipt_schema_version_matches_constant() -> anyhow::Result<()> {
     let ctx = make_context(minimal_export());
     let req = make_request(AnalysisPreset::Receipt);
-    let receipt = analyze(ctx, req).unwrap();
+    let receipt = analyze(ctx, req)?;
     assert_eq!(receipt.schema_version, ANALYSIS_SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn receipt_has_tool_info() {
+fn receipt_has_tool_info() -> anyhow::Result<()> {
     let ctx = make_context(minimal_export());
     let req = make_request(AnalysisPreset::Receipt);
-    let receipt = analyze(ctx, req).unwrap();
+    let receipt = analyze(ctx, req)?;
     assert_eq!(receipt.tool.name, "tokmd");
     assert!(!receipt.tool.version.is_empty());
+    Ok(())
 }
 
 #[test]
-fn receipt_mode_is_analysis() {
+fn receipt_mode_is_analysis() -> anyhow::Result<()> {
     let ctx = make_context(minimal_export());
     let req = make_request(AnalysisPreset::Receipt);
-    let receipt = analyze(ctx, req).unwrap();
+    let receipt = analyze(ctx, req)?;
     assert_eq!(receipt.mode, "analysis");
+    Ok(())
 }
 
 #[test]
-fn receipt_status_complete_for_receipt_preset() {
+fn receipt_status_complete_for_receipt_preset() -> anyhow::Result<()> {
     let ctx = make_context(minimal_export());
     let req = make_request(AnalysisPreset::Receipt);
-    let receipt = analyze(ctx, req).unwrap();
+    let receipt = analyze(ctx, req)?;
     if cfg!(all(feature = "content", feature = "walk")) {
         assert!(matches!(receipt.status, ScanStatus::Complete));
     } else {
@@ -441,25 +451,28 @@ fn receipt_status_complete_for_receipt_preset() {
             receipt.status
         );
     }
+    Ok(())
 }
 
 #[test]
-fn receipt_generated_at_ms_is_nonzero() {
+fn receipt_generated_at_ms_is_nonzero() -> anyhow::Result<()> {
     let ctx = make_context(minimal_export());
     let req = make_request(AnalysisPreset::Receipt);
-    let receipt = analyze(ctx, req).unwrap();
+    let receipt = analyze(ctx, req)?;
     assert!(receipt.generated_at_ms > 0);
+    Ok(())
 }
 
 #[test]
-fn receipt_base_signature_populated_from_derived() {
+fn receipt_base_signature_populated_from_derived() -> anyhow::Result<()> {
     let ctx = make_context(minimal_export());
     let req = make_request(AnalysisPreset::Receipt);
-    let receipt = analyze(ctx, req).unwrap();
+    let receipt = analyze(ctx, req)?;
     assert!(
         receipt.source.base_signature.is_some(),
         "base_signature should be populated from integrity hash"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -467,43 +480,47 @@ fn receipt_base_signature_populated_from_derived() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn analyze_multi_lang_counts_all_files() {
+fn analyze_multi_lang_counts_all_files() -> anyhow::Result<()> {
     let ctx = make_context(multi_lang_export());
     let req = make_request(AnalysisPreset::Receipt);
-    let receipt = analyze(ctx, req).unwrap();
-    let derived = receipt.derived.unwrap();
+    let receipt = analyze(ctx, req)?;
+    let derived = receipt.derived.context("missing derived")?;
     assert_eq!(derived.totals.files, 3);
     assert_eq!(derived.totals.code, 330); // 200 + 80 + 50
+    Ok(())
 }
 
 #[test]
-fn analyze_multi_lang_doc_density_by_lang() {
+fn analyze_multi_lang_doc_density_by_lang() -> anyhow::Result<()> {
     let ctx = make_context(multi_lang_export());
     let req = make_request(AnalysisPreset::Receipt);
-    let receipt = analyze(ctx, req).unwrap();
-    let derived = receipt.derived.unwrap();
+    let receipt = analyze(ctx, req)?;
+    let derived = receipt.derived.context("missing derived")?;
     assert!(!derived.doc_density.by_lang.is_empty());
+    Ok(())
 }
 
 #[test]
-fn analyze_multi_lang_polyglot_reports_two_langs() {
+fn analyze_multi_lang_polyglot_reports_two_langs() -> anyhow::Result<()> {
     let ctx = make_context(multi_lang_export());
     let req = make_request(AnalysisPreset::Receipt);
-    let receipt = analyze(ctx, req).unwrap();
-    let derived = receipt.derived.unwrap();
+    let receipt = analyze(ctx, req)?;
+    let derived = receipt.derived.context("missing derived")?;
     assert_eq!(derived.polyglot.lang_count, 2); // Rust and Python
     assert_eq!(derived.polyglot.dominant_lang, "Rust");
+    Ok(())
 }
 
 #[test]
-fn analyze_multi_lang_distribution() {
+fn analyze_multi_lang_distribution() -> anyhow::Result<()> {
     let ctx = make_context(multi_lang_export());
     let req = make_request(AnalysisPreset::Receipt);
-    let receipt = analyze(ctx, req).unwrap();
-    let derived = receipt.derived.unwrap();
+    let receipt = analyze(ctx, req)?;
+    let derived = receipt.derived.context("missing derived")?;
     assert_eq!(derived.distribution.count, 3);
     assert_eq!(derived.distribution.min, 60);
     assert_eq!(derived.distribution.max, 260);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -511,21 +528,22 @@ fn analyze_multi_lang_distribution() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn analyze_is_deterministic() {
-    let run = || {
+fn analyze_is_deterministic() -> anyhow::Result<()> {
+    let run = || -> anyhow::Result<_> {
         let ctx = make_context(multi_lang_export());
         let req = make_request(AnalysisPreset::Receipt);
-        let receipt = analyze(ctx, req).unwrap();
-        let derived = receipt.derived.unwrap();
-        (
+        let receipt = analyze(ctx, req)?;
+        let derived = receipt.derived.context("missing derived report")?;
+        Ok((
             derived.totals.code,
             derived.totals.files,
             derived.doc_density.total.ratio,
             derived.distribution.count,
             derived.polyglot.lang_count,
-        )
+        ))
     };
-    let a = run();
-    let b = run();
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "Two runs should produce identical derived metrics");
+    Ok(())
 }

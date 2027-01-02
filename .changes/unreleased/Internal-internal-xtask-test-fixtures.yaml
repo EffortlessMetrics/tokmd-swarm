@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Report xtask test setup errors directly and require the retired CI marker diagnostic. Retire 127 obsolete tooling exceptions."

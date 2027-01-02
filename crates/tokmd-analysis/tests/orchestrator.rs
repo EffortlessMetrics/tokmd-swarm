@@ -1,5 +1,6 @@
 //! BDD-style tests for the analysis orchestrator pipeline.
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_analysis::{
@@ -157,20 +158,20 @@ fn sample_request(preset: AnalysisPreset) -> AnalysisRequest {
     }
 }
 
-fn run_analysis(preset: AnalysisPreset) -> tokmd_analysis_types::AnalysisReceipt {
+fn run_analysis(preset: AnalysisPreset) -> anyhow::Result<tokmd_analysis_types::AnalysisReceipt> {
     let ctx = AnalysisContext {
         export: sample_export(),
         root: PathBuf::from("."),
         source: sample_source(),
     };
-    analyze(ctx, sample_request(preset)).expect("analyze should not fail")
+    analyze(ctx, sample_request(preset))
 }
 
 // ── Scenario: Receipt preset produces minimal analysis ─────────────────
 
 #[test]
-fn receipt_preset_produces_derived_metrics_only() {
-    let receipt = run_analysis(AnalysisPreset::Receipt);
+fn receipt_preset_produces_derived_metrics_only() -> anyhow::Result<()> {
+    let receipt = run_analysis(AnalysisPreset::Receipt)?;
     assert!(
         receipt.derived.is_some(),
         "receipt should always have derived"
@@ -185,57 +186,62 @@ fn receipt_preset_produces_derived_metrics_only() {
         "receipt should not include imports"
     );
     assert!(receipt.fun.is_none(), "receipt should not include fun");
+    Ok(())
 }
 
 // ── Scenario: Schema version matches constant ──────────────────────────
 
 #[test]
-fn receipt_schema_version_matches_constant() {
-    let receipt = run_analysis(AnalysisPreset::Receipt);
+fn receipt_schema_version_matches_constant() -> anyhow::Result<()> {
+    let receipt = run_analysis(AnalysisPreset::Receipt)?;
     assert_eq!(
         receipt.schema_version,
         tokmd_analysis_types::ANALYSIS_SCHEMA_VERSION
     );
+    Ok(())
 }
 
 // ── Scenario: Mode field is always "analysis" ──────────────────────────
 
 #[test]
-fn mode_is_always_analysis() {
+fn mode_is_always_analysis() -> anyhow::Result<()> {
     for preset in AnalysisPreset::all() {
-        let receipt = run_analysis(*preset);
+        let receipt = run_analysis(*preset)?;
         assert_eq!(receipt.mode, "analysis", "mode mismatch for {:?}", preset);
     }
+    Ok(())
 }
 
 // ── Scenario: Base signature is auto-populated ─────────────────────────
 
 #[test]
-fn base_signature_auto_populated_when_absent() {
-    let receipt = run_analysis(AnalysisPreset::Receipt);
+fn base_signature_auto_populated_when_absent() -> anyhow::Result<()> {
+    let receipt = run_analysis(AnalysisPreset::Receipt)?;
     assert!(
         receipt.source.base_signature.is_some(),
         "base_signature should be auto-populated from derived integrity hash"
     );
+    Ok(())
 }
 
 // ── Scenario: Derived report structure ─────────────────────────────────
 
 #[test]
-fn derived_report_has_totals_and_integrity() {
-    let receipt = run_analysis(AnalysisPreset::Receipt);
-    let derived = receipt.derived.as_ref().expect("derived should exist");
+fn derived_report_has_totals_and_integrity() -> anyhow::Result<()> {
+    let receipt = run_analysis(AnalysisPreset::Receipt)?;
+    let derived = receipt.derived.as_ref().context("derived should exist")?;
     assert!(derived.totals.code > 0, "total code lines should be > 0");
     assert!(
         !derived.integrity.hash.is_empty(),
         "integrity hash should be non-empty"
     );
+    Ok(())
 }
 
 // ── Scenario: Git disabled via flag produces no git report ─────────────
 
 #[test]
-fn git_disabled_via_flag_produces_no_git_report() {
+fn git_disabled_via_flag_produces_no_git_report() -> anyhow::Result<()> {
     // Even for presets that request git (like Risk), overriding with git=false should skip it.
     let ctx = AnalysisContext {
         export: sample_export(),
@@ -244,39 +250,42 @@ fn git_disabled_via_flag_produces_no_git_report() {
     };
     let mut req = sample_request(AnalysisPreset::Risk);
     req.git = Some(false);
-    let receipt = analyze(ctx, req).expect("should succeed");
+    let receipt = analyze(ctx, req)?;
     assert!(receipt.git.is_none(), "git should be None when git=false");
+    Ok(())
 }
 
 // ── Scenario: Fun preset produces fun report ───────────────────────────
 
 #[test]
 #[cfg(feature = "fun")]
-fn fun_preset_produces_fun_report() {
-    let receipt = run_analysis(AnalysisPreset::Fun);
+fn fun_preset_produces_fun_report() -> anyhow::Result<()> {
+    let receipt = run_analysis(AnalysisPreset::Fun)?;
     assert!(
         receipt.fun.is_some(),
         "fun preset should produce fun report"
     );
+    Ok(())
 }
 
 #[test]
-fn fun_preset_does_not_produce_git_or_assets() {
-    let receipt = run_analysis(AnalysisPreset::Fun);
+fn fun_preset_does_not_produce_git_or_assets() -> anyhow::Result<()> {
+    let receipt = run_analysis(AnalysisPreset::Fun)?;
     assert!(receipt.git.is_none());
     assert!(receipt.assets.is_none());
     assert!(receipt.imports.is_none());
+    Ok(())
 }
 
 // ── Scenario: Determinism — same input produces same output ────────────
 
 #[test]
-fn determinism_same_input_same_derived() {
-    let r1 = run_analysis(AnalysisPreset::Receipt);
-    let r2 = run_analysis(AnalysisPreset::Receipt);
+fn determinism_same_input_same_derived() -> anyhow::Result<()> {
+    let r1 = run_analysis(AnalysisPreset::Receipt)?;
+    let r2 = run_analysis(AnalysisPreset::Receipt)?;
 
-    let d1 = r1.derived.as_ref().unwrap();
-    let d2 = r2.derived.as_ref().unwrap();
+    let d1 = r1.derived.as_ref().context("missing derived")?;
+    let d2 = r2.derived.as_ref().context("missing derived")?;
 
     assert_eq!(d1.totals.code, d2.totals.code, "code totals diverged");
     assert_eq!(d1.totals.lines, d2.totals.lines, "line totals diverged");
@@ -285,12 +294,13 @@ fn determinism_same_input_same_derived() {
         d1.integrity.hash, d2.integrity.hash,
         "integrity hash diverged"
     );
+    Ok(())
 }
 
 // ── Scenario: Empty export data ────────────────────────────────────────
 
 #[test]
-fn empty_export_produces_zero_totals() {
+fn empty_export_produces_zero_totals() -> anyhow::Result<()> {
     let ctx = AnalysisContext {
         export: ExportData {
             rows: vec![],
@@ -301,40 +311,44 @@ fn empty_export_produces_zero_totals() {
         root: PathBuf::from("."),
         source: sample_source(),
     };
-    let receipt = analyze(ctx, sample_request(AnalysisPreset::Receipt)).unwrap();
-    let derived = receipt.derived.as_ref().unwrap();
+    let receipt = analyze(ctx, sample_request(AnalysisPreset::Receipt))?;
+    let derived = receipt.derived.as_ref().context("missing derived")?;
     assert_eq!(derived.totals.code, 0);
     assert_eq!(derived.totals.files, 0);
+    Ok(())
 }
 
 // ── Scenario: Warnings for disabled features ───────────────────────────
 
 #[test]
-fn health_preset_emits_warnings_for_disabled_features() {
+fn health_preset_emits_warnings_for_disabled_features() -> anyhow::Result<()> {
     // Health enables todo + complexity; without content/walk features compiled in,
     // it should emit warnings. With features compiled in, it may still warn if
     // walk fails on a non-existent root. Either way, the receipt should be valid.
-    let receipt = run_analysis(AnalysisPreset::Health);
+    let receipt = run_analysis(AnalysisPreset::Health)?;
     // The receipt should always be constructable regardless of features
     assert!(receipt.derived.is_some());
     assert_eq!(receipt.mode, "analysis");
+    Ok(())
 }
 
 // ── Scenario: Deep preset enables maximum enrichers ────────────────────
 
 #[test]
-fn deep_preset_always_has_derived() {
-    let receipt = run_analysis(AnalysisPreset::Deep);
+fn deep_preset_always_has_derived() -> anyhow::Result<()> {
+    let receipt = run_analysis(AnalysisPreset::Deep)?;
     assert!(receipt.derived.is_some());
+    Ok(())
 }
 
 // ── Scenario: Analysis args are preserved in receipt ───────────────────
 
 #[test]
-fn args_are_preserved_in_receipt() {
-    let receipt = run_analysis(AnalysisPreset::Receipt);
+fn args_are_preserved_in_receipt() -> anyhow::Result<()> {
+    let receipt = run_analysis(AnalysisPreset::Receipt)?;
     assert_eq!(receipt.args.preset, "receipt");
     assert_eq!(receipt.args.format, "json");
+    Ok(())
 }
 
 // A client could already import its own helper alongside the 1.15.0 API.

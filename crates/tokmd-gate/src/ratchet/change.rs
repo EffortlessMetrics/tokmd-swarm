@@ -29,10 +29,11 @@ mod tests {
     }
 
     #[test]
-    fn zero_to_nonzero_is_unbounded_increase() {
-        let pct = percentage_change(Some(0.0), 1.0).expect("percentage");
+    fn zero_to_nonzero_is_unbounded_increase() -> Result<(), Box<dyn std::error::Error>> {
+        let pct = percentage_change(Some(0.0), 1.0).ok_or("expected percentage")?;
         assert!(pct.is_infinite());
         assert!(pct.is_sign_positive());
+        Ok(())
     }
 
     #[test]

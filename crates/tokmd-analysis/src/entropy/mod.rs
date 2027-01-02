@@ -98,6 +98,95 @@ mod tests {
     use tempfile::tempdir;
     use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
+    pub(super) fn assert_same_findings(
+        first: &EntropyReport,
+        second: &EntropyReport,
+        count: usize,
+    ) {
+        assert_eq!(first.suspects.len(), count);
+        assert_eq!(second.suspects.len(), count);
+        for (a, b) in first.suspects.iter().zip(&second.suspects) {
+            assert_eq!(a.path, b.path);
+            assert_eq!(a.module, b.module);
+            assert_eq!(a.class, b.class);
+            assert_eq!(a.entropy_bits_per_byte, b.entropy_bits_per_byte);
+            assert_eq!(a.sample_bytes, b.sample_bytes);
+        }
+    }
+
+    pub(super) fn assert_seven_bit_sample(root: &Path, repeats: usize) -> Result<()> {
+        let name = "seven-bit.bin";
+        let sample = (0..128u8).collect::<Vec<_>>().repeat(repeats);
+        fs::write(root.join(name), &sample)?;
+        let report = build_entropy_report(
+            root,
+            &[PathBuf::from(name)],
+            &export_for_paths(&[name]),
+            &AnalysisLimits::default(),
+        )?;
+        assert_eq!(report.suspects.len(), 1);
+        let finding = report
+            .suspects
+            .first()
+            .context("missing seven-bit sample")?;
+        assert_eq!(finding.path, name);
+        assert_eq!(finding.sample_bytes as usize, sample.len());
+        assert_eq!(finding.class, EntropyClass::Suspicious);
+        assert_eq!(finding.entropy_bits_per_byte, 7.0);
+        Ok(())
+    }
+
+    // The generated files are nonempty. Reconstruct the default sample from the input
+    // so a dropped finding cannot make the property pass via an empty iterator.
+    pub(super) fn check_default_sample(
+        report: &EntropyReport,
+        path: &str,
+        data: &[u8],
+    ) -> proptest::test_runner::TestCaseResult {
+        use proptest::prop_assert_eq;
+
+        let tail_start = 512.max(data.len().saturating_sub(512));
+        let sample: Vec<_> = data
+            .iter()
+            .take(512)
+            .chain(data.iter().skip(tail_start))
+            .copied()
+            .collect();
+        let score = crate::content::io::entropy_bits_per_byte(&sample);
+        let expected = match score {
+            ..2.0 => EntropyClass::Low,
+            2.0..6.5 => EntropyClass::Normal,
+            6.5..=7.5 => EntropyClass::Suspicious,
+            _ => EntropyClass::High,
+        };
+        prop_assert_eq!(
+            report.suspects.len(),
+            usize::from(expected != EntropyClass::Normal)
+        );
+        if let Some(finding) = report.suspects.first() {
+            prop_assert_eq!(finding.path.as_str(), path);
+            prop_assert_eq!(finding.class, expected);
+            prop_assert_eq!(finding.sample_bytes as usize, sample.len());
+            prop_assert_eq!(finding.entropy_bits_per_byte, score);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn classification_edges_match_receipt_thresholds() {
+        use EntropyClass::{High, Low, Normal, Suspicious};
+        for (bits, expected) in [
+            (2.0_f32.next_down(), Low),
+            (2.0, Normal),
+            (6.5_f32.next_down(), Normal),
+            (6.5, Suspicious),
+            (7.5, Suspicious),
+            (7.5_f32.next_up(), High),
+        ] {
+            assert_eq!(classify_entropy(bits), expected, "{bits} bits per byte");
+        }
+    }
+
     fn export_for_paths(paths: &[&str]) -> ExportData {
         let rows = paths
             .iter()
@@ -122,19 +211,19 @@ mod tests {
         }
     }
 
-    fn write_repeated(path: &Path, byte: u8, len: usize) {
+    fn write_repeated(path: &Path, byte: u8, len: usize) -> std::io::Result<()> {
         let data = vec![byte; len];
-        fs::write(path, data).unwrap();
+        fs::write(path, data)
     }
 
-    fn write_pseudorandom(path: &Path, len: usize) {
+    fn write_pseudorandom(path: &Path, len: usize) -> std::io::Result<()> {
         let mut data = Vec::with_capacity(len);
         let mut x = 0x12345678u32;
         for _ in 0..len {
             x = x.wrapping_mul(1664525).wrapping_add(1013904223);
             data.push((x & 0xFF) as u8);
         }
-        fs::write(path, data).unwrap();
+        fs::write(path, data)
     }
 
     #[test]
@@ -164,17 +253,16 @@ mod tests {
     }
 
     #[test]
-    fn detects_low_and_high_entropy() {
-        let dir = tempdir().unwrap();
+    fn detects_low_and_high_entropy() -> anyhow::Result<()> {
+        let dir = tempdir()?;
         let low = dir.path().join("low.txt");
         let high = dir.path().join("high.bin");
-        write_repeated(&low, b'A', 1024);
-        write_pseudorandom(&high, 1024);
+        write_repeated(&low, b'A', 1024)?;
+        write_pseudorandom(&high, 1024)?;
 
         let export = export_for_paths(&["low.txt", "high.bin"]);
         let files = vec![PathBuf::from("low.txt"), PathBuf::from("high.bin")];
-        let report =
-            build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default()).unwrap();
+        let report = build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default())?;
 
         assert!(
             report
@@ -188,5 +276,6 @@ mod tests {
                 .iter()
                 .any(|f| f.path == "high.bin" && f.class == EntropyClass::High)
         );
+        Ok(())
     }
 }

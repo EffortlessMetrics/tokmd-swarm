@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Run the CLI library tests for parser, command and wizard changes, report fixture errors and check which files the context pack selected."

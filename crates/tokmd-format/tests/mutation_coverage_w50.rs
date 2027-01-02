@@ -3,6 +3,7 @@
 //! Each test catches common mutations: replacing operators,
 //! negating conditions, removing statements.
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_format::write_lang_report_to;
@@ -64,13 +65,13 @@ fn lang_args(fmt: TableFormat) -> LangArgs {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn markdown_contains_header_markers() {
+fn markdown_contains_header_markers() -> anyhow::Result<()> {
     let report = sample_lang_report(true);
     let args = lang_args(TableFormat::Md);
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     assert!(output.contains("|Lang|"), "should contain |Lang| header");
     assert!(output.contains("|---|"), "should contain separator row");
@@ -78,6 +79,7 @@ fn markdown_contains_header_markers() {
         output.contains("|**Total**|"),
         "should contain bold Total row"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -85,20 +87,21 @@ fn markdown_contains_header_markers() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn markdown_without_files_omits_files_column() {
+fn markdown_without_files_omits_files_column() -> anyhow::Result<()> {
     let report = sample_lang_report(false);
     let mut args = lang_args(TableFormat::Md);
     args.files = false;
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     assert!(
         !output.contains("|Files|"),
         "should not contain Files header when with_files=false"
     );
     assert!(output.contains("|Lang|Code|Lines|Bytes|Tokens|"));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -106,13 +109,13 @@ fn markdown_without_files_omits_files_column() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn tsv_has_tab_separators() {
+fn tsv_has_tab_separators() -> anyhow::Result<()> {
     let report = sample_lang_report(true);
     let args = lang_args(TableFormat::Tsv);
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     assert!(output.contains('\t'), "TSV output must contain tabs");
     // Header should be tab-separated
@@ -125,6 +128,7 @@ fn tsv_has_tab_separators() {
         !output.contains('|'),
         "TSV should not contain pipe characters"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -132,13 +136,13 @@ fn tsv_has_tab_separators() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn json_contains_schema_version() {
+fn json_contains_schema_version() -> anyhow::Result<()> {
     let report = sample_lang_report(true);
     let args = lang_args(TableFormat::Json);
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     assert!(
         output.contains("\"schema_version\""),
@@ -146,8 +150,9 @@ fn json_contains_schema_version() {
     );
     // Parse and verify the value
     let json: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
     assert_eq!(json["schema_version"], 2);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -155,17 +160,18 @@ fn json_contains_schema_version() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn json_contains_mode_field() {
+fn json_contains_mode_field() -> anyhow::Result<()> {
     let report = sample_lang_report(true);
     let args = lang_args(TableFormat::Json);
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let json: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
 
     assert_eq!(json["mode"], "lang");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -173,13 +179,13 @@ fn json_contains_mode_field() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn markdown_contains_data_values() {
+fn markdown_contains_data_values() -> anyhow::Result<()> {
     let report = sample_lang_report(true);
     let args = lang_args(TableFormat::Md);
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     assert!(output.contains("Rust"), "should contain language name Rust");
     assert!(output.contains("500"), "should contain code count 500");
@@ -187,6 +193,7 @@ fn markdown_contains_data_values() {
         output.contains("Python"),
         "should contain language name Python"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -194,15 +201,16 @@ fn markdown_contains_data_values() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn tsv_total_row_present() {
+fn tsv_total_row_present() -> anyhow::Result<()> {
     let report = sample_lang_report(true);
     let args = lang_args(TableFormat::Tsv);
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     assert!(output.contains("Total\t"), "TSV should have a Total row");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -210,18 +218,19 @@ fn tsv_total_row_present() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn json_includes_tool_info() {
+fn json_includes_tool_info() -> anyhow::Result<()> {
     let report = sample_lang_report(true);
     let args = lang_args(TableFormat::Json);
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let json: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
 
     assert_eq!(json["tool"]["name"], "tokmd");
     assert!(json["tool"]["version"].is_string());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -229,13 +238,13 @@ fn json_includes_tool_info() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn markdown_line_count() {
+fn markdown_line_count() -> anyhow::Result<()> {
     let report = sample_lang_report(true);
     let args = lang_args(TableFormat::Md);
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     let line_count = output.lines().count();
     // header + separator + 2 data rows + total = 5
@@ -243,6 +252,7 @@ fn markdown_line_count() {
         line_count, 5,
         "expected 5 lines: header + sep + 2 rows + total"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -250,16 +260,20 @@ fn markdown_line_count() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn json_rows_length_matches() {
+fn json_rows_length_matches() -> anyhow::Result<()> {
     let report = sample_lang_report(true);
     let args = lang_args(TableFormat::Json);
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let json: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
 
-    let rows = json["rows"].as_array().expect("must be a JSON array");
+    let rows = json
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("must be a JSON array")?;
     assert_eq!(rows.len(), 2, "should have 2 language rows");
+    Ok(())
 }

@@ -123,62 +123,71 @@ fn files_for_lang_case_sensitive() {
 // ── Serde roundtrips ────────────────────────────────────────────────
 
 #[test]
-fn serde_json_roundtrip_full() {
+fn serde_json_roundtrip_full() -> anyhow::Result<()> {
     let s = sample_substrate();
-    let json = serde_json::to_string_pretty(&s).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&s)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert_eq!(back.repo_root, s.repo_root);
     assert_eq!(back.files.len(), s.files.len());
     assert_eq!(back.total_tokens, s.total_tokens);
     assert_eq!(back.total_bytes, s.total_bytes);
     assert_eq!(back.total_code_lines, s.total_code_lines);
     assert_eq!(back.lang_summary.len(), s.lang_summary.len());
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_without_diff_range() {
+fn serde_roundtrip_without_diff_range() -> anyhow::Result<()> {
     let s = RepoSubstrate {
         diff_range: None,
         ..sample_substrate()
     };
-    let json = serde_json::to_string(&s).unwrap();
+    let json = serde_json::to_string(&s)?;
     // diff_range should be omitted from JSON when None
     assert!(!json.contains("diff_range"));
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert!(back.diff_range.is_none());
+    Ok(())
 }
 
 #[test]
-fn serde_preserves_diff_range_fields() {
+fn serde_preserves_diff_range_fields() -> anyhow::Result<()> {
     let s = sample_substrate();
-    let json = serde_json::to_string(&s).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
-    let dr = back.diff_range.unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
+    let dr = back
+        .diff_range
+        .ok_or_else(|| anyhow::anyhow!("expected diff_range"))?;
     assert_eq!(dr.base, "main");
     assert_eq!(dr.head, "feature-x");
     assert_eq!(dr.changed_files.len(), 2);
     assert_eq!(dr.commit_count, 5);
     assert_eq!(dr.insertions, 42);
     assert_eq!(dr.deletions, 10);
+    Ok(())
 }
 
 #[test]
-fn serde_preserves_file_fields() {
+fn serde_preserves_file_fields() -> anyhow::Result<()> {
     let s = sample_substrate();
-    let json = serde_json::to_string(&s).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
-    let f = &back.files[0];
+    let json = serde_json::to_string(&s)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
+    let f = back
+        .files
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("expected files[0]"))?;
     assert_eq!(f.path, "src/lib.rs");
     assert_eq!(f.lang, "Rust");
     assert_eq!(f.code, 200);
     assert_eq!(f.module, "src");
     assert!(f.in_diff);
+    Ok(())
 }
 
 // ── Empty / minimal ─────────────────────────────────────────────────
 
 #[test]
-fn empty_substrate() {
+fn empty_substrate() -> anyhow::Result<()> {
     let s = RepoSubstrate {
         repo_root: String::new(),
         files: vec![],
@@ -190,9 +199,10 @@ fn empty_substrate() {
     };
     assert_eq!(s.diff_files().count(), 0);
     assert_eq!(s.files_for_lang("Rust").count(), 0);
-    let json = serde_json::to_string(&s).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert!(back.files.is_empty());
+    Ok(())
 }
 
 #[test]
@@ -224,12 +234,13 @@ fn btreemap_key_order_deterministic() {
 }
 
 #[test]
-fn serialization_is_deterministic() {
+fn serialization_is_deterministic() -> anyhow::Result<()> {
     let s1 = sample_substrate();
     let s2 = sample_substrate();
-    let json1 = serde_json::to_string(&s1).unwrap();
-    let json2 = serde_json::to_string(&s2).unwrap();
+    let json1 = serde_json::to_string(&s1)?;
+    let json2 = serde_json::to_string(&s2)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // ── Clone ───────────────────────────────────────────────────────────

@@ -60,6 +60,12 @@ impl Baseline {
             return Ok(());
         }
 
+        // Git omits empty directories. Keep one tracked page containing only
+        // the schema so a checkout can validate an index with no exceptions.
+        if self.files.is_empty() {
+            self.files.insert(package_file("workspace", 0), header());
+        }
+
         let stage = tempfile::Builder::new()
             .prefix(".no-panic-")
             .tempdir_in(parent)?;

@@ -4,6 +4,7 @@
 //! function detail extraction, cognitive/nesting depth patterns,
 //! multi-language patterns, and deterministic output guarantees.
 
+use anyhow::Context;
 use std::fs;
 use std::path::PathBuf;
 
@@ -38,26 +39,26 @@ fn make_export(rows: Vec<FileRow>) -> ExportData {
     }
 }
 
-fn write_temp_files(files: &[(&str, &str)]) -> (tempfile::TempDir, Vec<PathBuf>) {
-    let dir = tempfile::tempdir().expect("create tempdir");
+fn write_temp_files(files: &[(&str, &str)]) -> anyhow::Result<(tempfile::TempDir, Vec<PathBuf>)> {
+    let dir = tempfile::tempdir().context("create tempdir")?;
     let mut paths = Vec::new();
     for (rel, content) in files {
         let full = dir.path().join(rel);
         if let Some(parent) = full.parent() {
-            fs::create_dir_all(parent).unwrap();
+            fs::create_dir_all(parent)?;
         }
-        fs::write(&full, content).unwrap();
+        fs::write(&full, content)?;
         paths.push(PathBuf::from(rel));
     }
-    (dir, paths)
+    Ok((dir, paths))
 }
 
 fn analyze(
     files: &[(&str, &str, &str)], // (path, lang, content)
     detail: bool,
-) -> tokmd_analysis_types::ComplexityReport {
+) -> anyhow::Result<tokmd_analysis_types::ComplexityReport> {
     let file_entries: Vec<(&str, &str)> = files.iter().map(|(p, _, c)| (*p, *c)).collect();
-    let (dir, paths) = write_temp_files(&file_entries);
+    let (dir, paths) = write_temp_files(&file_entries)?;
     let rows: Vec<FileRow> = files
         .iter()
         .map(|(p, lang, c)| make_row(p, "src", lang, c.lines().count()))
@@ -70,7 +71,6 @@ fn analyze(
         &AnalysisLimits::default(),
         detail,
     )
-    .unwrap()
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -81,7 +81,7 @@ mod exact_cyclomatic {
     use super::*;
 
     #[test]
-    fn linear_code_has_cyclomatic_one() {
+    fn linear_code_has_cyclomatic_one() -> anyhow::Result<()> {
         let code = "\
 fn linear() {
     let a = 1;
@@ -90,15 +90,16 @@ fn linear() {
     println!(\"{}\", c);
 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
         assert_eq!(
             report.files[0].cyclomatic_complexity, 1,
             "straight-line code should have cyclomatic = 1 (base)"
         );
+        Ok(())
     }
 
     #[test]
-    fn single_if_adds_one() {
+    fn single_if_adds_one() -> anyhow::Result<()> {
         let code = "\
 fn one_if(x: i32) {
     if x > 0 {
@@ -106,13 +107,14 @@ fn one_if(x: i32) {
     }
 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
         // Base 1 + 1 if = 2
         assert_eq!(report.files[0].cyclomatic_complexity, 2);
+        Ok(())
     }
 
     #[test]
-    fn nested_ifs_each_count() {
+    fn nested_ifs_each_count() -> anyhow::Result<()> {
         let code = "\
 fn nested(x: i32, y: i32) {
     if x > 0 {
@@ -122,13 +124,14 @@ fn nested(x: i32, y: i32) {
     }
 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
         // Base 1 + 2 ifs = 3
         assert_eq!(report.files[0].cyclomatic_complexity, 3);
+        Ok(())
     }
 
     #[test]
-    fn match_arms_count_once() {
+    fn match_arms_count_once() -> anyhow::Result<()> {
         let code = "\
 fn matcher(x: i32) -> &'static str {
     match x {
@@ -139,13 +142,14 @@ fn matcher(x: i32) -> &'static str {
     }
 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
         // function-scoped total: base 1 + match + 4 arms = 6
         assert_eq!(report.files[0].cyclomatic_complexity, 6);
+        Ok(())
     }
 
     #[test]
-    fn for_loop_adds_one() {
+    fn for_loop_adds_one() -> anyhow::Result<()> {
         let code = "\
 fn loopy() {
     for i in 0..10 {
@@ -153,13 +157,14 @@ fn loopy() {
     }
 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
         // Base 1 + 1 for = 2
         assert_eq!(report.files[0].cyclomatic_complexity, 2);
+        Ok(())
     }
 
     #[test]
-    fn while_loop_adds_one() {
+    fn while_loop_adds_one() -> anyhow::Result<()> {
         let code = "\
 fn while_loop(mut x: i32) {
     while x > 0 {
@@ -167,38 +172,41 @@ fn while_loop(mut x: i32) {
     }
 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
         // Base 1 + 1 while = 2
         assert_eq!(report.files[0].cyclomatic_complexity, 2);
+        Ok(())
     }
 
     #[test]
-    fn logical_operators_add_complexity() {
+    fn logical_operators_add_complexity() -> anyhow::Result<()> {
         let code = "\
 fn logical(a: bool, b: bool, c: bool) -> bool {
     a && b || c
 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
         // Base 1 + 1 && + 1 || = 3
         assert_eq!(report.files[0].cyclomatic_complexity, 3);
+        Ok(())
     }
 
     #[test]
-    fn question_mark_operator_adds_complexity() {
+    fn question_mark_operator_adds_complexity() -> anyhow::Result<()> {
         let code = "\
 fn fallible(x: Option<i32>) -> Option<i32> {
     let val = x?;
     Some(val + 1)
 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
         // Base 1 + 1 ? = 2
         assert_eq!(report.files[0].cyclomatic_complexity, 2);
+        Ok(())
     }
 
     #[test]
-    fn complex_combination_counts_all_branches() {
+    fn complex_combination_counts_all_branches() -> anyhow::Result<()> {
         let code = "\
 fn complex(x: i32, y: i32) -> i32 {
     if x > 0 && y > 0 {
@@ -222,13 +230,14 @@ fn complex(x: i32, y: i32) -> i32 {
     }
 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
         // function-scoped total across nested branches
         assert_eq!(report.files[0].cyclomatic_complexity, 11);
+        Ok(())
     }
 
     #[test]
-    fn python_elif_each_counted() {
+    fn python_elif_each_counted() -> anyhow::Result<()> {
         let code = "\
 def classify(x):
     if x > 100:
@@ -240,26 +249,28 @@ def classify(x):
     else:
         return \"tiny\"
 ";
-        let report = analyze(&[("main.py", "Python", code)], false);
+        let report = analyze(&[("main.py", "Python", code)], false)?;
         // function-scoped total: base 1 + if + 2 elif branches = 4
         assert_eq!(report.files[0].cyclomatic_complexity, 4);
+        Ok(())
     }
 
     #[test]
-    fn python_logical_operators_counted() {
+    fn python_logical_operators_counted() -> anyhow::Result<()> {
         let code = "\
 def check(a, b, c):
     if a and b or c:
         return True
     return False
 ";
-        let report = analyze(&[("main.py", "Python", code)], false);
+        let report = analyze(&[("main.py", "Python", code)], false)?;
         // Base 1 + 1 if + 1 and + 1 or = 4
         assert_eq!(report.files[0].cyclomatic_complexity, 4);
+        Ok(())
     }
 
     #[test]
-    fn javascript_switch_case_counting() {
+    fn javascript_switch_case_counting() -> anyhow::Result<()> {
         let code = "\
 function grade(score) {
     switch (score) {
@@ -271,13 +282,14 @@ function grade(score) {
     }
 }
 ";
-        let report = analyze(&[("app.js", "JavaScript", code)], false);
+        let report = analyze(&[("app.js", "JavaScript", code)], false)?;
         // function-scoped total: base 1 + switch + 4 cases + default = 6
         assert_eq!(report.files[0].cyclomatic_complexity, 6);
+        Ok(())
     }
 
     #[test]
-    fn go_select_case_counting() {
+    fn go_select_case_counting() -> anyhow::Result<()> {
         let code = "\
 func handler(x int) int {
     if x > 0 {
@@ -291,9 +303,10 @@ func handler(x int) int {
     return 0
 }
 ";
-        let report = analyze(&[("main.go", "Go", code)], false);
+        let report = analyze(&[("main.go", "Go", code)], false)?;
         // Base 1 + 2 if + 1 for = 4
         assert_eq!(report.files[0].cyclomatic_complexity, 4);
+        Ok(())
     }
 }
 
@@ -305,7 +318,7 @@ mod function_counting {
     use super::*;
 
     #[test]
-    fn rust_counts_all_function_variants() {
+    fn rust_counts_all_function_variants() -> anyhow::Result<()> {
         let code = "\
 fn bare() {}
 pub fn public_fn() {}
@@ -314,12 +327,13 @@ async fn async_fn() {}
 unsafe fn unsafe_fn() {}
 const fn const_fn() -> u32 { 0 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
         assert_eq!(report.total_functions, 6);
+        Ok(())
     }
 
     #[test]
-    fn rust_function_length_tracks_longest() {
+    fn rust_function_length_tracks_longest() -> anyhow::Result<()> {
         let code = "\
 fn short() {
     1;
@@ -339,17 +353,18 @@ fn long() {
     a + b + c + d + e + f + g + h + i + j;
 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
         assert_eq!(report.total_functions, 2);
         assert!(
             report.max_function_length >= 12,
             "max function length should be at least 12, got {}",
             report.max_function_length
         );
+        Ok(())
     }
 
     #[test]
-    fn python_function_counting_with_nested_def() {
+    fn python_function_counting_with_nested_def() -> anyhow::Result<()> {
         let code = "\
 def outer():
     def inner():
@@ -359,16 +374,17 @@ def outer():
 def standalone():
     return 42
 ";
-        let report = analyze(&[("app.py", "Python", code)], false);
+        let report = analyze(&[("app.py", "Python", code)], false)?;
         assert!(
             report.total_functions >= 2,
             "should count at least outer and standalone (got {})",
             report.total_functions
         );
+        Ok(())
     }
 
     #[test]
-    fn go_method_receivers_counted() {
+    fn go_method_receivers_counted() -> anyhow::Result<()> {
         let code = "\
 func standalone() {
 }
@@ -379,12 +395,13 @@ func (s *Server) handle() {
 func (s *Server) close() {
 }
 ";
-        let report = analyze(&[("main.go", "Go", code)], false);
+        let report = analyze(&[("main.go", "Go", code)], false)?;
         assert_eq!(report.total_functions, 3);
+        Ok(())
     }
 
     #[test]
-    fn js_arrow_functions_counted() {
+    fn js_arrow_functions_counted() -> anyhow::Result<()> {
         let code = "\
 function named() {
     return 1;
@@ -394,12 +411,13 @@ const arrow = (x) => {
     return x + 1;
 }
 ";
-        let report = analyze(&[("app.js", "JavaScript", code)], false);
+        let report = analyze(&[("app.js", "JavaScript", code)], false)?;
         assert!(
             report.total_functions >= 2,
             "should count named and arrow functions, got {}",
             report.total_functions
         );
+        Ok(())
     }
 }
 
@@ -411,7 +429,7 @@ mod function_details {
     use super::*;
 
     #[test]
-    fn detail_includes_line_numbers() {
+    fn detail_includes_line_numbers() -> anyhow::Result<()> {
         let code = "\
 fn first() {
     let x = 1;
@@ -423,16 +441,23 @@ fn second() {
     }
 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], true);
-        let fns = report.files[0].functions.as_ref().unwrap();
+        let report = analyze(&[("lib.rs", "Rust", code)], true)?;
+        let fns = report
+            .files
+            .first()
+            .context("missing file")?
+            .functions
+            .as_ref()
+            .context("missing function detail")?;
         assert_eq!(fns.len(), 2);
         // line_start should be positive (1-indexed)
         assert!(fns[0].line_start >= 1);
         assert!(fns[1].line_start > fns[0].line_start);
+        Ok(())
     }
 
     #[test]
-    fn detail_cyclomatic_per_function() {
+    fn detail_cyclomatic_per_function() -> anyhow::Result<()> {
         let code = "\
 fn simple() {
     let x = 1;
@@ -450,22 +475,35 @@ fn branchy(x: i32) -> i32 {
     }
 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], true);
-        let fns = report.files[0].functions.as_ref().unwrap();
+        let report = analyze(&[("lib.rs", "Rust", code)], true)?;
+        let fns = report
+            .files
+            .first()
+            .context("missing file")?
+            .functions
+            .as_ref()
+            .context("missing function detail")?;
         assert_eq!(fns.len(), 2);
 
-        let simple = fns.iter().find(|f| f.name == "simple").unwrap();
-        let branchy = fns.iter().find(|f| f.name == "branchy").unwrap();
+        let simple = fns
+            .iter()
+            .find(|f| f.name == "simple")
+            .context("missing simple")?;
+        let branchy = fns
+            .iter()
+            .find(|f| f.name == "branchy")
+            .context("missing branchy")?;
         assert!(
             branchy.cyclomatic > simple.cyclomatic,
             "branchy ({}) should have higher cyclomatic than simple ({})",
             branchy.cyclomatic,
             simple.cyclomatic
         );
+        Ok(())
     }
 
     #[test]
-    fn detail_param_count_extracted() {
+    fn detail_param_count_extracted() -> anyhow::Result<()> {
         let code = "\
 fn no_params() {
 }
@@ -473,18 +511,31 @@ fn no_params() {
 fn two_params(a: i32, b: i32) {
 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], true);
-        let fns = report.files[0].functions.as_ref().unwrap();
+        let report = analyze(&[("lib.rs", "Rust", code)], true)?;
+        let fns = report
+            .files
+            .first()
+            .context("missing file")?
+            .functions
+            .as_ref()
+            .context("missing function detail")?;
 
-        let no_p = fns.iter().find(|f| f.name == "no_params").unwrap();
-        let two_p = fns.iter().find(|f| f.name == "two_params").unwrap();
+        let no_p = fns
+            .iter()
+            .find(|f| f.name == "no_params")
+            .context("missing no_params")?;
+        let two_p = fns
+            .iter()
+            .find(|f| f.name == "two_params")
+            .context("missing two_params")?;
 
         assert_eq!(no_p.param_count, None);
         assert_eq!(two_p.param_count, Some(2));
+        Ok(())
     }
 
     #[test]
-    fn detail_cognitive_present_for_branchy_function() {
+    fn detail_cognitive_present_for_branchy_function() -> anyhow::Result<()> {
         let code = "\
 fn branchy(x: i32) -> i32 {
     if x > 0 {
@@ -498,17 +549,24 @@ fn branchy(x: i32) -> i32 {
     }
 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], true);
-        let fns = report.files[0].functions.as_ref().unwrap();
-        let branchy = &fns[0];
+        let report = analyze(&[("lib.rs", "Rust", code)], true)?;
+        let fns = report
+            .files
+            .first()
+            .context("missing file")?
+            .functions
+            .as_ref()
+            .context("missing function detail")?;
+        let branchy = fns.first().context("missing function")?;
         assert!(
             branchy.cognitive.is_some(),
             "cognitive complexity should be present for branchy function"
         );
+        Ok(())
     }
 
     #[test]
-    fn detail_length_is_end_minus_start_plus_one() {
+    fn detail_length_is_end_minus_start_plus_one() -> anyhow::Result<()> {
         let code = "\
 fn measured() {
     let a = 1;
@@ -517,14 +575,21 @@ fn measured() {
     a + b + c;
 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], true);
-        let fns = report.files[0].functions.as_ref().unwrap();
-        let f = &fns[0];
+        let report = analyze(&[("lib.rs", "Rust", code)], true)?;
+        let fns = report
+            .files
+            .first()
+            .context("missing file")?
+            .functions
+            .as_ref()
+            .context("missing function detail")?;
+        let f = fns.first().context("missing function")?;
         assert_eq!(
             f.length,
             f.line_end - f.line_start + 1,
             "length should be line_end - line_start + 1"
         );
+        Ok(())
     }
 }
 
@@ -556,25 +621,26 @@ mod risk_thresholds {
     }
 
     #[test]
-    fn all_low_scores_produce_low_risk() {
+    fn all_low_scores_produce_low_risk() -> anyhow::Result<()> {
         // score=0: fc<=20, mfl<=25, cyclo<=10, cog<=25, nesting<=4
         let code = "\
 fn simple(x: i32) -> i32 {
     if x > 0 { x } else { 0 }
 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
         assert_eq!(report.files[0].risk_level, ComplexityRisk::Low);
+        Ok(())
     }
 
     #[test]
-    fn high_function_count_increases_risk() {
+    fn high_function_count_increases_risk() -> anyhow::Result<()> {
         // Generate code with many functions to push function_count > 50
         let mut code = String::new();
         for i in 0..55 {
             code.push_str(&format!("fn f{i}() {{ let x = 1; }}\n"));
         }
-        let report = analyze(&[("lib.rs", "Rust", &code)], false);
+        let report = analyze(&[("lib.rs", "Rust", &code)], false)?;
         assert!(
             report.files[0].function_count > 50,
             "should have > 50 functions"
@@ -584,6 +650,7 @@ fn simple(x: i32) -> i32 {
             report.files[0].risk_level,
             ComplexityRisk::Moderate | ComplexityRisk::High | ComplexityRisk::Critical
         ));
+        Ok(())
     }
 
     #[test]
@@ -596,21 +663,17 @@ fn simple(x: i32) -> i32 {
     }
 
     #[test]
-    fn file_sort_order_is_deterministic_for_equal_complexity() {
+    fn file_sort_order_is_deterministic_for_equal_complexity() -> anyhow::Result<()> {
         let code_a = "fn a() { if true { 1 } else { 0 }; }\n";
         let code_b = "fn b() { if true { 1 } else { 0 }; }\n";
-        let report = analyze(&[("b.rs", "Rust", code_b), ("a.rs", "Rust", code_a)], false);
-        // Files with same complexity should be sorted by path ascending
-        if report.files.len() == 2
-            && report.files[0].cyclomatic_complexity == report.files[1].cyclomatic_complexity
-        {
-            assert!(
-                report.files[0].path < report.files[1].path,
-                "files with same complexity should be sorted by path: {} vs {}",
-                report.files[0].path,
-                report.files[1].path
-            );
-        }
+        let report = analyze(&[("b.rs", "Rust", code_b), ("a.rs", "Rust", code_a)], false)?;
+        let [first, second] = report.files.as_slice() else {
+            anyhow::bail!("expected both equal-complexity files");
+        };
+        assert_eq!(first.cyclomatic_complexity, second.cyclomatic_complexity);
+        assert_eq!(first.path, "a.rs");
+        assert_eq!(second.path, "b.rs");
+        Ok(())
     }
 }
 
@@ -622,7 +685,7 @@ mod cognitive_nesting {
     use super::*;
 
     #[test]
-    fn nesting_depth_increases_with_deeper_code() {
+    fn nesting_depth_increases_with_deeper_code() -> anyhow::Result<()> {
         let shallow = "\
 fn shallow(x: i32) {
     if x > 0 {
@@ -643,19 +706,30 @@ fn deep(x: i32, y: i32, z: i32) {
     }
 }
 ";
-        let report_shallow = analyze(&[("shallow.rs", "Rust", shallow)], false);
-        let report_deep = analyze(&[("deep.rs", "Rust", deep)], false);
+        let report_shallow = analyze(&[("shallow.rs", "Rust", shallow)], false)?;
+        let report_deep = analyze(&[("deep.rs", "Rust", deep)], false)?;
 
-        let shallow_nesting = report_shallow.files[0].max_nesting.unwrap_or(0);
-        let deep_nesting = report_deep.files[0].max_nesting.unwrap_or(0);
+        let shallow_nesting = report_shallow
+            .files
+            .first()
+            .context("missing file")?
+            .max_nesting
+            .unwrap_or(0);
+        let deep_nesting = report_deep
+            .files
+            .first()
+            .context("missing file")?
+            .max_nesting
+            .unwrap_or(0);
         assert!(
             deep_nesting > shallow_nesting,
             "deep nesting ({deep_nesting}) should exceed shallow nesting ({shallow_nesting})"
         );
+        Ok(())
     }
 
     #[test]
-    fn cognitive_grows_with_nesting() {
+    fn cognitive_grows_with_nesting() -> anyhow::Result<()> {
         let flat = "\
 fn flat(a: bool, b: bool) -> bool {
     if a {
@@ -677,20 +751,31 @@ fn nested(a: bool, b: bool) -> bool {
     false
 }
 ";
-        let report_flat = analyze(&[("flat.rs", "Rust", flat)], false);
-        let report_nested = analyze(&[("nested.rs", "Rust", nested)], false);
+        let report_flat = analyze(&[("flat.rs", "Rust", flat)], false)?;
+        let report_nested = analyze(&[("nested.rs", "Rust", nested)], false)?;
 
-        let cog_flat = report_flat.files[0].cognitive_complexity.unwrap_or(0);
-        let cog_nested = report_nested.files[0].cognitive_complexity.unwrap_or(0);
+        let cog_flat = report_flat
+            .files
+            .first()
+            .context("missing file")?
+            .cognitive_complexity
+            .unwrap_or(0);
+        let cog_nested = report_nested
+            .files
+            .first()
+            .context("missing file")?
+            .cognitive_complexity
+            .unwrap_or(0);
         // Nested code should have higher cognitive complexity due to nesting penalty
         assert!(
             cog_nested >= cog_flat,
             "nested cognitive ({cog_nested}) should be >= flat cognitive ({cog_flat})"
         );
+        Ok(())
     }
 
     #[test]
-    fn aggregate_nesting_tracks_max_across_files() {
+    fn aggregate_nesting_tracks_max_across_files() -> anyhow::Result<()> {
         let shallow = "fn f() { if true { 1; } }\n";
         let deep = "\
 fn g(x: i32) {
@@ -708,17 +793,24 @@ fn g(x: i32) {
         let report = analyze(
             &[("shallow.rs", "Rust", shallow), ("deep.rs", "Rust", deep)],
             false,
+        )?;
+        let max_nesting = report
+            .max_nesting_depth
+            .context("missing aggregate nesting")?;
+        assert_eq!(report.files.len(), 2);
+        assert_eq!(
+            Some(max_nesting),
+            report.files.iter().filter_map(|f| f.max_nesting).max()
         );
-        if let Some(max_nesting) = report.max_nesting_depth {
-            assert!(
-                max_nesting >= 4,
-                "max nesting should be >= 4, got {max_nesting}"
-            );
-        }
+        assert!(
+            max_nesting >= 4,
+            "max nesting should be >= 4, got {max_nesting}"
+        );
+        Ok(())
     }
 
     #[test]
-    fn avg_cognitive_between_min_and_max() {
+    fn avg_cognitive_between_min_and_max() -> anyhow::Result<()> {
         let simple = "fn s() { if true { 1; } }\n";
         let complex = "\
 fn c(x: i32) {
@@ -736,14 +828,19 @@ fn c(x: i32) {
         let report = analyze(
             &[("s.rs", "Rust", simple), ("c.rs", "Rust", complex)],
             false,
-        );
-        if let (Some(avg), Some(max)) = (report.avg_cognitive, report.max_cognitive) {
-            assert!(
-                avg <= max as f64,
-                "avg cognitive ({avg}) should be <= max ({max})"
-            );
-            assert!(avg >= 0.0, "avg cognitive should be non-negative");
-        }
+        )?;
+        let avg = report.avg_cognitive.context("missing cognitive average")?;
+        let max = report.max_cognitive.context("missing cognitive maximum")?;
+        let scores: Vec<_> = report
+            .files
+            .iter()
+            .filter_map(|f| f.cognitive_complexity)
+            .collect();
+        assert_eq!(scores.len(), 2);
+        assert_eq!(Some(&max), scores.iter().max());
+        assert_eq!(avg, scores.iter().sum::<usize>() as f64 / 2.0);
+        assert!(avg > 0.0 && avg <= max as f64);
+        Ok(())
     }
 }
 
@@ -755,7 +852,7 @@ mod multi_language {
     use super::*;
 
     #[test]
-    fn ruby_if_unless_while_counted() {
+    fn ruby_if_unless_while_counted() -> anyhow::Result<()> {
         let code = "\
 def process(x)
   if x > 0
@@ -767,7 +864,7 @@ def process(x)
   end
 end
 ";
-        let report = analyze(&[("app.rb", "Ruby", code)], false);
+        let report = analyze(&[("app.rb", "Ruby", code)], false)?;
         assert_eq!(report.total_functions, 1);
         // Base 1 + if + unless + while = 4
         assert!(
@@ -775,10 +872,11 @@ end
             "Ruby code should have cyclomatic >= 4, got {}",
             report.files[0].cyclomatic_complexity
         );
+        Ok(())
     }
 
     #[test]
-    fn c_style_for_while_if_counted() {
+    fn c_style_for_while_if_counted() -> anyhow::Result<()> {
         let code = "\
 int process(int x) {
     for (int i = 0; i < x; i++) {
@@ -791,7 +889,7 @@ int process(int x) {
     return x;
 }
 ";
-        let report = analyze(&[("main.c", "C", code)], false);
+        let report = analyze(&[("main.c", "C", code)], false)?;
         assert_eq!(report.total_functions, 1);
         // Base 1 + for + if + while = 4
         assert!(
@@ -799,10 +897,11 @@ int process(int x) {
             "C code should have cyclomatic >= 4, got {}",
             report.files[0].cyclomatic_complexity
         );
+        Ok(())
     }
 
     #[test]
-    fn mixed_language_files_all_analyzed() {
+    fn mixed_language_files_all_analyzed() -> anyhow::Result<()> {
         let rust_code = "fn f() { if true { 1; } }\n";
         let py_code = "def g():\n    if True:\n        pass\n";
         let js_code = "function h() {\n    if (true) { return 1; }\n}\n";
@@ -816,21 +915,22 @@ int process(int x) {
                 ("d.go", "Go", go_code),
             ],
             false,
-        );
+        )?;
         assert_eq!(
             report.files.len(),
             4,
             "all 4 language files should be analyzed"
         );
         assert!(report.total_functions >= 4);
+        Ok(())
     }
 
     #[test]
-    fn unsupported_language_excluded_from_report() {
+    fn unsupported_language_excluded_from_report() -> anyhow::Result<()> {
         let rust_code = "fn f() { 1; }\n";
         let md_code = "# Header\nSome text\n";
 
-        let (dir, paths) = write_temp_files(&[("a.rs", rust_code), ("b.md", md_code)]);
+        let (dir, paths) = write_temp_files(&[("a.rs", rust_code), ("b.md", md_code)])?;
         let export = make_export(vec![
             make_row("a.rs", "src", "Rust", 1),
             make_row("b.md", "src", "Markdown", 2),
@@ -841,11 +941,11 @@ int process(int x) {
             &export,
             &AnalysisLimits::default(),
             false,
-        )
-        .unwrap();
+        )?;
 
         assert_eq!(report.files.len(), 1, "only Rust file should be in report");
         assert_eq!(report.files[0].path, "a.rs");
+        Ok(())
     }
 }
 
@@ -857,17 +957,24 @@ mod edge_cases {
     use super::*;
 
     #[test]
-    fn one_liner_function() {
+    fn one_liner_function() -> anyhow::Result<()> {
         let code = "fn one() { 42 }\n";
-        let report = analyze(&[("lib.rs", "Rust", code)], true);
+        let report = analyze(&[("lib.rs", "Rust", code)], true)?;
         assert_eq!(report.total_functions, 1);
-        let fns = report.files[0].functions.as_ref().unwrap();
+        let fns = report
+            .files
+            .first()
+            .context("missing file")?
+            .functions
+            .as_ref()
+            .context("missing function detail")?;
         assert_eq!(fns[0].name, "one");
         assert!(fns[0].length <= 2, "one-liner should have length 1 or 2");
+        Ok(())
     }
 
     #[test]
-    fn comments_do_not_affect_cyclomatic() {
+    fn comments_do_not_affect_cyclomatic() -> anyhow::Result<()> {
         let code_no_comments = "\
 fn f(x: i32) -> i32 {
     if x > 0 {
@@ -891,45 +998,53 @@ fn f(x: i32) -> i32 {
 }
 // End of function
 ";
-        let report1 = analyze(&[("a.rs", "Rust", code_no_comments)], false);
-        let report2 = analyze(&[("b.rs", "Rust", code_with_comments)], false);
+        let report1 = analyze(&[("a.rs", "Rust", code_no_comments)], false)?;
+        let report2 = analyze(&[("b.rs", "Rust", code_with_comments)], false)?;
         assert_eq!(
             report1.files[0].cyclomatic_complexity, report2.files[0].cyclomatic_complexity,
             "comments should not change cyclomatic complexity"
         );
+        Ok(())
     }
 
     #[test]
-    fn empty_file_produces_zero_metrics() {
-        let report = analyze(&[("empty.rs", "Rust", "")], false);
+    fn empty_file_produces_zero_metrics() -> anyhow::Result<()> {
+        let report = analyze(&[("empty.rs", "Rust", "")], false)?;
         assert_eq!(report.total_functions, 0);
+        Ok(())
     }
 
     #[test]
-    fn whitespace_only_file() {
-        let report = analyze(&[("ws.rs", "Rust", "   \n\n\t  \n")], false);
+    fn whitespace_only_file() -> anyhow::Result<()> {
+        let report = analyze(&[("ws.rs", "Rust", "   \n\n\t  \n")], false)?;
         assert_eq!(report.total_functions, 0);
+        Ok(())
     }
 
     #[test]
-    fn file_with_only_comments() {
+    fn file_with_only_comments() -> anyhow::Result<()> {
         let code = "// Just comments\n// Nothing else\n/// doc comment\n";
-        let report = analyze(&[("comments.rs", "Rust", code)], false);
+        let report = analyze(&[("comments.rs", "Rust", code)], false)?;
         assert_eq!(report.total_functions, 0);
+        Ok(())
     }
 
     #[test]
-    fn maintainability_index_present_for_nonempty_code() {
+    fn maintainability_index_present_for_nonempty_code() -> anyhow::Result<()> {
         let code = "\
 fn f(x: i32) -> i32 {
     if x > 0 { x } else { 0 }
 }
 ";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
-        // Maintainability index should be computed when we have functions and code
-        // It may or may not be present depending on the average LOC calculation
-        // but should not cause a crash
-        let _ = report.maintainability_index;
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
+        let index = report
+            .maintainability_index
+            .context("missing maintainability for nonempty Rust")?;
+        assert_eq!(index.avg_loc, code.lines().count() as f64);
+        assert!(report.avg_cyclomatic >= 1.0);
+        assert_eq!(index.avg_cyclomatic, report.avg_cyclomatic);
+        assert_eq!(index.grade, "A");
+        Ok(())
     }
 }
 
@@ -941,7 +1056,7 @@ mod determinism {
     use super::*;
 
     #[test]
-    fn ten_runs_produce_identical_output() {
+    fn ten_runs_produce_identical_output() -> anyhow::Result<()> {
         let code = "\
 fn complex(x: i32, y: i32) -> i32 {
     if x > 0 && y > 0 {
@@ -958,9 +1073,9 @@ fn complex(x: i32, y: i32) -> i32 {
 }
 fn simple() { let z = 42; }
 ";
-        let first = analyze(&[("lib.rs", "Rust", code)], true);
+        let first = analyze(&[("lib.rs", "Rust", code)], true)?;
         for _ in 0..9 {
-            let run = analyze(&[("lib.rs", "Rust", code)], true);
+            let run = analyze(&[("lib.rs", "Rust", code)], true)?;
             assert_eq!(first.total_functions, run.total_functions);
             assert_eq!(first.max_cyclomatic, run.max_cyclomatic);
             assert_eq!(first.avg_cyclomatic, run.avg_cyclomatic);
@@ -975,22 +1090,24 @@ fn simple() { let z = 42; }
                 assert_eq!(a.risk_level, b.risk_level);
             }
         }
+        Ok(())
     }
 
     #[test]
-    fn histogram_deterministic_across_runs() {
+    fn histogram_deterministic_across_runs() -> anyhow::Result<()> {
         let code = "\
 fn a() { if true { 1; } }
 fn b(x: i32) { if x > 0 { for i in 0..10 { if i > 5 { return; } } } }
 ";
-        let report1 = analyze(&[("lib.rs", "Rust", code)], false);
-        let report2 = analyze(&[("lib.rs", "Rust", code)], false);
+        let report1 = analyze(&[("lib.rs", "Rust", code)], false)?;
+        let report2 = analyze(&[("lib.rs", "Rust", code)], false)?;
 
-        let h1 = report1.histogram.unwrap();
-        let h2 = report2.histogram.unwrap();
+        let h1 = report1.histogram.context("missing histogram")?;
+        let h2 = report2.histogram.context("missing histogram")?;
         assert_eq!(h1.buckets, h2.buckets);
         assert_eq!(h1.counts, h2.counts);
         assert_eq!(h1.total, h2.total);
+        Ok(())
     }
 }
 
@@ -1002,7 +1119,7 @@ mod technical_debt {
     use super::*;
 
     #[test]
-    fn debt_ratio_increases_with_complexity() {
+    fn debt_ratio_increases_with_complexity() -> anyhow::Result<()> {
         let simple = "fn f() { let x = 1; }\n";
         let complex = "\
 fn g(x: i32) -> i32 {
@@ -1022,46 +1139,41 @@ fn g(x: i32) -> i32 {
     0
 }
 ";
-        let report_simple = analyze(&[("s.rs", "Rust", simple)], false);
-        let report_complex = analyze(&[("c.rs", "Rust", complex)], false);
+        let report_simple = analyze(&[("s.rs", "Rust", simple)], false)?;
+        let report_complex = analyze(&[("c.rs", "Rust", complex)], false)?;
 
-        match (
-            &report_simple.technical_debt,
-            &report_complex.technical_debt,
-        ) {
-            (Some(ds), Some(dc)) => {
-                assert!(
-                    dc.ratio >= ds.ratio,
-                    "complex code debt ratio ({}) should be >= simple code debt ratio ({})",
-                    dc.ratio,
-                    ds.ratio
-                );
-            }
-            _ => {
-                // One or both might be None if code count is 0
-            }
-        }
+        let ds = report_simple
+            .technical_debt
+            .context("missing simple debt")?;
+        let dc = report_complex
+            .technical_debt
+            .context("missing complex debt")?;
+        assert_eq!(ds.code_kloc, simple.lines().count() as f64 / 1000.0);
+        assert_eq!(dc.code_kloc, complex.lines().count() as f64 / 1000.0);
+        assert!(dc.complexity_points > ds.complexity_points);
+        assert!(
+            dc.ratio >= ds.ratio,
+            "expected complex ratio {} >= simple ratio {}",
+            dc.ratio,
+            ds.ratio
+        );
+        Ok(())
     }
 
     #[test]
-    fn debt_level_classifications() {
-        // Low: ratio < 30
-        // Moderate: 30 <= ratio < 60
-        // High: 60 <= ratio < 100
-        // Critical: ratio >= 100
-        // We can't directly test classify_risk_extended thresholds here,
-        // but we can verify the debt level is one of the valid variants
+    fn debt_level_classifications() -> anyhow::Result<()> {
+        // Even one point per line exceeds the 100 points/KLOC threshold.
         let code = "fn f() { if true { 1; } }\n";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
-        if let Some(debt) = &report.technical_debt {
-            assert!(matches!(
-                debt.level,
-                tokmd_analysis_types::TechnicalDebtLevel::Low
-                    | tokmd_analysis_types::TechnicalDebtLevel::Moderate
-                    | tokmd_analysis_types::TechnicalDebtLevel::High
-                    | tokmd_analysis_types::TechnicalDebtLevel::Critical
-            ));
-        }
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
+        let debt = report.technical_debt.context("missing one-line debt")?;
+        assert_eq!(debt.code_kloc, 0.001);
+        assert!(debt.complexity_points > 0);
+        assert_eq!(debt.ratio, debt.complexity_points as f64 * 1000.0);
+        assert!(matches!(
+            debt.level,
+            tokmd_analysis_types::TechnicalDebtLevel::Critical
+        ));
+        Ok(())
     }
 }
 
@@ -1073,7 +1185,7 @@ mod serialization {
     use super::*;
 
     #[test]
-    fn complexity_report_round_trips_through_json() {
+    fn complexity_report_round_trips_through_json() -> anyhow::Result<()> {
         let code = r#"
 fn branchy(x: i32) -> i32 {
     if x > 0 {
@@ -1083,75 +1195,102 @@ fn branchy(x: i32) -> i32 {
     }
 }
 "#;
-        let report = analyze(&[("lib.rs", "Rust", code)], true);
-        let json = serde_json::to_string(&report).unwrap();
-        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let report = analyze(&[("lib.rs", "Rust", code)], true)?;
+        let json = serde_json::to_string(&report)?;
+        let parsed: serde_json::Value = serde_json::from_str(&json)?;
         assert!(parsed["total_functions"].is_u64());
         assert!(parsed["avg_cyclomatic"].is_f64());
         assert!(parsed["max_cyclomatic"].is_u64());
         assert!(parsed["files"].is_array());
+        Ok(())
     }
 
     #[test]
-    fn file_complexity_fields_serialized() {
+    fn file_complexity_fields_serialized() -> anyhow::Result<()> {
         let code = "fn f(x: i32) -> i32 { if x > 0 { x } else { -x } }\n";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
-        let json = serde_json::to_value(report).unwrap();
-        let file = &json["files"][0];
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
+        let json = serde_json::to_value(report)?;
+        let file = json
+            .get("files")
+            .and_then(|items| items.get(0))
+            .context("missing /files/0")?;
         assert!(file["path"].is_string());
         assert!(file["module"].is_string());
         assert!(file["function_count"].is_u64());
         assert!(file["cyclomatic_complexity"].is_u64());
         assert!(file["risk_level"].is_string());
+        Ok(())
     }
 
     #[test]
-    fn function_details_serialized_when_enabled() {
+    fn function_details_serialized_when_enabled() -> anyhow::Result<()> {
         let code = "fn a() { let x = 1; }\nfn b(x: i32) { if x > 0 { return; } }\n";
-        let report = analyze(&[("lib.rs", "Rust", code)], true);
-        let json = serde_json::to_value(report).unwrap();
-        let functions = &json["files"][0]["functions"];
+        let report = analyze(&[("lib.rs", "Rust", code)], true)?;
+        let json = serde_json::to_value(report)?;
+        let functions = json
+            .get("files")
+            .and_then(|items| items.get(0))
+            .and_then(|file| file.get("functions"))
+            .context("missing /files/0/functions")?;
         assert!(functions.is_array());
-        let fns = functions.as_array().unwrap();
+        let fns = functions.as_array().context("invalid functions")?;
         assert!(!fns.is_empty());
         assert!(fns[0]["name"].is_string());
         assert!(fns[0]["cyclomatic"].is_u64());
+        Ok(())
     }
 
     #[test]
-    fn histogram_serialized_when_present() {
+    fn histogram_serialized_when_present() -> anyhow::Result<()> {
         let code = "fn f() { if true { 1; } }\n";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
-        let json = serde_json::to_value(report).unwrap();
-        let hist = &json["histogram"];
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
+        let json = serde_json::to_value(report)?;
+        let hist = json.get("histogram").context("missing histogram")?;
         assert!(hist.is_object());
         assert!(hist["buckets"].is_array());
         assert!(hist["counts"].is_array());
         assert!(hist["total"].is_u64());
+        Ok(())
     }
 
     #[test]
-    fn risk_level_serializes_as_string() {
+    fn risk_level_serializes_as_string() -> anyhow::Result<()> {
         let code = "fn f() {}\n";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
-        let json = serde_json::to_value(report).unwrap();
-        let risk = json["files"][0]["risk_level"].as_str().unwrap();
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
+        let json = serde_json::to_value(report)?;
+        let risk = json
+            .get("files")
+            .and_then(|items| items.get(0))
+            .and_then(|file| file.get("risk_level"))
+            .context("missing /files/0/risk_level")?
+            .as_str()
+            .context("invalid risk level")?;
         assert!(["low", "moderate", "high", "critical"].contains(&risk));
+        Ok(())
     }
 
     #[test]
-    fn technical_debt_serialized_when_present() {
+    fn technical_debt_serialized_when_present() -> anyhow::Result<()> {
         let code = "fn f(x: i32) -> i32 { if x > 0 { x } else { -x } }\n";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
-        let json = serde_json::to_value(report).unwrap();
-        if let Some(debt) = json.get("technical_debt")
-            && !debt.is_null()
-        {
-            assert!(debt["ratio"].is_f64());
-            assert!(debt["complexity_points"].is_u64());
-            assert!(debt["code_kloc"].is_f64());
-            assert!(debt["level"].is_string());
-        }
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
+        let json = serde_json::to_value(report)?;
+        let debt = json
+            .get("technical_debt")
+            .context("missing serialized debt")?;
+        let points = debt
+            .get("complexity_points")
+            .and_then(serde_json::Value::as_u64)
+            .context("missing complexity points")?;
+        let code_kloc = debt.get("code_kloc").context("missing code_kloc")?;
+        let ratio = debt.get("ratio").context("missing debt ratio")?;
+        let level = debt.get("level").context("missing debt level")?;
+        assert!(points > 0);
+        assert!(code_kloc.is_f64());
+        assert!(ratio.is_f64());
+        assert_eq!(code_kloc.as_f64(), Some(0.001));
+        assert_eq!(ratio.as_f64(), Some(points as f64 * 1000.0));
+        assert_eq!(level, "critical");
+        Ok(())
     }
 }
 
@@ -1163,15 +1302,16 @@ mod aggregation {
     use super::*;
 
     #[test]
-    fn total_functions_sums_across_files() {
+    fn total_functions_sums_across_files() -> anyhow::Result<()> {
         let code_a = "fn a() {}\nfn b() {}\n";
         let code_b = "fn c() {}\nfn d() {}\nfn e() {}\n";
-        let report = analyze(&[("a.rs", "Rust", code_a), ("b.rs", "Rust", code_b)], false);
+        let report = analyze(&[("a.rs", "Rust", code_a), ("b.rs", "Rust", code_b)], false)?;
         assert!(report.total_functions >= 5);
+        Ok(())
     }
 
     #[test]
-    fn max_cyclomatic_is_highest_across_files() {
+    fn max_cyclomatic_is_highest_across_files() -> anyhow::Result<()> {
         let simple = "fn f() { let x = 1; }\n";
         let complex = r#"
 fn g(x: i32, y: i32) -> i32 {
@@ -1191,7 +1331,7 @@ fn g(x: i32, y: i32) -> i32 {
                 ("complex.rs", "Rust", complex),
             ],
             false,
-        );
+        )?;
         assert!(report.max_cyclomatic > 1);
         // The complex file should have higher cyclomatic than the simple one
         if report.files.len() >= 2 {
@@ -1200,16 +1340,20 @@ fn g(x: i32, y: i32) -> i32 {
                 .iter()
                 .map(|f| f.cyclomatic_complexity)
                 .collect();
-            assert!(report.max_cyclomatic == *sorted.iter().max().unwrap());
+            assert!(
+                report.max_cyclomatic
+                    == *sorted.iter().max().context("missing complexity value")?
+            );
         }
+        Ok(())
     }
 
     #[test]
-    fn avg_cyclomatic_between_min_and_max() {
+    fn avg_cyclomatic_between_min_and_max() -> anyhow::Result<()> {
         let code_a = "fn f() { let x = 1; }\n";
         let code_b =
             "fn g(x: i32) -> i32 { if x > 0 { if x > 10 { x * 2 } else { x } } else { -x } }\n";
-        let report = analyze(&[("a.rs", "Rust", code_a), ("b.rs", "Rust", code_b)], false);
+        let report = analyze(&[("a.rs", "Rust", code_a), ("b.rs", "Rust", code_b)], false)?;
         let min_cyclo: usize = report
             .files
             .iter()
@@ -1224,10 +1368,11 @@ fn g(x: i32, y: i32) -> i32 {
             .unwrap_or(0);
         assert!(report.avg_cyclomatic >= min_cyclo as f64);
         assert!(report.avg_cyclomatic <= max_cyclo as f64);
+        Ok(())
     }
 
     #[test]
-    fn max_function_length_is_longest_across_files() {
+    fn max_function_length_is_longest_across_files() -> anyhow::Result<()> {
         let short = "fn f() { let x = 1; }\n";
         let long = r#"
 fn g() {
@@ -1244,29 +1389,32 @@ fn g() {
         let report = analyze(
             &[("short.rs", "Rust", short), ("long.rs", "Rust", long)],
             false,
-        );
+        )?;
         assert!(report.max_function_length > 1);
+        Ok(())
     }
 
     #[test]
-    fn high_risk_files_counts_risky_files() {
+    fn high_risk_files_counts_risky_files() -> anyhow::Result<()> {
         let safe = "fn f() { let x = 1; }\n";
-        let report = analyze(&[("safe.rs", "Rust", safe)], false);
+        let report = analyze(&[("safe.rs", "Rust", safe)], false)?;
         // A single simple function should not be high risk
         assert_eq!(report.high_risk_files, 0);
+        Ok(())
     }
 
     #[test]
-    fn files_sorted_by_cyclomatic_descending() {
+    fn files_sorted_by_cyclomatic_descending() -> anyhow::Result<()> {
         let code_a = "fn f() { let x = 1; }\n";
         let code_b =
             "fn g(x: i32) -> i32 { if x > 0 { if x > 10 { x * 2 } else { x } } else { -x } }\n";
-        let report = analyze(&[("a.rs", "Rust", code_a), ("b.rs", "Rust", code_b)], false);
+        let report = analyze(&[("a.rs", "Rust", code_a), ("b.rs", "Rust", code_b)], false)?;
         if report.files.len() >= 2 {
             for w in report.files.windows(2) {
                 assert!(w[0].cyclomatic_complexity >= w[1].cyclomatic_complexity);
             }
         }
+        Ok(())
     }
 }
 
@@ -1356,23 +1504,25 @@ mod additional_edge_cases {
     use super::*;
 
     #[test]
-    fn single_function_file() {
+    fn single_function_file() -> anyhow::Result<()> {
         let code = "fn main() { println!(\"hello\"); }\n";
-        let report = analyze(&[("main.rs", "Rust", code)], false);
+        let report = analyze(&[("main.rs", "Rust", code)], false)?;
         assert!(report.total_functions >= 1);
         assert!(report.avg_cyclomatic >= 1.0);
+        Ok(())
     }
 
     #[test]
-    fn file_with_no_functions() {
+    fn file_with_no_functions() -> anyhow::Result<()> {
         let code = "// just a comment\nlet x = 42;\n";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
         // Should still produce a report, just with minimal metrics
         assert_eq!(report.files.len(), 1);
+        Ok(())
     }
 
     #[test]
-    fn deeply_nested_code() {
+    fn deeply_nested_code() -> anyhow::Result<()> {
         let code = r#"
 fn deep(x: i32) {
     if x > 0 {
@@ -1388,25 +1538,26 @@ fn deep(x: i32) {
     }
 }
 "#;
-        let report = analyze(&[("deep.rs", "Rust", code)], false);
+        let report = analyze(&[("deep.rs", "Rust", code)], false)?;
         // Should detect deep nesting
-        if let Some(max_nest) = report.max_nesting_depth {
-            assert!(max_nest >= 4);
-        }
+        let max_nest = report.max_nesting_depth.context("missing nesting depth")?;
+        assert!(max_nest >= 4);
+        Ok(())
     }
 
     #[test]
-    fn many_functions_file() {
+    fn many_functions_file() -> anyhow::Result<()> {
         let mut code = String::new();
         for i in 0..30 {
             code.push_str(&format!("fn func_{i}() {{ let x = {i}; }}\n"));
         }
-        let report = analyze(&[("many.rs", "Rust", &code)], false);
+        let report = analyze(&[("many.rs", "Rust", &code)], false)?;
         assert!(report.total_functions >= 20);
+        Ok(())
     }
 
     #[test]
-    fn python_nested_control_flow() {
+    fn python_nested_control_flow() -> anyhow::Result<()> {
         let code = r#"
 def process(data):
     if data:
@@ -1417,13 +1568,14 @@ def process(data):
                     if item == 5:
                         break
 "#;
-        let report = analyze(&[("proc.py", "Python", code)], false);
+        let report = analyze(&[("proc.py", "Python", code)], false)?;
         assert!(!report.files.is_empty());
         assert!(report.files[0].cyclomatic_complexity > 1);
+        Ok(())
     }
 
     #[test]
-    fn javascript_async_functions() {
+    fn javascript_async_functions() -> anyhow::Result<()> {
         let code = r#"
 async function fetchData(url) {
     if (!url) {
@@ -1436,13 +1588,14 @@ async function fetchData(url) {
     return res.json();
 }
 "#;
-        let report = analyze(&[("fetch.js", "JavaScript", code)], false);
+        let report = analyze(&[("fetch.js", "JavaScript", code)], false)?;
         assert!(!report.files.is_empty());
         assert!(report.files[0].function_count >= 1);
+        Ok(())
     }
 
     #[test]
-    fn go_multiple_functions() {
+    fn go_multiple_functions() -> anyhow::Result<()> {
         let code = r#"
 func Add(a int, b int) int {
     return a + b
@@ -1455,13 +1608,14 @@ func Max(a int, b int) int {
     return b
 }
 "#;
-        let report = analyze(&[("math.go", "Go", code)], false);
+        let report = analyze(&[("math.go", "Go", code)], false)?;
         assert!(!report.files.is_empty());
         assert!(report.files[0].function_count >= 2);
+        Ok(())
     }
 
     #[test]
-    fn maintainability_index_present_for_valid_code() {
+    fn maintainability_index_present_for_valid_code() -> anyhow::Result<()> {
         let code = r#"
 fn compute(x: i32, y: i32) -> i32 {
     if x > 0 {
@@ -1471,19 +1625,24 @@ fn compute(x: i32, y: i32) -> i32 {
     }
 }
 "#;
-        let report = analyze(&[("comp.rs", "Rust", code)], false);
-        // Maintainability index should be computed for non-empty code
-        // It may or may not be present depending on avg_loc calculation
-        // Just verify the report is valid
+        let report = analyze(&[("comp.rs", "Rust", code)], false)?;
+        let index = report
+            .maintainability_index
+            .context("missing maintainability for nonempty Rust")?;
+        assert_eq!(index.avg_loc, code.lines().count() as f64);
         assert!(report.avg_cyclomatic >= 1.0);
+        assert_eq!(index.avg_cyclomatic, report.avg_cyclomatic);
+        assert_eq!(index.grade, "A");
+        Ok(())
     }
 
     #[test]
-    fn detail_functions_disabled_returns_none() {
+    fn detail_functions_disabled_returns_none() -> anyhow::Result<()> {
         let code = "fn f() { let x = 1; }\n";
-        let report = analyze(&[("lib.rs", "Rust", code)], false);
+        let report = analyze(&[("lib.rs", "Rust", code)], false)?;
         for file in &report.files {
             assert!(file.functions.is_none());
         }
+        Ok(())
     }
 }

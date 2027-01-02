@@ -231,72 +231,78 @@ fn sample_derived() -> DerivedReport {
     }
 }
 
-fn extract_text(output: RenderedOutput) -> String {
-    match output {
+fn extract_text(output: RenderedOutput) -> anyhow::Result<String> {
+    Ok(match output {
         RenderedOutput::Text(t) => t,
-        RenderedOutput::Binary(_) => panic!("expected text output"),
-    }
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text output"),
+    })
 }
 
 // ── 1. Markdown receipt preset with derived ───────────────────────────
 
 #[test]
-fn snapshot_md_receipt_preset() {
+fn snapshot_md_receipt_preset() -> anyhow::Result<()> {
     let mut receipt = empty_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     insta::assert_snapshot!(text);
+    Ok(())
 }
 
 // ── 2. JSON rendering ────────────────────────────────────────────────
 
 #[test]
-fn snapshot_json_receipt() {
+fn snapshot_json_receipt() -> anyhow::Result<()> {
     let mut receipt = empty_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Json).unwrap());
-    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let text = extract_text(render(&receipt, AnalysisFormat::Json)?)?;
+    let v: serde_json::Value = serde_json::from_str(&text)?;
     insta::assert_json_snapshot!(v);
+    Ok(())
 }
 
 // ── 3. XML rendering ────────────────────────────────────────────────
 
 #[test]
-fn snapshot_xml_receipt() {
+fn snapshot_xml_receipt() -> anyhow::Result<()> {
     let mut receipt = empty_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Xml).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Xml)?)?;
     insta::assert_snapshot!(text);
+    Ok(())
 }
 
 // ── 4. Empty receipt rendering (all None) ────────────────────────────
 
 #[test]
-fn snapshot_md_empty_receipt() {
+fn snapshot_md_empty_receipt() -> anyhow::Result<()> {
     let receipt = empty_receipt();
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     insta::assert_snapshot!(text);
+    Ok(())
 }
 
 #[test]
-fn snapshot_json_empty_receipt() {
+fn snapshot_json_empty_receipt() -> anyhow::Result<()> {
     let receipt = empty_receipt();
-    let text = extract_text(render(&receipt, AnalysisFormat::Json).unwrap());
-    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let text = extract_text(render(&receipt, AnalysisFormat::Json)?)?;
+    let v: serde_json::Value = serde_json::from_str(&text)?;
     insta::assert_json_snapshot!(v);
+    Ok(())
 }
 
 #[test]
-fn snapshot_xml_empty_receipt() {
+fn snapshot_xml_empty_receipt() -> anyhow::Result<()> {
     let receipt = empty_receipt();
-    let text = extract_text(render(&receipt, AnalysisFormat::Xml).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Xml)?)?;
     insta::assert_snapshot!(text);
+    Ok(())
 }
 
 // ── 5. Multiple enrichment sections ──────────────────────────────────
 
 #[test]
-fn snapshot_md_multi_enrichment() {
+fn snapshot_md_multi_enrichment() -> anyhow::Result<()> {
     let mut receipt = empty_receipt();
     receipt.derived = Some(sample_derived());
     receipt.archetype = Some(Archetype {
@@ -350,14 +356,15 @@ fn snapshot_md_multi_enrichment() {
         }],
         effective: Some("MIT".into()),
     });
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     insta::assert_snapshot!(text);
+    Ok(())
 }
 
 // ── 6. JSON with multiple enrichments ────────────────────────────────
 
 #[test]
-fn snapshot_json_multi_enrichment() {
+fn snapshot_json_multi_enrichment() -> anyhow::Result<()> {
     let mut receipt = empty_receipt();
     receipt.derived = Some(sample_derived());
     receipt.archetype = Some(Archetype {
@@ -379,15 +386,16 @@ fn snapshot_json_multi_enrichment() {
             },
         ],
     });
-    let text = extract_text(render(&receipt, AnalysisFormat::Json).unwrap());
-    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let text = extract_text(render(&receipt, AnalysisFormat::Json)?)?;
+    let v: serde_json::Value = serde_json::from_str(&text)?;
     insta::assert_json_snapshot!(v);
+    Ok(())
 }
 
 // ── 7. Derived with TODO report ──────────────────────────────────────
 
 #[test]
-fn snapshot_md_derived_with_todos() {
+fn snapshot_md_derived_with_todos() -> anyhow::Result<()> {
     let mut receipt = empty_receipt();
     let mut derived = sample_derived();
     derived.todo = Some(TodoReport {
@@ -409,24 +417,26 @@ fn snapshot_md_derived_with_todos() {
         ],
     });
     receipt.derived = Some(derived);
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     insta::assert_snapshot!(text);
+    Ok(())
 }
 
 // ── 8. Tree format with derived ──────────────────────────────────────
 
 #[test]
-fn snapshot_tree_derived() {
+fn snapshot_tree_derived() -> anyhow::Result<()> {
     let mut receipt = empty_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Tree).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Tree)?)?;
     insta::assert_snapshot!(text);
+    Ok(())
 }
 
 // ── 9. Mermaid with imports ──────────────────────────────────────────
 
 #[test]
-fn snapshot_mermaid_imports_w50() {
+fn snapshot_mermaid_imports_w50() -> anyhow::Result<()> {
     let mut receipt = empty_receipt();
     receipt.imports = Some(ImportReport {
         granularity: "file".to_string(),
@@ -453,14 +463,15 @@ fn snapshot_mermaid_imports_w50() {
             },
         ],
     });
-    let text = extract_text(render(&receipt, AnalysisFormat::Mermaid).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Mermaid)?)?;
     insta::assert_snapshot!(text);
+    Ok(())
 }
 
 // ── 10. XML with archetype and license ───────────────────────────────
 
 #[test]
-fn snapshot_xml_archetype_license() {
+fn snapshot_xml_archetype_license() -> anyhow::Result<()> {
     let mut receipt = empty_receipt();
     receipt.archetype = Some(Archetype {
         kind: "library".into(),
@@ -483,6 +494,7 @@ fn snapshot_xml_archetype_license() {
         ],
         effective: Some("Apache-2.0 OR MIT".into()),
     });
-    let text = extract_text(render(&receipt, AnalysisFormat::Xml).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Xml)?)?;
     insta::assert_snapshot!(text);
+    Ok(())
 }

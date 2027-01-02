@@ -4,6 +4,7 @@
 //! volume/difficulty/effort calculations, mathematical relationships,
 //! and edge cases (0 operators, 1 operand, multi-language).
 
+use anyhow::Context;
 use std::path::PathBuf;
 
 use crate::halstead::{is_halstead_lang, operators_for_lang, round_f64, tokenize_for_halstead};
@@ -50,12 +51,12 @@ fn build_report_for_code(
     code: &str,
     lang: &str,
     filename: &str,
-) -> tokmd_analysis_types::HalsteadMetrics {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join(filename), code).unwrap();
+) -> anyhow::Result<tokmd_analysis_types::HalsteadMetrics> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join(filename), code)?;
     let export = make_export(vec![make_row(filename, lang)]);
     let files = vec![PathBuf::from(filename)];
-    crate::halstead::build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap()
+    crate::halstead::build_halstead_report(dir.path(), &files, &export, &no_limits())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -77,13 +78,14 @@ mod known_counts {
     }
 
     #[test]
-    fn repeated_operator_counted_correctly() {
+    fn repeated_operator_counted_correctly() -> anyhow::Result<()> {
         let code = "let a = 1;\nlet b = 2;\nlet c = 3;";
         let counts = tokenize_for_halstead(code, "rust");
         // "let" appears 3 times, "=" appears 3 times
-        assert_eq!(*counts.operators.get("let").unwrap(), 3);
-        assert_eq!(*counts.operators.get("=").unwrap(), 3);
+        assert_eq!(*counts.operators.get("let").context("missing let")?, 3);
+        assert_eq!(*counts.operators.get("=").context("missing =")?, 3);
         assert_eq!(counts.total_operators, 6);
+        Ok(())
     }
 
     #[test]
@@ -113,19 +115,20 @@ mod calculations {
     use super::*;
 
     #[test]
-    fn volume_equals_length_times_log2_vocabulary() {
-        let m = build_report_for_code("let x = 42;", "Rust", "a.rs");
+    fn volume_equals_length_times_log2_vocabulary() -> anyhow::Result<()> {
+        let m = build_report_for_code("let x = 42;", "Rust", "a.rs")?;
         let expected_volume = m.length as f64 * (m.vocabulary as f64).log2();
         assert!(
             (m.volume - round_f64(expected_volume, 2)).abs() < 0.1,
             "volume = length * log2(vocab): expected {expected_volume:.2}, got {}",
             m.volume
         );
+        Ok(())
     }
 
     #[test]
-    fn difficulty_formula_verified() {
-        let m = build_report_for_code("let a = 1;\nlet b = 2;\nlet c = a + b;", "Rust", "d.rs");
+    fn difficulty_formula_verified() -> anyhow::Result<()> {
+        let m = build_report_for_code("let a = 1;\nlet b = 2;\nlet c = a + b;", "Rust", "d.rs")?;
         if m.distinct_operands > 0 {
             let expected = (m.distinct_operators as f64 / 2.0)
                 * (m.total_operands as f64 / m.distinct_operands as f64);
@@ -135,67 +138,73 @@ mod calculations {
                 m.difficulty
             );
         }
+        Ok(())
     }
 
     #[test]
-    fn effort_equals_difficulty_times_volume() {
-        let m = build_report_for_code("fn add(a: i32, b: i32) -> i32 { a + b }", "Rust", "e.rs");
+    fn effort_equals_difficulty_times_volume() -> anyhow::Result<()> {
+        let m = build_report_for_code("fn add(a: i32, b: i32) -> i32 { a + b }", "Rust", "e.rs")?;
         let expected = round_f64(m.difficulty * m.volume, 2);
         assert!(
             (m.effort - expected).abs() < 1.0,
             "effort = D * V: expected {expected:.2}, got {}",
             m.effort
         );
+        Ok(())
     }
 
     #[test]
-    fn time_equals_effort_over_18() {
+    fn time_equals_effort_over_18() -> anyhow::Result<()> {
         let m = build_report_for_code(
             "fn f(x: i32) -> i32 { if x > 0 { x } else { -x } }",
             "Rust",
             "t.rs",
-        );
+        )?;
         let expected = round_f64(m.effort / 18.0, 2);
         assert!(
             (m.time_seconds - expected).abs() < 0.1,
             "time = effort / 18: expected {expected:.2}, got {}",
             m.time_seconds
         );
+        Ok(())
     }
 
     #[test]
-    fn bugs_equals_volume_over_3000() {
+    fn bugs_equals_volume_over_3000() -> anyhow::Result<()> {
         let m = build_report_for_code(
             "fn f(x: i32) -> i32 { if x > 0 { x } else { -x } }",
             "Rust",
             "b.rs",
-        );
+        )?;
         let expected = round_f64(m.volume / 3000.0, 2);
         assert!(
             (m.estimated_bugs - expected).abs() < 0.01,
             "bugs = volume / 3000: expected {expected:.4}, got {}",
             m.estimated_bugs
         );
+        Ok(())
     }
 
     #[test]
-    fn vocabulary_equals_distinct_sum() {
-        let m = build_report_for_code("let x = 1 + 2;", "Rust", "v.rs");
+    fn vocabulary_equals_distinct_sum() -> anyhow::Result<()> {
+        let m = build_report_for_code("let x = 1 + 2;", "Rust", "v.rs")?;
         assert_eq!(
             m.vocabulary,
             m.distinct_operators + m.distinct_operands,
             "vocabulary = n1 + n2"
         );
+        Ok(())
     }
 
     #[test]
-    fn length_equals_total_sum() {
-        let m = build_report_for_code("let x = 1 + 2;", "Rust", "l.rs");
+    fn length_equals_total_sum() -> anyhow::Result<()> {
+        let m = build_report_for_code("let x = 1 + 2;", "Rust", "l.rs")?;
         assert_eq!(
             m.length,
             m.total_operators + m.total_operands,
             "length = N1 + N2"
         );
+        Ok(())
     }
 }
 
@@ -207,15 +216,16 @@ mod edge_cases {
     use super::*;
 
     #[test]
-    fn only_operators_no_operands() {
+    fn only_operators_no_operands() -> anyhow::Result<()> {
         // Keywords only, no identifiers or literals
         let counts = tokenize_for_halstead("return", "rust");
         assert!(counts.operators.contains_key("return"));
         // With zero distinct operands, difficulty should be 0
         if counts.operands.is_empty() {
-            let m = build_report_for_code("return", "Rust", "ret.rs");
+            let m = build_report_for_code("return", "Rust", "ret.rs")?;
             assert_eq!(m.difficulty, 0.0, "zero operands → difficulty = 0");
         }
+        Ok(())
     }
 
     #[test]
@@ -227,28 +237,29 @@ mod edge_cases {
     }
 
     #[test]
-    fn comments_excluded_from_counts() {
+    fn comments_excluded_from_counts() -> anyhow::Result<()> {
         let code = "// this is a comment with let and fn keywords\nlet x = 1;";
         let counts = tokenize_for_halstead(code, "rust");
         // "let" should appear once (from second line), not from comment
-        assert_eq!(*counts.operators.get("let").unwrap(), 1);
+        assert_eq!(*counts.operators.get("let").context("missing let")?, 1);
+        Ok(())
     }
 
     #[test]
-    fn multi_file_aggregation() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a.rs"), "let x = 1;").unwrap();
-        std::fs::write(dir.path().join("b.rs"), "let y = 2;").unwrap();
+    fn multi_file_aggregation() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::write(dir.path().join("a.rs"), "let x = 1;")?;
+        std::fs::write(dir.path().join("b.rs"), "let y = 2;")?;
 
         let rows = vec![make_row("a.rs", "Rust"), make_row("b.rs", "Rust")];
         let export = make_export(rows);
         let files = vec![PathBuf::from("a.rs"), PathBuf::from("b.rs")];
-        let m = crate::halstead::build_halstead_report(dir.path(), &files, &export, &no_limits())
-            .unwrap();
+        let m = crate::halstead::build_halstead_report(dir.path(), &files, &export, &no_limits())?;
 
         // Aggregated: "let" appears 2 times across files
         assert!(m.total_operators >= 4, "aggregated operators from 2 files");
         assert!(m.total_operands >= 4, "aggregated operands from 2 files");
+        Ok(())
     }
 
     #[test]
@@ -259,19 +270,20 @@ mod edge_cases {
     }
 
     #[test]
-    fn larger_code_has_more_length() {
-        let small = build_report_for_code("let x = 1;", "Rust", "s.rs");
+    fn larger_code_has_more_length() -> anyhow::Result<()> {
+        let small = build_report_for_code("let x = 1;", "Rust", "s.rs")?;
         let big = build_report_for_code(
             "fn f(a: i32, b: i32) -> i32 {\n    let c = a + b;\n    let d = c * 2;\n    d\n}\n",
             "Rust",
             "b.rs",
-        );
+        )?;
         assert!(
             big.length > small.length,
             "more code → greater length: {} vs {}",
             big.length,
             small.length
         );
+        Ok(())
     }
 }
 

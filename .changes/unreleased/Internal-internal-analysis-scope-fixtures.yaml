@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Run file scope tests for inventory changes and check that syntax and near-duplicate fixtures produce the expected signals and pairs."

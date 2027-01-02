@@ -37,3 +37,23 @@ fn bounded_top_assets_match_full_sort_across_the_cutoff() -> anyhow::Result<()> 
     }
     Ok(())
 }
+
+fn write_file(
+    dir: &std::path::Path,
+    rel: &str,
+    content: &[u8],
+) -> std::io::Result<std::path::PathBuf> {
+    let full = dir.join(rel);
+    if let Some(parent) = full.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(full, content)?;
+    Ok(std::path::PathBuf::from(rel))
+}
+
+fn first_lockfile(
+    report: &tokmd_analysis_types::DependencyReport,
+) -> anyhow::Result<&tokmd_analysis_types::LockfileReport> {
+    use anyhow::Context as _;
+    report.lockfiles.first().context("expected a lockfile")
+}

@@ -3,14 +3,15 @@
 #![cfg(feature = "git")]
 mod common;
 
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
+use anyhow::Context as _;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use tempfile::{TempDir, tempdir};
 
 fn tokmd_cmd() -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(common::fixture_root());
-    cmd
+    Command::from_std(receipt_cmd::command(common::fixture_root()))
 }
 
 const REVIEW_PACKET_MANIFEST_SCHEMA_JSON: &str =
@@ -19,44 +20,51 @@ const REVIEW_PACKET_EVIDENCE_SCHEMA_JSON: &str =
     include_str!("../schemas/review-packet-evidence.schema.json");
 const REVIEW_MAP_SCHEMA_JSON: &str = include_str!("../schemas/review-map.schema.json");
 
-fn assert_validates_against_schema(schema_json: &str, instance: &serde_json::Value, label: &str) {
+fn assert_validates_against_schema(
+    schema_json: &str,
+    instance: &serde_json::Value,
+    label: &str,
+) -> anyhow::Result<()> {
     let schema: serde_json::Value =
-        serde_json::from_str(schema_json).unwrap_or_else(|err| panic!("{label} schema: {err}"));
+        serde_json::from_str(schema_json).with_context(|| format!("parse {label} schema"))?;
     let validator = jsonschema::validator_for(&schema)
-        .unwrap_or_else(|err| panic!("{label} schema should compile: {err}"));
+        .map_err(|err| anyhow::anyhow!("{err}"))
+        .with_context(|| format!("compile {label} schema"))?;
 
     if !validator.is_valid(instance) {
         let errors: Vec<String> = validator
             .iter_errors(instance)
             .map(|err| format!("{} at {}", err, err.instance_path()))
             .collect();
-        panic!(
+        anyhow::bail!(
             "{label} did not validate against schema:\n{}\n\nInstance:\n{}",
             errors.join("\n"),
             serde_json::to_string_pretty(instance)
-                .expect("failed to serialize invalid schema instance")
+                .context("failed to serialize invalid schema instance")?
         );
     }
+
+    Ok(())
 }
 
-fn basic_cockpit_repo() -> Option<TempDir> {
+fn basic_cockpit_repo() -> anyhow::Result<Option<TempDir>> {
     if !common::git_available() {
         eprintln!("Skipping: git not available");
-        return None;
+        return Ok(None);
     }
 
-    let dir = tempdir().unwrap();
-    common::init_git_repo(dir.path());
+    let dir = tempdir()?;
+    common::try_init_git_repo(dir.path())?;
 
-    std::fs::write(dir.path().join("lib.rs"), "fn main() {}").unwrap();
-    common::git_add_commit(dir.path(), "Initial commit");
+    std::fs::write(dir.path().join("lib.rs"), "fn main() {}")?;
+    common::try_git_add_commit(dir.path(), "Initial commit")?;
 
-    common::git_checkout_new_branch(dir.path(), "feature");
+    common::try_git_checkout_new_branch(dir.path(), "feature")?;
 
-    std::fs::write(dir.path().join("new.rs"), "fn new() {}").unwrap();
-    common::git_add_commit(dir.path(), "Add new file");
+    std::fs::write(dir.path().join("new.rs"), "fn new() {}")?;
+    common::try_git_add_commit(dir.path(), "Add new file")?;
 
-    Some(dir)
+    Ok(Some(dir))
 }
 
 const PROOF_RUN_OBSERVATION_JSON: &str = r#"{
@@ -193,14 +201,15 @@ fn test_cockpit_help() {
 }
 
 #[test]
-fn test_cockpit_accepts_valid_proof_observation_input_without_receipt_change() {
-    let Some(dir) = basic_cockpit_repo() else {
-        return;
+fn test_cockpit_accepts_valid_proof_observation_input_without_receipt_change() -> anyhow::Result<()>
+{
+    let Some(dir) = basic_cockpit_repo()? else {
+        return Ok(());
     };
     let proof_path = dir.path().join("proof-run-observation.json");
-    std::fs::write(&proof_path, PROOF_RUN_OBSERVATION_JSON).unwrap();
+    std::fs::write(&proof_path, PROOF_RUN_OBSERVATION_JSON)?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     let output = cmd
         .current_dir(dir.path())
         .arg("cockpit")
@@ -212,8 +221,7 @@ fn test_cockpit_accepts_valid_proof_observation_input_without_receipt_change() {
         .arg("json")
         .arg("--proof-observation")
         .arg(&proof_path)
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(
         output.status.success(),
@@ -221,16 +229,18 @@ fn test_cockpit_accepts_valid_proof_observation_input_without_receipt_change() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&stdout).expect("valid cockpit JSON");
+    let stdout = String::from_utf8(output.stdout)?;
+    let json: serde_json::Value = serde_json::from_str(&stdout).context("valid cockpit JSON")?;
     assert!(json.get("schema_version").is_some());
     assert!(json.get("review_plan").is_some());
+
+    Ok(())
 }
 
 #[test]
-fn test_cockpit_review_packet_includes_imported_proof_evidence() {
-    let Some(dir) = basic_cockpit_repo() else {
-        return;
+fn test_cockpit_review_packet_includes_imported_proof_evidence() -> anyhow::Result<()> {
+    let Some(dir) = basic_cockpit_repo()? else {
+        return Ok(());
     };
     let proof_json = PROOF_RUN_OBSERVATION_JSON
         .replace("\"head\": \"abc123\"", "\"head\": \"HEAD\"")
@@ -238,11 +248,11 @@ fn test_cockpit_review_packet_includes_imported_proof_evidence() {
             "\"changed_files\": [\"crates/tokmd-cockpit/src/lib.rs\"]",
             "\"changed_files\": [\"new.rs\"]",
         );
-    std::fs::write(dir.path().join("proof-run-observation.json"), proof_json).unwrap();
+    std::fs::write(dir.path().join("proof-run-observation.json"), proof_json)?;
     let baseline_packet_dir = dir.path().join(".tokmd").join("review-baseline");
     let packet_dir = dir.path().join(".tokmd").join("review");
 
-    let mut baseline_cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut baseline_cmd = tokmd_cmd();
     baseline_cmd
         .current_dir(dir.path())
         .arg("cockpit")
@@ -255,7 +265,7 @@ fn test_cockpit_review_packet_includes_imported_proof_evidence() {
         .assert()
         .success();
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     cmd.current_dir(dir.path())
         .arg("cockpit")
         .arg("--base")
@@ -270,12 +280,12 @@ fn test_cockpit_review_packet_includes_imported_proof_evidence() {
         .success();
 
     let evidence: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("evidence.json")).unwrap())
-            .expect("valid evidence JSON");
-    let baseline_evidence: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(baseline_packet_dir.join("evidence.json")).unwrap(),
-    )
-    .expect("valid baseline evidence JSON");
+        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("evidence.json"))?)
+            .context("valid evidence JSON")?;
+    let baseline_evidence: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        baseline_packet_dir.join("evidence.json"),
+    )?)
+    .context("valid baseline evidence JSON")?;
     assert!(
         baseline_evidence.get("proof").is_none(),
         "proof evidence should stay absent when no proof artifacts are provided"
@@ -284,9 +294,13 @@ fn test_cockpit_review_packet_includes_imported_proof_evidence() {
         REVIEW_PACKET_EVIDENCE_SCHEMA_JSON,
         &evidence,
         "review packet evidence with proof",
-    );
+    )?;
 
-    let proof = evidence["proof"].as_array().expect("proof evidence array");
+    let proof = evidence
+        .get("proof")
+        .context("missing proof")?
+        .as_array()
+        .context("proof evidence array")?;
     assert_eq!(proof.len(), 1);
     assert_eq!(proof[0]["kind"], "proof_run_observation");
     assert_eq!(proof[0]["source"], "proof/proof-run-observation.json");
@@ -314,51 +328,65 @@ fn test_cockpit_review_packet_includes_imported_proof_evidence() {
         "proof artifact should be copied into the review packet"
     );
     let manifest: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("manifest.json")).unwrap())
-            .expect("valid manifest JSON");
+        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("manifest.json"))?)
+            .context("valid manifest JSON")?;
     assert_validates_against_schema(
         REVIEW_PACKET_MANIFEST_SCHEMA_JSON,
         &manifest,
         "review packet manifest with proof",
-    );
-    let proof_artifact = manifest["artifacts"]
+    )?;
+    let proof_artifact = manifest
+        .get("artifacts")
+        .context("missing artifacts")?
         .as_array()
-        .expect("manifest artifacts")
+        .context("manifest artifacts")?
         .iter()
-        .find(|artifact| artifact["path"] == "proof/proof-run-observation.json")
-        .expect("proof artifact listed in manifest");
+        .find(|artifact| {
+            artifact.get("path").and_then(serde_json::Value::as_str)
+                == Some("proof/proof-run-observation.json")
+        })
+        .context("proof artifact listed in manifest")?;
     assert_eq!(proof_artifact["id"], "proof-run-observation");
     assert_eq!(proof_artifact["schema"], "tokmd.proof_run_observation.v1");
-    let copied_bytes = std::fs::read(&copied_proof_path).unwrap();
+    let copied_bytes = std::fs::read(&copied_proof_path)?;
     assert_eq!(
-        proof_artifact["hash"]["hash"].as_str().expect("proof hash"),
+        proof_artifact["hash"]["hash"]
+            .as_str()
+            .context("proof hash")?,
         blake3::hash(&copied_bytes).to_hex().as_str(),
         "manifest hash should match copied proof artifact bytes"
     );
 
-    let review_map: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("review-map.json")).unwrap())
-            .expect("valid review map JSON");
+    let review_map: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        packet_dir.join("review-map.json"),
+    )?)
+    .context("valid review map JSON")?;
     assert_validates_against_schema(
         REVIEW_MAP_SCHEMA_JSON,
         &review_map,
         "review map with proof refs",
-    );
+    )?;
     assert!(
         review_map["evidence"]["refs"]
             .as_array()
-            .expect("review-map evidence refs")
+            .context("review-map evidence refs")?
             .iter()
             .any(|reference| reference == "evidence.json#/proof"),
         "review map should expose packet-level proof evidence refs"
     );
-    let item = review_map["items"]
+    let item = review_map
+        .get("items")
+        .context("missing items")?
         .as_array()
-        .expect("review-map items")
+        .context("review-map items")?
         .iter()
-        .find(|item| item["path"] == "new.rs")
-        .expect("new.rs review item");
-    let proof_refs = item["proof_refs"].as_array().expect("proof refs array");
+        .find(|item| item.get("path").and_then(serde_json::Value::as_str) == Some("new.rs"))
+        .context("new.rs review item")?;
+    let proof_refs = item
+        .get("proof_refs")
+        .context("missing proof_refs")?
+        .as_array()
+        .context("proof refs array")?;
     assert!(
         proof_refs
             .iter()
@@ -372,7 +400,7 @@ fn test_cockpit_review_packet_includes_imported_proof_evidence() {
         "review item should link to packet-local proof artifact"
     );
 
-    let review_map_md = std::fs::read_to_string(packet_dir.join("review-map.md")).unwrap();
+    let review_map_md = std::fs::read_to_string(packet_dir.join("review-map.md"))?;
     assert!(review_map_md.contains(
         "Required: tokmd_cockpit passed (degraded, freshness: partial) - cargo test -p tokmd-cockpit"
     ));
@@ -380,27 +408,28 @@ fn test_cockpit_review_packet_includes_imported_proof_evidence() {
     assert!(review_map_md.contains("evidence.json#/proof/0"));
     assert!(review_map_md.contains("proof/proof-run-observation.json#/scopes/0"));
 
-    let comment_md = std::fs::read_to_string(packet_dir.join("comment.md")).unwrap();
+    let comment_md = std::fs::read_to_string(packet_dir.join("comment.md"))?;
     assert!(comment_md.contains("Proof evidence"));
     assert!(comment_md.contains("Required proof: 0 passed, 0 failed, 0 missing"));
     assert!(comment_md.contains("Advisory proof: 0 available, 0 missing"));
     assert!(comment_md.contains("Proof freshness: 0 exact, 1 partial, 0 stale, 0 unknown"));
+
+    Ok(())
 }
 
 #[test]
-fn test_cockpit_review_packet_includes_imported_proof_route_evidence() {
-    let Some(dir) = basic_cockpit_repo() else {
-        return;
+fn test_cockpit_review_packet_includes_imported_proof_route_evidence() -> anyhow::Result<()> {
+    let Some(dir) = basic_cockpit_repo()? else {
+        return Ok(());
     };
     std::fs::write(
         dir.path().join("proof-pack-route.json"),
         PROOF_PACK_ROUTE_JSON,
-    )
-    .unwrap();
+    )?;
     let baseline_packet_dir = dir.path().join(".tokmd").join("review-baseline");
     let packet_dir = dir.path().join(".tokmd").join("review");
 
-    let mut baseline_cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut baseline_cmd = tokmd_cmd();
     baseline_cmd
         .current_dir(dir.path())
         .arg("cockpit")
@@ -413,7 +442,7 @@ fn test_cockpit_review_packet_includes_imported_proof_route_evidence() {
         .assert()
         .success();
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     cmd.current_dir(dir.path())
         .arg("cockpit")
         .arg("--base")
@@ -428,19 +457,23 @@ fn test_cockpit_review_packet_includes_imported_proof_route_evidence() {
         .success();
 
     let evidence: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("evidence.json")).unwrap())
-            .expect("valid evidence JSON");
-    let baseline_evidence: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(baseline_packet_dir.join("evidence.json")).unwrap(),
-    )
-    .expect("valid baseline evidence JSON");
+        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("evidence.json"))?)
+            .context("valid evidence JSON")?;
+    let baseline_evidence: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        baseline_packet_dir.join("evidence.json"),
+    )?)
+    .context("valid baseline evidence JSON")?;
     assert_validates_against_schema(
         REVIEW_PACKET_EVIDENCE_SCHEMA_JSON,
         &evidence,
         "review packet evidence with proof route",
-    );
+    )?;
 
-    let proof = evidence["proof"].as_array().expect("proof evidence array");
+    let proof = evidence
+        .get("proof")
+        .context("missing proof")?
+        .as_array()
+        .context("proof evidence array")?;
     assert_eq!(proof.len(), 1);
     assert_eq!(proof[0]["kind"], "proof_pack_route");
     assert_eq!(proof[0]["source"], "proof/proof-pack-route.json");
@@ -468,51 +501,65 @@ fn test_cockpit_review_packet_includes_imported_proof_route_evidence() {
         "proof route receipt should be copied into the review packet"
     );
     let manifest: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("manifest.json")).unwrap())
-            .expect("valid manifest JSON");
+        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("manifest.json"))?)
+            .context("valid manifest JSON")?;
     assert_validates_against_schema(
         REVIEW_PACKET_MANIFEST_SCHEMA_JSON,
         &manifest,
         "review packet manifest with proof route",
-    );
-    let route_artifact = manifest["artifacts"]
+    )?;
+    let route_artifact = manifest
+        .get("artifacts")
+        .context("missing artifacts")?
         .as_array()
-        .expect("manifest artifacts")
+        .context("manifest artifacts")?
         .iter()
-        .find(|artifact| artifact["path"] == "proof/proof-pack-route.json")
-        .expect("proof route artifact listed in manifest");
+        .find(|artifact| {
+            artifact.get("path").and_then(serde_json::Value::as_str)
+                == Some("proof/proof-pack-route.json")
+        })
+        .context("proof route artifact listed in manifest")?;
     assert_eq!(route_artifact["id"], "proof-pack-route");
     assert_eq!(route_artifact["schema"], "tokmd.proof_pack_route.v1");
-    let copied_bytes = std::fs::read(&copied_route_path).unwrap();
+    let copied_bytes = std::fs::read(&copied_route_path)?;
     assert_eq!(
-        route_artifact["hash"]["hash"].as_str().expect("route hash"),
+        route_artifact["hash"]["hash"]
+            .as_str()
+            .context("route hash")?,
         blake3::hash(&copied_bytes).to_hex().as_str(),
         "manifest hash should match copied proof route artifact bytes"
     );
 
-    let review_map: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("review-map.json")).unwrap())
-            .expect("valid review map JSON");
+    let review_map: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        packet_dir.join("review-map.json"),
+    )?)
+    .context("valid review map JSON")?;
     assert_validates_against_schema(
         REVIEW_MAP_SCHEMA_JSON,
         &review_map,
         "review map with proof route refs",
-    );
+    )?;
     assert!(
         review_map["evidence"]["refs"]
             .as_array()
-            .expect("review-map evidence refs")
+            .context("review-map evidence refs")?
             .iter()
             .any(|reference| reference == "evidence.json#/proof"),
         "review map should expose packet-level proof-route evidence refs"
     );
-    let item = review_map["items"]
+    let item = review_map
+        .get("items")
+        .context("missing items")?
         .as_array()
-        .expect("review-map items")
+        .context("review-map items")?
         .iter()
-        .find(|item| item["path"] == "new.rs")
-        .expect("new.rs review item");
-    let proof_refs = item["proof_refs"].as_array().expect("proof refs array");
+        .find(|item| item.get("path").and_then(serde_json::Value::as_str) == Some("new.rs"))
+        .context("new.rs review item")?;
+    let proof_refs = item
+        .get("proof_refs")
+        .context("missing proof_refs")?
+        .as_array()
+        .context("proof refs array")?;
     assert!(
         proof_refs
             .iter()
@@ -526,7 +573,7 @@ fn test_cockpit_review_packet_includes_imported_proof_route_evidence() {
         "review item should link to packet-local proof-route artifact"
     );
 
-    let review_map_md = std::fs::read_to_string(packet_dir.join("review-map.md")).unwrap();
+    let review_map_md = std::fs::read_to_string(packet_dir.join("review-map.md"))?;
     assert!(review_map_md.contains(
         "Routing: proof_pack_route planned (degraded, freshness: partial) - cargo xtask ci-plan --route-json-out target/ci/proof-pack-route.json"
     ));
@@ -534,23 +581,25 @@ fn test_cockpit_review_packet_includes_imported_proof_route_evidence() {
         "Proof routing: 0 available, 0 missing, 1 degraded, 0 stale, 0 skipped, 0 unavailable"
     ));
 
-    let comment_md = std::fs::read_to_string(packet_dir.join("comment.md")).unwrap();
+    let comment_md = std::fs::read_to_string(packet_dir.join("comment.md"))?;
     assert!(comment_md.contains(
         "Proof routing: 0 available, 0 missing, 1 degraded, 0 stale, 0 skipped, 0 unavailable"
     ));
     assert!(comment_md.contains("Required proof: 0 passed, 0 failed, 0 missing"));
+
+    Ok(())
 }
 
 #[test]
-fn test_cockpit_review_packet_preserves_coverage_run_metadata() {
-    let Some(dir) = basic_cockpit_repo() else {
-        return;
+fn test_cockpit_review_packet_preserves_coverage_run_metadata() -> anyhow::Result<()> {
+    let Some(dir) = basic_cockpit_repo()? else {
+        return Ok(());
     };
     let coverage_json = COVERAGE_RECEIPT_JSON.replace("\"sha\": \"abc123\"", "\"sha\": \"HEAD\"");
-    std::fs::write(dir.path().join("coverage-receipt.json"), coverage_json).unwrap();
+    std::fs::write(dir.path().join("coverage-receipt.json"), coverage_json)?;
     let packet_dir = dir.path().join(".tokmd").join("review");
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     cmd.current_dir(dir.path())
         .arg("cockpit")
         .arg("--base")
@@ -565,14 +614,18 @@ fn test_cockpit_review_packet_preserves_coverage_run_metadata() {
         .success();
 
     let evidence: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("evidence.json")).unwrap())
-            .expect("valid evidence JSON");
+        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("evidence.json"))?)
+            .context("valid evidence JSON")?;
     assert_validates_against_schema(
         REVIEW_PACKET_EVIDENCE_SCHEMA_JSON,
         &evidence,
         "review packet evidence with coverage run metadata",
-    );
-    let proof = evidence["proof"].as_array().expect("proof evidence array");
+    )?;
+    let proof = evidence
+        .get("proof")
+        .context("missing proof")?
+        .as_array()
+        .context("proof evidence array")?;
     assert_eq!(proof.len(), 1);
     assert_eq!(proof[0]["kind"], "coverage_receipt");
     assert_eq!(proof[0]["run_id"], "12345");
@@ -584,21 +637,22 @@ fn test_cockpit_review_packet_preserves_coverage_run_metadata() {
     assert_eq!(proof[0]["workflow"], "Coverage");
     assert_eq!(proof[0]["event_name"], "pull_request");
     assert_eq!(proof[0]["ref_name"], "feature");
+
+    Ok(())
 }
 
 #[test]
-fn test_cockpit_review_packet_includes_imported_doc_artifacts_evidence() {
-    let Some(dir) = basic_cockpit_repo() else {
-        return;
+fn test_cockpit_review_packet_includes_imported_doc_artifacts_evidence() -> anyhow::Result<()> {
+    let Some(dir) = basic_cockpit_repo()? else {
+        return Ok(());
     };
     std::fs::write(
         dir.path().join("doc-artifacts-check.json"),
         DOC_ARTIFACTS_CHECK_JSON,
-    )
-    .unwrap();
+    )?;
     let packet_dir = dir.path().join(".tokmd").join("review");
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     cmd.current_dir(dir.path())
         .arg("cockpit")
         .arg("--base")
@@ -613,13 +667,13 @@ fn test_cockpit_review_packet_includes_imported_doc_artifacts_evidence() {
         .success();
 
     let evidence: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("evidence.json")).unwrap())
-            .expect("valid evidence JSON");
+        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("evidence.json"))?)
+            .context("valid evidence JSON")?;
     assert_validates_against_schema(
         REVIEW_PACKET_EVIDENCE_SCHEMA_JSON,
         &evidence,
         "review packet evidence with doc artifacts",
-    );
+    )?;
     assert_eq!(
         evidence["doc_artifacts"]["source"],
         "docs/doc-artifacts-check.json"
@@ -645,64 +699,72 @@ fn test_cockpit_review_packet_includes_imported_doc_artifacts_evidence() {
         "doc-artifacts receipt should be copied into the review packet"
     );
     let manifest: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("manifest.json")).unwrap())
-            .expect("valid manifest JSON");
+        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("manifest.json"))?)
+            .context("valid manifest JSON")?;
     assert_validates_against_schema(
         REVIEW_PACKET_MANIFEST_SCHEMA_JSON,
         &manifest,
         "review packet manifest with doc artifacts",
-    );
-    let doc_artifacts_artifact = manifest["artifacts"]
+    )?;
+    let doc_artifacts_artifact = manifest
+        .get("artifacts")
+        .context("missing artifacts")?
         .as_array()
-        .expect("manifest artifacts")
+        .context("manifest artifacts")?
         .iter()
-        .find(|artifact| artifact["path"] == "docs/doc-artifacts-check.json")
-        .expect("doc-artifacts receipt listed in manifest");
+        .find(|artifact| {
+            artifact.get("path").and_then(serde_json::Value::as_str)
+                == Some("docs/doc-artifacts-check.json")
+        })
+        .context("doc-artifacts receipt listed in manifest")?;
     assert_eq!(doc_artifacts_artifact["id"], "doc-artifacts-check");
     assert_eq!(
         doc_artifacts_artifact["schema"],
         "tokmd.doc_artifacts_check.v1"
     );
-    let copied_bytes = std::fs::read(&copied_doc_artifacts_path).unwrap();
+    let copied_bytes = std::fs::read(&copied_doc_artifacts_path)?;
     assert_eq!(
         doc_artifacts_artifact["hash"]["hash"]
             .as_str()
-            .expect("doc-artifacts hash"),
+            .context("doc-artifacts hash")?,
         blake3::hash(&copied_bytes).to_hex().as_str(),
         "manifest hash should match copied doc-artifacts receipt bytes"
     );
 
-    let review_map: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("review-map.json")).unwrap())
-            .expect("valid review map JSON");
+    let review_map: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        packet_dir.join("review-map.json"),
+    )?)
+    .context("valid review map JSON")?;
     assert_validates_against_schema(
         REVIEW_MAP_SCHEMA_JSON,
         &review_map,
         "review map with doc artifacts evidence",
-    );
+    )?;
     assert!(
         review_map["evidence"]["refs"]
             .as_array()
-            .expect("review-map evidence refs")
+            .context("review-map evidence refs")?
             .iter()
             .any(|reference| reference == "evidence.json#/doc_artifacts"),
         "review map should expose packet-level doc-artifacts evidence refs"
     );
 
-    let comment_md = std::fs::read_to_string(packet_dir.join("comment.md")).unwrap();
+    let comment_md = std::fs::read_to_string(packet_dir.join("comment.md"))?;
     assert!(comment_md.contains("Doc artifacts"));
     assert!(comment_md.contains("verified"));
+
+    Ok(())
 }
 
 #[test]
-fn test_cockpit_rejects_unknown_doc_artifacts_schema() {
-    let Some(dir) = basic_cockpit_repo() else {
-        return;
+fn test_cockpit_rejects_unknown_doc_artifacts_schema() -> anyhow::Result<()> {
+    let Some(dir) = basic_cockpit_repo()? else {
+        return Ok(());
     };
     let doc_artifacts_path = dir.path().join("doc-artifacts-check.json");
-    std::fs::write(&doc_artifacts_path, r#"{ "schema": "tokmd.unknown.v1" }"#).unwrap();
+    std::fs::write(&doc_artifacts_path, r#"{ "schema": "tokmd.unknown.v1" }"#)?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     cmd.current_dir(dir.path())
         .arg("cockpit")
         .arg("--base")
@@ -719,17 +781,19 @@ fn test_cockpit_rejects_unknown_doc_artifacts_schema() {
         .stderr(predicate::str::contains(
             "unsupported doc artifacts evidence schema",
         ));
+
+    Ok(())
 }
 
 #[test]
-fn test_cockpit_rejects_unknown_proof_evidence_schema() {
-    let Some(dir) = basic_cockpit_repo() else {
-        return;
+fn test_cockpit_rejects_unknown_proof_evidence_schema() -> anyhow::Result<()> {
+    let Some(dir) = basic_cockpit_repo()? else {
+        return Ok(());
     };
     let proof_path = dir.path().join("unknown-proof.json");
-    std::fs::write(&proof_path, r#"{ "schema": "tokmd.unknown.v1" }"#).unwrap();
+    std::fs::write(&proof_path, r#"{ "schema": "tokmd.unknown.v1" }"#)?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     cmd.current_dir(dir.path())
         .arg("cockpit")
         .arg("--base")
@@ -746,17 +810,19 @@ fn test_cockpit_rejects_unknown_proof_evidence_schema() {
         .stderr(predicate::str::contains(
             "unsupported proof evidence schema",
         ));
+
+    Ok(())
 }
 
 #[test]
-fn test_cockpit_rejects_mismatched_proof_evidence_kind() {
-    let Some(dir) = basic_cockpit_repo() else {
-        return;
+fn test_cockpit_rejects_mismatched_proof_evidence_kind() -> anyhow::Result<()> {
+    let Some(dir) = basic_cockpit_repo()? else {
+        return Ok(());
     };
     let proof_path = dir.path().join("coverage-receipt.json");
-    std::fs::write(&proof_path, COVERAGE_RECEIPT_JSON).unwrap();
+    std::fs::write(&proof_path, COVERAGE_RECEIPT_JSON)?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     cmd.current_dir(dir.path())
         .arg("cockpit")
         .arg("--base")
@@ -771,6 +837,8 @@ fn test_cockpit_rejects_mismatched_proof_evidence_kind() {
             "--proof-observation expected ProofRunObservation evidence",
         ))
         .stderr(predicate::str::contains("found CoverageReceipt"));
+
+    Ok(())
 }
 
 /// Both commits must exist even when user preferences would hide source
@@ -778,6 +846,7 @@ fn test_cockpit_rejects_mismatched_proof_evidence_kind() {
 #[test]
 fn cockpit_fixture_ignores_user_commit_preferences() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
     let config = tempdir()?;
@@ -812,32 +881,32 @@ fn cockpit_fixture_ignores_user_commit_preferences() -> anyhow::Result<()> {
 }
 
 #[test]
-fn test_cockpit_json_format() {
+fn test_cockpit_json_format() -> anyhow::Result<()> {
     // Given: A git repository with a main branch and a feature branch with code changes
     // When: User runs `tokmd cockpit --base main --head HEAD --format json`
     // Then: Output should include JSON with schema_version, change_surface, composition, contracts, review_plan
     if !common::git_available() {
         eprintln!("Skipping: git not available");
-        return;
+        return Ok(());
     }
 
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
 
     // Initialize git repo
-    common::init_git_repo(dir.path());
+    common::try_init_git_repo(dir.path())?;
 
     // Create initial commit on main
-    std::fs::write(dir.path().join("lib.rs"), "fn main() {}").unwrap();
-    common::git_add_commit(dir.path(), "Initial commit");
+    std::fs::write(dir.path().join("lib.rs"), "fn main() {}")?;
+    common::try_git_add_commit(dir.path(), "Initial commit")?;
 
     // Create a branch with changes
-    common::git_checkout_new_branch(dir.path(), "feature");
+    common::try_git_checkout_new_branch(dir.path(), "feature")?;
 
-    std::fs::write(dir.path().join("new.rs"), "fn new() {}").unwrap();
-    common::git_add_commit(dir.path(), "Add new file");
+    std::fs::write(dir.path().join("new.rs"), "fn new() {}")?;
+    common::try_git_add_commit(dir.path(), "Add new file")?;
 
     // Run cockpit
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     let output = cmd
         .current_dir(dir.path())
         .arg("cockpit")
@@ -847,15 +916,14 @@ fn test_cockpit_json_format() {
         .arg("HEAD")
         .arg("--format")
         .arg("json")
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "cockpit failed: {output:?}");
 
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
 
     // Verify JSON structure
-    let json: serde_json::Value = serde_json::from_str(&stdout).expect("valid JSON");
+    let json: serde_json::Value = serde_json::from_str(&stdout).context("valid JSON")?;
 
     assert!(
         json.get("schema_version").is_some(),
@@ -868,31 +936,33 @@ fn test_cockpit_json_format() {
     assert!(json.get("composition").is_some(), "should have composition");
     assert!(json.get("contracts").is_some(), "should have contracts");
     assert!(json.get("review_plan").is_some(), "should have review_plan");
+
+    Ok(())
 }
 
 #[test]
-fn test_cockpit_md_format() {
+fn test_cockpit_md_format() -> anyhow::Result<()> {
     // Given: A git repository with a main branch and a feature branch with code changes
     // When: User runs `tokmd cockpit --base main --format md`
     // Then: Output should include markdown with Glass Cockpit header and sections
     if !common::git_available() {
         eprintln!("Skipping: git not available");
-        return;
+        return Ok(());
     }
 
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
 
-    common::init_git_repo(dir.path());
+    common::try_init_git_repo(dir.path())?;
 
-    std::fs::write(dir.path().join("main.rs"), "fn main() {}").unwrap();
-    common::git_add_commit(dir.path(), "Initial");
+    std::fs::write(dir.path().join("main.rs"), "fn main() {}")?;
+    common::try_git_add_commit(dir.path(), "Initial")?;
 
-    common::git_checkout_new_branch(dir.path(), "feature");
+    common::try_git_checkout_new_branch(dir.path(), "feature")?;
 
-    std::fs::write(dir.path().join("test.rs"), "fn test() {}").unwrap();
-    common::git_add_commit(dir.path(), "Add test");
+    std::fs::write(dir.path().join("test.rs"), "fn test() {}")?;
+    common::try_git_add_commit(dir.path(), "Add test")?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     let output = cmd
         .current_dir(dir.path())
         .arg("cockpit")
@@ -900,12 +970,11 @@ fn test_cockpit_md_format() {
         .arg("main")
         .arg("--format")
         .arg("md")
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "cockpit failed: {output:?}");
 
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
 
     // Verify markdown structure
     assert!(
@@ -928,31 +997,33 @@ fn test_cockpit_md_format() {
         stdout.contains("### Review Plan"),
         "should have Review Plan section"
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_cockpit_comment_format() {
+fn test_cockpit_comment_format() -> anyhow::Result<()> {
     // Given: A git repository with a main branch and a feature branch with code changes
     // When: User runs `tokmd cockpit --base main --format comment`
     // Then: Output should be compact PR-comment markdown with actionable next steps
     if !common::git_available() {
         eprintln!("Skipping: git not available");
-        return;
+        return Ok(());
     }
 
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
 
-    common::init_git_repo(dir.path());
+    common::try_init_git_repo(dir.path())?;
 
-    std::fs::write(dir.path().join("main.rs"), "fn main() {}").unwrap();
-    common::git_add_commit(dir.path(), "Initial");
+    std::fs::write(dir.path().join("main.rs"), "fn main() {}")?;
+    common::try_git_add_commit(dir.path(), "Initial")?;
 
-    common::git_checkout_new_branch(dir.path(), "feature");
+    common::try_git_checkout_new_branch(dir.path(), "feature")?;
 
-    std::fs::write(dir.path().join("review.rs"), "fn review() {}").unwrap();
-    common::git_add_commit(dir.path(), "Add review file");
+    std::fs::write(dir.path().join("review.rs"), "fn review() {}")?;
+    common::try_git_add_commit(dir.path(), "Add review file")?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     let output = cmd
         .current_dir(dir.path())
         .arg("cockpit")
@@ -960,12 +1031,11 @@ fn test_cockpit_comment_format() {
         .arg("main")
         .arg("--format")
         .arg("comment")
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "cockpit failed: {output:?}");
 
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
 
     assert!(
         stdout.contains("## Glass Cockpit Summary"),
@@ -979,28 +1049,31 @@ fn test_cockpit_comment_format() {
         !stdout.trim_start().starts_with('{'),
         "comment format should not emit JSON"
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_cockpit_md_includes_summary_comparison_with_baseline() {
+fn test_cockpit_md_includes_summary_comparison_with_baseline() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
 
-    let dir = tempdir().unwrap();
-    common::init_git_repo(dir.path());
+    let dir = tempdir()?;
+    common::try_init_git_repo(dir.path())?;
 
-    std::fs::write(dir.path().join("main.rs"), "fn main() {}").unwrap();
-    common::git_add_commit(dir.path(), "Initial");
+    std::fs::write(dir.path().join("main.rs"), "fn main() {}")?;
+    common::try_git_add_commit(dir.path(), "Initial")?;
 
-    common::git_checkout_new_branch(dir.path(), "feature");
+    common::try_git_checkout_new_branch(dir.path(), "feature")?;
 
-    std::fs::write(dir.path().join("feature.rs"), "fn feature() {}").unwrap();
-    common::git_add_commit(dir.path(), "Add feature");
+    std::fs::write(dir.path().join("feature.rs"), "fn feature() {}")?;
+    common::try_git_add_commit(dir.path(), "Add feature")?;
 
     // Write a baseline receipt first.
     let baseline_path = dir.path().join("baseline.json");
-    let mut baseline_cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut baseline_cmd = tokmd_cmd();
     let baseline_output = baseline_cmd
         .current_dir(dir.path())
         .arg("cockpit")
@@ -1010,14 +1083,13 @@ fn test_cockpit_md_includes_summary_comparison_with_baseline() {
         .arg("json")
         .arg("--output")
         .arg(&baseline_path)
-        .output()
-        .unwrap();
+        .output()?;
     assert!(
         baseline_output.status.success(),
         "cockpit failed: {baseline_output:?}"
     );
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     cmd.current_dir(dir.path())
         .arg("cockpit")
         .arg("--base")
@@ -1032,31 +1104,33 @@ fn test_cockpit_md_includes_summary_comparison_with_baseline() {
         .stdout(predicate::str::contains(
             "|Metric|Baseline|Current|Delta|Change|",
         ));
+
+    Ok(())
 }
 
 #[test]
-fn test_cockpit_sections_format() {
+fn test_cockpit_sections_format() -> anyhow::Result<()> {
     // Given: A git repository with a main branch and a dev branch with code changes
     // When: User runs `tokmd cockpit --base main --format sections`
     // Then: Output should include section markers (COCKPIT, REVIEW_PLAN, RECEIPTS)
     if !common::git_available() {
         eprintln!("Skipping: git not available");
-        return;
+        return Ok(());
     }
 
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
 
-    common::init_git_repo(dir.path());
+    common::try_init_git_repo(dir.path())?;
 
-    std::fs::write(dir.path().join("app.rs"), "fn app() {}").unwrap();
-    common::git_add_commit(dir.path(), "Initial");
+    std::fs::write(dir.path().join("app.rs"), "fn app() {}")?;
+    common::try_git_add_commit(dir.path(), "Initial")?;
 
-    common::git_checkout_new_branch(dir.path(), "dev");
+    common::try_git_checkout_new_branch(dir.path(), "dev")?;
 
-    std::fs::write(dir.path().join("mod.rs"), "mod app;").unwrap();
-    common::git_add_commit(dir.path(), "Add module");
+    std::fs::write(dir.path().join("mod.rs"), "mod app;")?;
+    common::try_git_add_commit(dir.path(), "Add module")?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     let output = cmd
         .current_dir(dir.path())
         .arg("cockpit")
@@ -1064,12 +1138,11 @@ fn test_cockpit_sections_format() {
         .arg("main")
         .arg("--format")
         .arg("sections")
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "cockpit failed: {output:?}");
 
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
 
     // Verify sections format (used for AI-FILL markers)
     assert!(
@@ -1084,32 +1157,35 @@ fn test_cockpit_sections_format() {
         stdout.contains("<!-- SECTION:RECEIPTS -->"),
         "should have RECEIPTS section marker"
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_cockpit_output_file() {
+fn test_cockpit_output_file() -> anyhow::Result<()> {
     // Given: A git repository with a main branch and a test branch with code changes
     // When: User runs `tokmd cockpit --base main --output cockpit.json`
     // Then: Output file should be created with valid JSON
     if !common::git_available() {
-        return;
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
 
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
 
-    common::init_git_repo(dir.path());
+    common::try_init_git_repo(dir.path())?;
 
-    std::fs::write(dir.path().join("code.rs"), "fn code() {}").unwrap();
-    common::git_add_commit(dir.path(), "Initial");
+    std::fs::write(dir.path().join("code.rs"), "fn code() {}")?;
+    common::try_git_add_commit(dir.path(), "Initial")?;
 
-    common::git_checkout_new_branch(dir.path(), "test");
+    common::try_git_checkout_new_branch(dir.path(), "test")?;
 
-    std::fs::write(dir.path().join("new.rs"), "fn new() {}").unwrap();
-    common::git_add_commit(dir.path(), "New");
+    std::fs::write(dir.path().join("new.rs"), "fn new() {}")?;
+    common::try_git_add_commit(dir.path(), "New")?;
 
     let output_file = dir.path().join("cockpit.json");
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     cmd.current_dir(dir.path())
         .arg("cockpit")
         .arg("--base")
@@ -1122,34 +1198,37 @@ fn test_cockpit_output_file() {
 
     // Verify file was created with valid JSON
     assert!(output_file.exists(), "output file should exist");
-    let content = std::fs::read_to_string(&output_file).unwrap();
-    let _: serde_json::Value = serde_json::from_str(&content).expect("valid JSON in file");
+    let content = std::fs::read_to_string(&output_file)?;
+    let _: serde_json::Value = serde_json::from_str(&content).context("valid JSON in file")?;
+
+    Ok(())
 }
 
 #[test]
-fn test_cockpit_artifacts_dir() {
+fn test_cockpit_artifacts_dir() -> anyhow::Result<()> {
     // Given: A git repository with a main branch and a test branch with code changes
     // When: User runs `tokmd cockpit --base main --artifacts-dir artifacts/tokmd`
     // Then: Artifacts directory should contain report.json and comment.md
     if !common::git_available() {
-        return;
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
 
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
 
-    common::init_git_repo(dir.path());
+    common::try_init_git_repo(dir.path())?;
 
-    std::fs::write(dir.path().join("code.rs"), "fn code() {}").unwrap();
-    common::git_add_commit(dir.path(), "Initial");
+    std::fs::write(dir.path().join("code.rs"), "fn code() {}")?;
+    common::try_git_add_commit(dir.path(), "Initial")?;
 
-    common::git_checkout_new_branch(dir.path(), "test");
+    common::try_git_checkout_new_branch(dir.path(), "test")?;
 
-    std::fs::write(dir.path().join("new.rs"), "fn new() {}").unwrap();
-    common::git_add_commit(dir.path(), "New");
+    std::fs::write(dir.path().join("new.rs"), "fn new() {}")?;
+    common::try_git_add_commit(dir.path(), "New")?;
 
     let artifacts_dir = dir.path().join("artifacts").join("tokmd");
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     cmd.current_dir(dir.path())
         .arg("cockpit")
         .arg("--base")
@@ -1164,10 +1243,10 @@ fn test_cockpit_artifacts_dir() {
     assert!(report_path.exists(), "report.json should exist");
     assert!(comment_path.exists(), "comment.md should exist");
 
-    let report = std::fs::read_to_string(&report_path).unwrap();
-    let _: serde_json::Value = serde_json::from_str(&report).expect("valid JSON in report");
+    let report = std::fs::read_to_string(&report_path)?;
+    let _: serde_json::Value = serde_json::from_str(&report).context("valid JSON in report")?;
 
-    let comment = std::fs::read_to_string(&comment_path).unwrap();
+    let comment = std::fs::read_to_string(&comment_path)?;
     let bullet_count = comment
         .lines()
         .filter(|l| l.trim_start().starts_with("- "))
@@ -1177,33 +1256,36 @@ fn test_cockpit_artifacts_dir() {
         "comment bullet count should be 3-8, got {}",
         bullet_count
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_cockpit_review_packet_dir() {
+fn test_cockpit_review_packet_dir() -> anyhow::Result<()> {
     // Given: A git repository with a main branch and a test branch with code changes
     // When: User runs `tokmd cockpit --base main --review-packet-dir .tokmd/custom-review`
     // Then: The review packet directory should contain the initial packet artifacts
     if !common::git_available() {
-        return;
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
 
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
 
-    common::init_git_repo(dir.path());
+    common::try_init_git_repo(dir.path())?;
 
-    std::fs::write(dir.path().join("code.rs"), "fn code() {}").unwrap();
-    common::git_add_commit(dir.path(), "Initial");
+    std::fs::write(dir.path().join("code.rs"), "fn code() {}")?;
+    common::try_git_add_commit(dir.path(), "Initial")?;
 
-    common::git_checkout_new_branch(dir.path(), "test");
+    common::try_git_checkout_new_branch(dir.path(), "test")?;
 
-    std::fs::write(dir.path().join("new.rs"), "fn new() {}").unwrap();
-    common::git_add_commit(dir.path(), "New");
+    std::fs::write(dir.path().join("new.rs"), "fn new() {}")?;
+    common::try_git_add_commit(dir.path(), "New")?;
 
     let packet_dir_arg = std::path::PathBuf::from(".tokmd").join("custom-review");
     let packet_dir = dir.path().join(&packet_dir_arg);
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     cmd.current_dir(dir.path())
         .arg("cockpit")
         .arg("--base")
@@ -1228,13 +1310,13 @@ fn test_cockpit_review_packet_dir() {
     }
 
     let manifest: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("manifest.json")).unwrap())
-            .expect("valid manifest JSON");
+        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("manifest.json"))?)
+            .context("valid manifest JSON")?;
     assert_validates_against_schema(
         REVIEW_PACKET_MANIFEST_SCHEMA_JSON,
         &manifest,
         "review packet manifest",
-    );
+    )?;
     assert_eq!(manifest["schema"], "tokmd.review_packet_manifest.v1");
     assert_eq!(
         manifest["capabilities"]["evidence"]["details"],
@@ -1243,27 +1325,56 @@ fn test_cockpit_review_packet_dir() {
     assert!(
         manifest["verdict"]["evidence"]["unavailable"]
             .as_u64()
-            .unwrap()
+            .context("expected number")?
             > 0,
         "manifest verdict should summarize unavailable evidence"
     );
-    let artifacts = manifest["artifacts"].as_array().unwrap();
+    let artifacts = manifest
+        .get("artifacts")
+        .context("missing artifacts")?
+        .as_array()
+        .context("expected an array")?;
     assert_eq!(artifacts.len(), 5);
 
     let mut listed_paths = std::collections::BTreeSet::new();
     for artifact in artifacts {
-        let id = artifact["id"].as_str().expect("artifact id");
-        let path = artifact["path"].as_str().expect("artifact path");
-        let schema = artifact["schema"].as_str().expect("artifact schema");
-        let media_type = artifact["media_type"]
+        let id = artifact
+            .get("id")
+            .context("missing id")?
             .as_str()
-            .expect("artifact media type");
+            .context("artifact id")?;
+        let path = artifact
+            .get("path")
+            .context("missing path")?
+            .as_str()
+            .context("artifact path")?;
+        let schema = artifact
+            .get("schema")
+            .context("missing schema")?
+            .as_str()
+            .context("artifact schema")?;
+        let media_type = artifact
+            .get("media_type")
+            .context("missing media_type")?
+            .as_str()
+            .context("artifact media type")?;
 
-        assert!(!id.is_empty(), "artifact id should not be empty");
-        assert!(!schema.is_empty(), "artifact schema should not be empty");
-        assert!(
-            !media_type.is_empty(),
-            "artifact media type should not be empty"
+        let expected = match path {
+            "cockpit.json" => ("cockpit", "tokmd.cockpit_receipt.v3", "application/json"),
+            "evidence.json" => (
+                "evidence",
+                "tokmd.review_packet_evidence.v1",
+                "application/json",
+            ),
+            "review-map.json" => ("review-map", "tokmd.review_map.v1", "application/json"),
+            "review-map.md" => ("review-map-md", "markdown", "text/markdown"),
+            "comment.md" => ("comment", "markdown", "text/markdown"),
+            _ => anyhow::bail!("unexpected packet artifact {path}"),
+        };
+        assert_eq!(
+            (id, schema, media_type),
+            expected,
+            "packet identity for {path}"
         );
         assert!(
             std::path::Path::new(path)
@@ -1273,15 +1384,15 @@ fn test_cockpit_review_packet_dir() {
         );
 
         let artifact_path = packet_dir.join(path);
-        let artifact_bytes = std::fs::read(&artifact_path)
-            .unwrap_or_else(|err| panic!("failed to read {path}: {err}"));
+        let artifact_bytes =
+            std::fs::read(&artifact_path).with_context(|| format!("failed to read {path}"))?;
         assert!(
             !artifact_bytes.is_empty(),
             "artifact should not be empty: {path}"
         );
         assert_eq!(artifact["hash"]["algo"], "blake3");
         assert_eq!(
-            artifact["hash"]["hash"].as_str().expect("artifact hash"),
+            artifact["hash"]["hash"].as_str().context("artifact hash")?,
             blake3::hash(&artifact_bytes).to_hex().as_str(),
             "manifest hash should match artifact bytes for {path}"
         );
@@ -1300,20 +1411,28 @@ fn test_cockpit_review_packet_dir() {
         ])
     );
 
-    let cockpit_bytes = std::fs::read(packet_dir.join("cockpit.json")).unwrap();
-    let _: tokmd_cockpit::CockpitReceipt =
-        serde_json::from_slice(&cockpit_bytes).expect("cockpit.json should parse as a receipt");
+    let cockpit_bytes = std::fs::read(packet_dir.join("cockpit.json"))?;
+    let cockpit: tokmd_cockpit::CockpitReceipt =
+        serde_json::from_slice(&cockpit_bytes).context("cockpit.json should parse as a receipt")?;
+    assert_eq!(cockpit.schema_version, 3);
+    assert_eq!(cockpit.mode, "cockpit");
+    assert_eq!(cockpit.base_ref, "main");
+    assert_eq!(cockpit.head_ref, "HEAD");
 
     let evidence: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("evidence.json")).unwrap())
-            .expect("valid evidence JSON");
+        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("evidence.json"))?)
+            .context("valid evidence JSON")?;
     assert_validates_against_schema(
         REVIEW_PACKET_EVIDENCE_SCHEMA_JSON,
         &evidence,
         "review packet evidence",
-    );
+    )?;
     assert_eq!(evidence["schema"], "tokmd.review_packet_evidence.v1");
-    let gates = evidence["gates"].as_array().expect("evidence gates array");
+    let gates = evidence
+        .get("gates")
+        .context("missing gates")?
+        .as_array()
+        .context("evidence gates array")?;
     assert!(
         gates
             .iter()
@@ -1332,10 +1451,11 @@ fn test_cockpit_review_packet_dir() {
         );
     }
 
-    let review_map: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(packet_dir.join("review-map.json")).unwrap())
-            .expect("valid review map JSON");
-    assert_validates_against_schema(REVIEW_MAP_SCHEMA_JSON, &review_map, "review map");
+    let review_map: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        packet_dir.join("review-map.json"),
+    )?)
+    .context("valid review map JSON")?;
+    assert_validates_against_schema(REVIEW_MAP_SCHEMA_JSON, &review_map, "review map")?;
     assert_eq!(review_map["schema"], "tokmd.review_map.v1");
     assert_eq!(
         review_map["evidence"]["summary"]["details"],
@@ -1344,30 +1464,49 @@ fn test_cockpit_review_packet_dir() {
     assert!(
         review_map["evidence"]["summary"]["unavailable"]
             .as_u64()
-            .unwrap()
+            .context("expected number")?
             > 0,
         "review map should summarize packet-level unavailable evidence"
     );
     assert!(
         review_map["evidence"]["refs"]
             .as_array()
-            .unwrap()
+            .context("expected array")?
             .iter()
             .any(|reference| reference == "evidence.json#/gates"),
         "review map should link back to evidence gates"
     );
-    let items = review_map["items"].as_array().expect("review map items");
+    let items = review_map
+        .get("items")
+        .context("missing items")?
+        .as_array()
+        .context("review map items")?;
     assert_eq!(review_map["item_count"], items.len() as u64);
-    assert!(
-        items
-            .iter()
-            .all(|item| item["evidence"]["status"].is_string()),
-        "each review-map item should expose compact evidence status"
+    let ([item], [planned]) = (items.as_slice(), cockpit.review_plan.as_slice()) else {
+        anyhow::bail!("expected a single review item and source plan")
+    };
+    assert_eq!(planned.path, "new.rs");
+    assert_eq!(item["source_index"], 0);
+    assert_eq!(item["path"], planned.path);
+    assert_eq!(item["reason"], planned.reason);
+    assert_eq!(item["priority"], planned.priority);
+    assert_eq!(
+        item.get("complexity"),
+        Some(&serde_json::json!(planned.complexity))
+    );
+    assert_eq!(
+        item.get("lines_changed"),
+        Some(&serde_json::json!(planned.lines_changed))
     );
     assert!(
-        items[0]["reproduce"]
+        item.pointer("/evidence/status")
+            .is_some_and(serde_json::Value::is_string),
+        "review-map item should expose compact evidence status"
+    );
+    assert!(
+        item["reproduce"]
             .as_array()
-            .unwrap()
+            .context("expected array")?
             .iter()
             .any(|command| command.as_str().unwrap_or("").contains(
                 "tokmd cockpit --base main --head HEAD --review-packet-dir .tokmd/custom-review"
@@ -1375,7 +1514,7 @@ fn test_cockpit_review_packet_dir() {
         "review-map JSON should reproduce the actual packet directory"
     );
 
-    let review_map_md = std::fs::read_to_string(packet_dir.join("review-map.md")).unwrap();
+    let review_map_md = std::fs::read_to_string(packet_dir.join("review-map.md"))?;
     assert!(review_map_md.contains("# Review Map"));
     assert!(review_map_md.contains("Evidence overview:"));
     assert!(review_map_md.contains("## Review First"));
@@ -1390,7 +1529,7 @@ fn test_cockpit_review_packet_dir() {
         "tokmd cockpit --base main --head HEAD --review-packet-dir .tokmd/custom-review"
     ));
 
-    let comment_md = std::fs::read_to_string(packet_dir.join("comment.md")).unwrap();
+    let comment_md = std::fs::read_to_string(packet_dir.join("comment.md"))?;
     assert!(comment_md.contains("Evidence availability"));
     assert!(
         comment_md.contains("unavailable"),
@@ -1400,40 +1539,42 @@ fn test_cockpit_review_packet_dir() {
     assert!(comment_md.contains("[Evidence gates](evidence.json)"));
     assert!(comment_md.contains("[Review map](review-map.md)"));
     assert!(comment_md.contains("[Full cockpit receipt](cockpit.json)"));
+
+    Ok(())
 }
 
 #[test]
-fn test_cockpit_review_packet_bun_ub_sensor_refs() {
+fn test_cockpit_review_packet_bun_ub_sensor_refs() -> anyhow::Result<()> {
     // Given: A Bun-shaped scoped change with no sensor artifacts yet
     // When: User emits a cockpit review packet, then creates sensors/tokmd artifacts and emits another
     // Then: The review map and comment expose Bun UB sensor refs, state, and regeneration commands
     if !common::git_available() {
-        return;
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
 
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
 
-    common::init_git_repo(dir.path());
+    common::try_init_git_repo(dir.path())?;
 
     let api_dir = dir.path().join("src").join("runtime").join("api");
-    std::fs::create_dir_all(&api_dir).unwrap();
+    std::fs::create_dir_all(&api_dir)?;
     let api_path = api_dir.join("MarkdownObject.rs");
-    std::fs::write(&api_path, "pub fn markdown_object() {}\n").unwrap();
-    common::git_add_commit(dir.path(), "Initial");
+    std::fs::write(&api_path, "pub fn markdown_object() {}\n")?;
+    common::try_git_add_commit(dir.path(), "Initial")?;
 
-    common::git_checkout_new_branch(dir.path(), "test");
+    common::try_git_checkout_new_branch(dir.path(), "test")?;
 
     std::fs::write(
         &api_path,
         "pub fn markdown_object() {}\npub fn native_boundary() {}\n",
-    )
-    .unwrap();
-    common::git_add_commit(dir.path(), "Bun API change");
+    )?;
+    common::try_git_add_commit(dir.path(), "Bun API change")?;
 
     let missing_packet_dir_arg = std::path::PathBuf::from(".tokmd").join("review-missing");
     let missing_packet_dir = dir.path().join(&missing_packet_dir_arg);
 
-    let mut missing_cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut missing_cmd = tokmd_cmd();
     missing_cmd
         .current_dir(dir.path())
         .arg("cockpit")
@@ -1444,55 +1585,59 @@ fn test_cockpit_review_packet_bun_ub_sensor_refs() {
         .assert()
         .success();
 
-    let missing_review_map: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(missing_packet_dir.join("review-map.json")).unwrap(),
-    )
-    .expect("valid review map JSON");
+    let missing_review_map: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        missing_packet_dir.join("review-map.json"),
+    )?)
+    .context("valid review map JSON")?;
     assert_validates_against_schema(
         REVIEW_MAP_SCHEMA_JSON,
         &missing_review_map,
         "missing Bun UB review map",
-    );
-    let missing_items = missing_review_map["items"]
+    )?;
+    let missing_items = missing_review_map
+        .get("items")
+        .context("missing items")?
         .as_array()
-        .expect("review map items");
+        .context("review map items")?;
     let missing_item = missing_items
         .iter()
-        .find(|item| item["path"] == "src/runtime/api/MarkdownObject.rs")
-        .expect("Bun UB review-map item");
+        .find(|item| {
+            item.get("path").and_then(serde_json::Value::as_str)
+                == Some("src/runtime/api/MarkdownObject.rs")
+        })
+        .context("Bun UB review-map item")?;
     assert_eq!(missing_item["bun_ub_sensor"]["status"], "missing");
     assert!(
         missing_item["bun_ub_sensor"]["missing"]
             .as_array()
-            .unwrap()
+            .context("expected array")?
             .iter()
             .any(|path| path == "sensors/tokmd/manifest.json")
     );
     assert!(
         missing_item["bun_ub_sensor"]["missing"]
             .as_array()
-            .unwrap()
+            .context("expected array")?
             .iter()
             .any(|path| path == "sensors/tokmd/analyze.md")
     );
     assert!(
         missing_item["bun_ub_sensor"]["missing"]
             .as_array()
-            .unwrap()
+            .context("expected array")?
             .iter()
             .any(|path| path == "sensors/tokmd/analyze.json")
     );
     assert!(
         missing_item["bun_ub_sensor"]["missing"]
             .as_array()
-            .unwrap()
+            .context("expected array")?
             .iter()
             .any(|path| path == "sensors/tokmd/context.md")
     );
     assert!(
         missing_item["reproduce"]
-            .as_array()
-            .unwrap()
+            .as_array().context("expected array")?
             .iter()
             .any(|command| command.as_str().unwrap_or("").contains(
                 "tokmd analyze --preset bun-ub --format md --effort-base-ref main --effort-head-ref HEAD --no-progress src/runtime/api/MarkdownObject.rs > sensors/tokmd/analyze.md"
@@ -1500,8 +1645,7 @@ fn test_cockpit_review_packet_bun_ub_sensor_refs() {
     );
     assert!(
         missing_item["reproduce"]
-            .as_array()
-            .unwrap()
+            .as_array().context("expected array")?
             .iter()
             .any(|command| command.as_str().unwrap_or("").contains(
                 "tokmd analyze --preset bun-ub --format json --effort-base-ref main --effort-head-ref HEAD --no-progress src/runtime/api/MarkdownObject.rs > sensors/tokmd/analyze.json"
@@ -1509,8 +1653,7 @@ fn test_cockpit_review_packet_bun_ub_sensor_refs() {
     );
     assert!(
         missing_item["reproduce"]
-            .as_array()
-            .unwrap()
+            .as_array().context("expected array")?
             .iter()
             .any(|command| command.as_str().unwrap_or("").contains(
                 "tokmd context --budget 64000 src/runtime/api/MarkdownObject.rs > sensors/tokmd/context.md"
@@ -1518,8 +1661,7 @@ fn test_cockpit_review_packet_bun_ub_sensor_refs() {
     );
     assert!(
         missing_item["reproduce"]
-            .as_array()
-            .unwrap()
+            .as_array().context("expected array")?
             .iter()
             .any(|command| command.as_str().unwrap_or("").contains(
                 "tokmd syntax --no-progress src/runtime/api/MarkdownObject.rs > sensors/tokmd/syntax.json"
@@ -1527,16 +1669,14 @@ fn test_cockpit_review_packet_bun_ub_sensor_refs() {
     );
     assert!(
         missing_item["reproduce"]
-            .as_array()
-            .unwrap()
+            .as_array().context("expected array")?
             .iter()
             .any(|command| command.as_str().unwrap_or("").contains(
                 "tokmd evidence-packet --preset bun-ub --base main --head HEAD --output sensors/tokmd/manifest.json src/runtime/api/MarkdownObject.rs"
             ))
     );
 
-    let missing_review_map_md =
-        std::fs::read_to_string(missing_packet_dir.join("review-map.md")).unwrap();
+    let missing_review_map_md = std::fs::read_to_string(missing_packet_dir.join("review-map.md"))?;
     assert!(missing_review_map_md.contains("Bun UB sensor artifacts: missing."));
     assert!(missing_review_map_md.contains("Bun UB sensor: missing"));
     assert!(missing_review_map_md.contains("sensors/tokmd/manifest.json"));
@@ -1544,23 +1684,22 @@ fn test_cockpit_review_packet_bun_ub_sensor_refs() {
     assert!(missing_review_map_md.contains("sensors/tokmd/analyze.json"));
     assert!(missing_review_map_md.contains("sensors/tokmd/context.md"));
     assert!(missing_review_map_md.contains("sensors/tokmd/syntax.json"));
-    let missing_comment_md =
-        std::fs::read_to_string(missing_packet_dir.join("comment.md")).unwrap();
+    let missing_comment_md = std::fs::read_to_string(missing_packet_dir.join("comment.md"))?;
     assert!(missing_comment_md.contains("Bun UB sensor artifacts"));
     assert!(missing_comment_md.contains("missing."));
     assert!(missing_comment_md.contains("Regeneration commands are listed in review-map.md."));
 
     let sensor_dir = dir.path().join("sensors").join("tokmd");
-    std::fs::create_dir_all(&sensor_dir).unwrap();
-    std::fs::write(sensor_dir.join("manifest.json"), "{}").unwrap();
-    std::fs::write(sensor_dir.join("analyze.md"), "# Bun UB analyze\n").unwrap();
-    std::fs::write(sensor_dir.join("analyze.json"), r#"{"preset":"bun-ub"}"#).unwrap();
-    std::fs::write(sensor_dir.join("context.md"), "# Context\n").unwrap();
+    std::fs::create_dir_all(&sensor_dir)?;
+    std::fs::write(sensor_dir.join("manifest.json"), "{}")?;
+    std::fs::write(sensor_dir.join("analyze.md"), "# Bun UB analyze\n")?;
+    std::fs::write(sensor_dir.join("analyze.json"), r#"{"preset":"bun-ub"}"#)?;
+    std::fs::write(sensor_dir.join("context.md"), "# Context\n")?;
 
     let available_packet_dir_arg = std::path::PathBuf::from(".tokmd").join("review-available");
     let available_packet_dir = dir.path().join(&available_packet_dir_arg);
 
-    let mut available_cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut available_cmd = tokmd_cmd();
     available_cmd
         .current_dir(dir.path())
         .arg("cockpit")
@@ -1571,119 +1710,128 @@ fn test_cockpit_review_packet_bun_ub_sensor_refs() {
         .assert()
         .success();
 
-    let available_review_map: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(available_packet_dir.join("review-map.json")).unwrap(),
-    )
-    .expect("valid review map JSON");
+    let available_review_map: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        available_packet_dir.join("review-map.json"),
+    )?)
+    .context("valid review map JSON")?;
     assert_validates_against_schema(
         REVIEW_MAP_SCHEMA_JSON,
         &available_review_map,
         "available Bun UB review map",
-    );
-    let available_items = available_review_map["items"]
+    )?;
+    let available_items = available_review_map
+        .get("items")
+        .context("missing items")?
         .as_array()
-        .expect("review map items");
+        .context("review map items")?;
     let available_item = available_items
         .iter()
-        .find(|item| item["path"] == "src/runtime/api/MarkdownObject.rs")
-        .expect("Bun UB review-map item");
+        .find(|item| {
+            item.get("path").and_then(serde_json::Value::as_str)
+                == Some("src/runtime/api/MarkdownObject.rs")
+        })
+        .context("Bun UB review-map item")?;
     assert_eq!(available_item["bun_ub_sensor"]["status"], "available");
     assert!(
         available_item["bun_ub_sensor"]["missing"]
             .as_array()
-            .unwrap()
+            .context("expected array")?
             .is_empty()
     );
     assert!(
         available_item["bun_ub_sensor"]["available"]
             .as_array()
-            .unwrap()
+            .context("expected array")?
             .iter()
             .any(|path| path == "sensors/tokmd/manifest.json")
     );
     assert!(
         available_item["bun_ub_sensor"]["available"]
             .as_array()
-            .unwrap()
+            .context("expected array")?
             .iter()
             .any(|path| path == "sensors/tokmd/analyze.md")
     );
     assert!(
         available_item["bun_ub_sensor"]["available"]
             .as_array()
-            .unwrap()
+            .context("expected array")?
             .iter()
             .any(|path| path == "sensors/tokmd/analyze.json")
     );
     assert!(
         available_item["bun_ub_sensor"]["available"]
             .as_array()
-            .unwrap()
+            .context("expected array")?
             .iter()
             .any(|path| path == "sensors/tokmd/context.md")
     );
     assert!(
         available_item["bun_ub_sensor"]["available"]
             .as_array()
-            .unwrap()
+            .context("expected array")?
             .iter()
             .all(|path| path != "sensors/tokmd/syntax.json")
     );
-    let available_comment_md =
-        std::fs::read_to_string(available_packet_dir.join("comment.md")).unwrap();
+    let available_comment_md = std::fs::read_to_string(available_packet_dir.join("comment.md"))?;
     assert!(available_comment_md.contains("Bun UB sensor artifacts"));
     assert!(available_comment_md.contains("available."));
+
+    Ok(())
 }
 
 #[test]
-fn test_cockpit_not_in_git_repo() {
+fn test_cockpit_not_in_git_repo() -> anyhow::Result<()> {
     // Given: A directory that is not a git repo
-    let dir = tempdir().unwrap();
-    std::fs::write(dir.path().join("main.rs"), "fn main() {}").unwrap();
+    let dir = tempdir()?;
+    std::fs::write(dir.path().join("main.rs"), "fn main() {}")?;
 
     // When: We run cockpit
     // Then: It should fail with an appropriate error
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     cmd.current_dir(dir.path())
         .arg("cockpit")
         .assert()
         .failure()
         .stderr(predicate::str::contains("git"));
+
+    Ok(())
 }
 
 #[test]
-fn test_cockpit_file_classification() {
+fn test_cockpit_file_classification() -> anyhow::Result<()> {
     // Given: A git repository with a main branch and a diverse branch with code, test, docs, config files
     // When: User runs `tokmd cockpit --base main --format json`
     // Then: Output should include composition with code_pct, test_pct, docs_pct, config_pct
     if !common::git_available() {
-        return;
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
 
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
 
-    common::init_git_repo(dir.path());
+    common::try_init_git_repo(dir.path())?;
 
     // Create initial commit
-    std::fs::write(dir.path().join("main.rs"), "fn main() {}").unwrap();
-    common::git_add_commit(dir.path(), "Initial");
+    std::fs::write(dir.path().join("main.rs"), "fn main() {}")?;
+    common::try_git_add_commit(dir.path(), "Initial")?;
 
     // Create branch with diverse file types
-    common::git_checkout_new_branch(dir.path(), "diverse");
+    common::try_git_checkout_new_branch(dir.path(), "diverse")?;
 
     // Code
-    std::fs::write(dir.path().join("lib.rs"), "pub fn lib() {}").unwrap();
+    std::fs::write(dir.path().join("lib.rs"), "pub fn lib() {}")?;
     // Test
-    std::fs::create_dir(dir.path().join("tests")).unwrap();
-    std::fs::write(dir.path().join("tests").join("test.rs"), "fn test() {}").unwrap();
+    std::fs::create_dir(dir.path().join("tests"))?;
+    std::fs::write(dir.path().join("tests").join("test.rs"), "fn test() {}")?;
     // Docs
-    std::fs::write(dir.path().join("README.md"), "# README").unwrap();
+    std::fs::write(dir.path().join("README.md"), "# README")?;
     // Config
-    std::fs::write(dir.path().join("Cargo.toml"), "[package]").unwrap();
+    std::fs::write(dir.path().join("Cargo.toml"), "[package]")?;
 
-    common::git_add_commit(dir.path(), "Add diverse files");
+    common::try_git_add_commit(dir.path(), "Add diverse files")?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     let output = cmd
         .current_dir(dir.path())
         .arg("cockpit")
@@ -1691,16 +1839,15 @@ fn test_cockpit_file_classification() {
         .arg("main")
         .arg("--format")
         .arg("json")
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "cockpit failed: {output:?}");
 
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
+    let json: serde_json::Value = serde_json::from_str(&stdout)?;
 
     // Verify composition has all categories
-    let composition = &json["composition"];
+    let composition = json.get("composition").context("missing composition")?;
     assert!(
         composition.get("code_pct").is_some(),
         "should have code_pct"
@@ -1717,6 +1864,8 @@ fn test_cockpit_file_classification() {
         composition.get("config_pct").is_some(),
         "should have config_pct"
     );
+
+    Ok(())
 }
 
 // =============================================================================
@@ -1724,38 +1873,39 @@ fn test_cockpit_file_classification() {
 // =============================================================================
 
 #[test]
-fn test_evidence_gates_pass_all() {
+fn test_evidence_gates_pass_all() -> anyhow::Result<()> {
     // Given: A repository with adequate code, tests, and documentation
     // When: User runs `tokmd cockpit --base main --head feature --format json`
     // Then: Output should show all evidence gates passing
     if !common::git_available() {
         eprintln!("Skipping: git not available");
-        return;
+        return Ok(());
     }
 
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
 
-    common::init_git_repo(dir.path());
+    common::try_init_git_repo(dir.path())?;
 
     // Create initial commit with balanced files
-    std::fs::write(dir.path().join("lib.rs"), "pub fn lib() {}").unwrap();
-    std::fs::create_dir(dir.path().join("tests")).unwrap();
-    std::fs::write(dir.path().join("tests").join("test.rs"), "fn test() {}").unwrap();
-    std::fs::write(dir.path().join("README.md"), "# README").unwrap();
-    common::git_add_commit(dir.path(), "Initial");
+    std::fs::write(dir.path().join("lib.rs"), "pub fn lib() {}")?;
+    std::fs::create_dir(dir.path().join("tests"))?;
+    std::fs::write(dir.path().join("tests").join("test.rs"), "fn test() {}")?;
+    std::fs::write(dir.path().join("README.md"), "# README")?;
+    common::try_git_add_commit(dir.path(), "Initial")?;
 
-    common::git_checkout_new_branch(dir.path(), "feature");
+    common::try_git_checkout_new_branch(dir.path(), "feature")?;
 
     // Add more balanced changes
-    std::fs::write(dir.path().join("new.rs"), "pub fn new() {}").unwrap();
+    std::fs::write(dir.path().join("new.rs"), "pub fn new() {}")?;
     std::fs::write(
         dir.path().join("tests").join("new_test.rs"),
         "fn new_test() {}",
-    )
-    .unwrap();
-    common::git_add_commit(dir.path(), "Add feature");
+    )?;
+    common::try_git_add_commit(dir.path(), "Add feature")?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let head = common::git_head(dir.path()).context("fixture HEAD")?;
+    common::write_mutants_summary(dir.path(), &head, &["new.rs"])?;
+    let mut cmd = tokmd_cmd();
     let output = cmd
         .current_dir(dir.path())
         .arg("cockpit")
@@ -1765,47 +1915,60 @@ fn test_evidence_gates_pass_all() {
         .arg("HEAD")
         .arg("--format")
         .arg("json")
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "cockpit failed: {output:?}");
 
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
+    let json: serde_json::Value = serde_json::from_str(&stdout)?;
 
-    // Verify review plan exists (contains evidence gate information)
+    assert_eq!(json["evidence"]["overall_status"], "pass");
+    let mutation = json
+        .pointer("/evidence/mutation")
+        .context("missing mutation evidence")?;
+    assert_eq!(mutation["status"], "pass");
+    assert_eq!(mutation["source"], "ci_artifact");
+    assert_eq!(mutation["commit_match"], "exact");
+    assert_eq!(mutation["evidence_commit"], head);
+    assert_eq!(mutation["scope"]["tested"], serde_json::json!(["new.rs"]));
     assert!(
-        json.get("review_plan").is_some(),
-        "should have review_plan with evidence gates"
+        json.get("review_plan")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|v| v.len() == 2)
     );
+    Ok(())
 }
 
 #[test]
-fn test_evidence_gates_fail_coverage() {
+fn test_evidence_gates_fail_coverage() -> anyhow::Result<()> {
     // Given: A repository with code but insufficient test coverage
     // When: User runs `tokmd cockpit --base main --head feature --format json`
     // Then: Output should show coverage gate failing or warning
     if !common::git_available() {
         eprintln!("Skipping: git not available");
-        return;
+        return Ok(());
     }
 
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
 
-    common::init_git_repo(dir.path());
+    common::try_init_git_repo(dir.path())?;
 
     // Create initial commit with only code
-    std::fs::write(dir.path().join("lib.rs"), "pub fn lib() {}").unwrap();
-    common::git_add_commit(dir.path(), "Initial");
+    std::fs::write(dir.path().join("lib.rs"), "pub fn lib() {}")?;
+    common::try_git_add_commit(dir.path(), "Initial")?;
 
-    common::git_checkout_new_branch(dir.path(), "feature");
+    common::try_git_checkout_new_branch(dir.path(), "feature")?;
 
     // Add more code without tests
-    std::fs::write(dir.path().join("new.rs"), "pub fn new() {}").unwrap();
-    std::fs::write(dir.path().join("more.rs"), "pub fn more() {}").unwrap();
-    common::git_add_commit(dir.path(), "Add code without tests");
+    std::fs::write(dir.path().join("new.rs"), "pub fn new() {}")?;
+    std::fs::write(dir.path().join("more.rs"), "pub fn more() {}")?;
+    common::try_git_add_commit(dir.path(), "Add code without tests")?;
+    std::fs::write(
+        dir.path().join("lcov.info"),
+        "SF:new.rs\nDA:1,0\nend_of_record\nSF:more.rs\nDA:1,0\nend_of_record\n",
+    )?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     let output = cmd
         .current_dir(dir.path())
         .arg("cockpit")
@@ -1815,43 +1978,45 @@ fn test_evidence_gates_fail_coverage() {
         .arg("HEAD")
         .arg("--format")
         .arg("json")
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "cockpit failed: {output:?}");
 
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
+    let json: serde_json::Value = serde_json::from_str(&stdout)?;
 
-    // Verify composition shows low test percentage
-    let composition = &json["composition"];
-    assert!(
-        composition.get("test_pct").is_some(),
-        "should have test_pct"
+    assert_eq!(
+        json.pointer("/composition/test_pct")
+            .and_then(serde_json::Value::as_f64),
+        Some(0.0)
     );
-
-    // Low test percentage indicates coverage gate issue
-    let test_pct = composition["test_pct"].as_f64().unwrap_or(0.0);
-    assert!(
-        test_pct < 50.0,
-        "test_pct should be low (< 50%) indicating coverage gate issue, got {}",
-        test_pct
+    let coverage = json
+        .pointer("/evidence/diff_coverage")
+        .context("missing coverage gate")?;
+    assert_eq!(coverage["status"], "fail");
+    assert_eq!(coverage["source"], "ci_artifact");
+    assert_eq!(coverage["lines_added"], 2);
+    assert_eq!(coverage["lines_covered"], 0);
+    assert_eq!(
+        coverage["scope"]["relevant"],
+        serde_json::json!(["more.rs", "new.rs"])
     );
+    Ok(())
 }
 
 #[test]
-fn test_evidence_gates_fail_supply_chain() {
+fn test_evidence_gates_fail_supply_chain() -> anyhow::Result<()> {
     // Given: A repository with missing dependency lockfiles
     // When: User runs `tokmd cockpit --base main --head feature --format json`
     // Then: Output should show supply chain gate failing or warning
     if !common::git_available() {
         eprintln!("Skipping: git not available");
-        return;
+        return Ok(());
     }
 
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
 
-    common::init_git_repo(dir.path());
+    common::try_init_git_repo(dir.path())?;
 
     // Create initial commit with Cargo.toml but no lockfile
     std::fs::write(
@@ -1864,11 +2029,10 @@ edition = "2021"
 [dependencies]
 serde = "1.0"
 "#,
-    )
-    .unwrap();
-    common::git_add_commit(dir.path(), "Initial");
+    )?;
+    common::try_git_add_commit(dir.path(), "Initial")?;
 
-    common::git_checkout_new_branch(dir.path(), "feature");
+    common::try_git_checkout_new_branch(dir.path(), "feature")?;
 
     // Add more dependencies without lockfile
     std::fs::write(
@@ -1883,11 +2047,13 @@ serde = "1.0"
 tokio = "1.0"
 anyhow = "1.0"
 "#,
-    )
-    .unwrap();
-    common::git_add_commit(dir.path(), "Add dependencies");
+    )?;
+    // A nested lock is relevant but the root project has no lock to examine.
+    std::fs::create_dir(dir.path().join("member"))?;
+    std::fs::write(dir.path().join("member/Cargo.lock"), "version = 4\n")?;
+    common::try_git_add_commit(dir.path(), "Add dependencies and a nested lock")?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = tokmd_cmd();
     let output = cmd
         .current_dir(dir.path())
         .arg("cockpit")
@@ -1897,14 +2063,22 @@ anyhow = "1.0"
         .arg("HEAD")
         .arg("--format")
         .arg("json")
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "cockpit failed: {output:?}");
 
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
+    let json: serde_json::Value = serde_json::from_str(&stdout)?;
 
-    // Verify review plan exists (may contain supply chain gate info)
-    assert!(json.get("review_plan").is_some(), "should have review_plan");
+    assert!(json.get("review_plan").is_some());
+    let supply = json
+        .pointer("/evidence/supply_chain")
+        .context("missing supply-chain evidence")?;
+    assert_eq!(supply["status"], "pending");
+    assert_eq!(
+        supply["scope"]["relevant"],
+        serde_json::json!(["member/Cargo.lock"])
+    );
+    assert_eq!(supply["scope"]["tested"], serde_json::json!([]));
+    Ok(())
 }

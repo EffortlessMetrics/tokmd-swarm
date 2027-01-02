@@ -4,6 +4,7 @@
 //! - `build_git_report`
 //! - `build_predictive_churn_report`
 
+use anyhow::Context;
 use std::path::Path;
 
 use super::super::{build_git_report, build_predictive_churn_report};
@@ -55,13 +56,13 @@ fn commit(ts: i64, author: &str, subject: &str, files: &[&str]) -> GitCommit {
 // Scenario: Empty commits produce empty git report
 // ===========================================================================
 #[test]
-fn scenario_empty_commits_produce_empty_report() {
+fn scenario_empty_commits_produce_empty_report() -> anyhow::Result<()> {
     // Given: an export with one file, but no commits
     let exp = export(vec![file_row("src/lib.rs", "src", 100)]);
     let commits: Vec<GitCommit> = vec![];
 
     // When: we build the git report
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: all sections are empty
     assert_eq!(report.commits_scanned, 0);
@@ -70,13 +71,14 @@ fn scenario_empty_commits_produce_empty_report() {
     assert!(report.bus_factor.is_empty());
     assert_eq!(report.freshness.total_files, 0);
     assert!(report.coupling.is_empty());
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Single file hotspot score equals lines * commits
 // ===========================================================================
 #[test]
-fn scenario_hotspot_score_equals_lines_times_commits() {
+fn scenario_hotspot_score_equals_lines_times_commits() -> anyhow::Result<()> {
     // Given: one file with 200 lines and 3 commits touching it
     let exp = export(vec![file_row("src/lib.rs", "src", 200)]);
     let commits = vec![
@@ -86,20 +88,21 @@ fn scenario_hotspot_score_equals_lines_times_commits() {
     ];
 
     // When: we build the git report
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: hotspot score = 200 * 3 = 600
     assert_eq!(report.hotspots.len(), 1);
     assert_eq!(report.hotspots[0].commits, 3);
     assert_eq!(report.hotspots[0].lines, 200);
     assert_eq!(report.hotspots[0].score, 600);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Hotspots sorted by score descending
 // ===========================================================================
 #[test]
-fn scenario_hotspots_sorted_by_score_desc() {
+fn scenario_hotspots_sorted_by_score_desc() -> anyhow::Result<()> {
     // Given: two files, one touched more often
     let exp = export(vec![
         file_row("src/a.rs", "src", 100),
@@ -113,20 +116,21 @@ fn scenario_hotspots_sorted_by_score_desc() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: a.rs score = 100*2=200, b.rs score = 50*3=150 → a.rs first
     assert_eq!(report.hotspots[0].path, "src/a.rs");
     assert_eq!(report.hotspots[0].score, 200);
     assert_eq!(report.hotspots[1].path, "src/b.rs");
     assert_eq!(report.hotspots[1].score, 150);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Bus factor counts unique authors per module
 // ===========================================================================
 #[test]
-fn scenario_bus_factor_unique_authors() {
+fn scenario_bus_factor_unique_authors() -> anyhow::Result<()> {
     // Given: two modules, one with 1 author, one with 3
     let exp = export(vec![
         file_row("src/a.rs", "src", 100),
@@ -140,7 +144,7 @@ fn scenario_bus_factor_unique_authors() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: bus_factor sorted by author count ascending
     assert_eq!(report.bus_factor.len(), 2);
@@ -149,13 +153,14 @@ fn scenario_bus_factor_unique_authors() {
     assert_eq!(report.bus_factor[0].authors, 1);
     assert_eq!(report.bus_factor[1].module, "lib");
     assert_eq!(report.bus_factor[1].authors, 3);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Freshness detects stale files (>365 days old)
 // ===========================================================================
 #[test]
-fn scenario_freshness_stale_files() {
+fn scenario_freshness_stale_files() -> anyhow::Result<()> {
     // Given: one file changed 400 days ago, one changed recently
     let exp = export(vec![
         file_row("src/old.rs", "src", 50),
@@ -168,7 +173,7 @@ fn scenario_freshness_stale_files() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: 1 stale file (old.rs is 400 days old), 1 fresh
     assert_eq!(report.freshness.total_files, 2);
@@ -176,13 +181,14 @@ fn scenario_freshness_stale_files() {
     assert_eq!(report.freshness.threshold_days, 365);
     assert!(report.freshness.stale_pct > 0.0);
     assert!(report.freshness.stale_pct < 1.0);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Freshness with all fresh files shows zero stale
 // ===========================================================================
 #[test]
-fn scenario_freshness_all_fresh() {
+fn scenario_freshness_all_fresh() -> anyhow::Result<()> {
     // Given: all files changed within the last 30 days
     let now = 1000 * DAY;
     let exp = export(vec![
@@ -195,18 +201,19 @@ fn scenario_freshness_all_fresh() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: no stale files
     assert_eq!(report.freshness.stale_files, 0);
     assert_eq!(report.freshness.stale_pct, 0.0);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Module freshness rows present per module
 // ===========================================================================
 #[test]
-fn scenario_freshness_by_module() {
+fn scenario_freshness_by_module() -> anyhow::Result<()> {
     // Given: two modules with different freshness
     let now = 500 * DAY;
     let exp = export(vec![
@@ -219,7 +226,7 @@ fn scenario_freshness_by_module() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: two module freshness rows, sorted by module name
     assert_eq!(report.freshness.by_module.len(), 2);
@@ -227,13 +234,14 @@ fn scenario_freshness_by_module() {
     assert_eq!(report.freshness.by_module[1].module, "db");
     // db should have higher avg_days than api
     assert!(report.freshness.by_module[1].avg_days > report.freshness.by_module[0].avg_days);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Coupling detects modules changed together
 // ===========================================================================
 #[test]
-fn scenario_coupling_modules_changed_together() {
+fn scenario_coupling_modules_changed_together() -> anyhow::Result<()> {
     // Given: commits that always touch both api and db modules
     let exp = export(vec![
         file_row("api/handler.rs", "api", 100),
@@ -256,20 +264,21 @@ fn scenario_coupling_modules_changed_together() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: one coupling row linking api <-> db
     assert_eq!(report.coupling.len(), 1);
     assert_eq!(report.coupling[0].count, 3);
     // Jaccard: 3 / (3+3-3) = 1.0 (perfect coupling)
     assert_eq!(report.coupling[0].jaccard, Some(1.0));
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: No coupling when modules never share commits
 // ===========================================================================
 #[test]
-fn scenario_no_coupling_independent_modules() {
+fn scenario_no_coupling_independent_modules() -> anyhow::Result<()> {
     // Given: commits that each touch only one module
     let exp = export(vec![
         file_row("api/handler.rs", "api", 100),
@@ -281,17 +290,18 @@ fn scenario_no_coupling_independent_modules() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: no coupling rows
     assert!(report.coupling.is_empty());
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Intent report classifies conventional commits
 // ===========================================================================
 #[test]
-fn scenario_intent_report_conventional_commits() {
+fn scenario_intent_report_conventional_commits() -> anyhow::Result<()> {
     // Given: conventional commit messages
     let exp = export(vec![file_row("src/lib.rs", "src", 100)]);
     let commits = vec![
@@ -302,21 +312,22 @@ fn scenario_intent_report_conventional_commits() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: intent report counts by category
-    let intent = report.intent.as_ref().expect("intent present");
+    let intent = report.intent.as_ref().context("intent present")?;
     assert_eq!(intent.overall.feat, 1);
     assert_eq!(intent.overall.fix, 2);
     assert_eq!(intent.overall.docs, 1);
     assert_eq!(intent.overall.total, 4);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Corrective ratio reflects fix and revert commits
 // ===========================================================================
 #[test]
-fn scenario_corrective_ratio() {
+fn scenario_corrective_ratio() -> anyhow::Result<()> {
     // Given: 2 fixes, 1 revert, 1 feat out of 4 total
     let exp = export(vec![file_row("src/lib.rs", "src", 100)]);
     let commits = vec![
@@ -327,18 +338,19 @@ fn scenario_corrective_ratio() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: corrective_ratio = (2 fixes + 1 revert) / 4 = 0.75
-    let intent = report.intent.as_ref().unwrap();
+    let intent = report.intent.as_ref().context("missing intent report")?;
     assert_eq!(intent.corrective_ratio, Some(0.75));
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Code age distribution has 5 buckets
 // ===========================================================================
 #[test]
-fn scenario_code_age_distribution_buckets() {
+fn scenario_code_age_distribution_buckets() -> anyhow::Result<()> {
     // Given: files with varying ages
     let now = 500 * DAY;
     let exp = export(vec![
@@ -351,20 +363,24 @@ fn scenario_code_age_distribution_buckets() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: age distribution has 5 buckets
-    let age = report.age_distribution.as_ref().unwrap();
+    let age = report
+        .age_distribution
+        .as_ref()
+        .context("missing age distribution")?;
     assert_eq!(age.buckets.len(), 5);
     assert_eq!(age.buckets[0].label, "0-30d");
     assert_eq!(age.buckets[4].label, "366d+");
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Age distribution percentages sum to ~1.0
 // ===========================================================================
 #[test]
-fn scenario_age_distribution_pct_sum() {
+fn scenario_age_distribution_pct_sum() -> anyhow::Result<()> {
     // Given: several files with different ages
     let now = 500 * DAY;
     let exp = export(vec![
@@ -379,19 +395,23 @@ fn scenario_age_distribution_pct_sum() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: bucket percentages sum to approximately 1.0
-    let age = report.age_distribution.as_ref().unwrap();
+    let age = report
+        .age_distribution
+        .as_ref()
+        .context("missing age distribution")?;
     let total_pct: f64 = age.buckets.iter().map(|b| b.pct).sum();
     assert!((total_pct - 1.0).abs() < 0.01, "pct sum {total_pct} ≈ 1.0");
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Commits touching unknown files are ignored
 // ===========================================================================
 #[test]
-fn scenario_unknown_files_ignored() {
+fn scenario_unknown_files_ignored() -> anyhow::Result<()> {
     // Given: a commit that touches a file not in the export
     let exp = export(vec![file_row("src/lib.rs", "src", 100)]);
     let commits = vec![
@@ -400,20 +420,21 @@ fn scenario_unknown_files_ignored() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: only 1 file seen (the unknown file is skipped)
     assert_eq!(report.commits_scanned, 2);
     assert_eq!(report.files_seen, 1);
     assert_eq!(report.hotspots.len(), 1);
     assert_eq!(report.hotspots[0].path, "src/lib.rs");
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Child file kind rows are excluded from analysis
 // ===========================================================================
 #[test]
-fn scenario_child_file_kind_excluded() {
+fn scenario_child_file_kind_excluded() -> anyhow::Result<()> {
     // Given: an export with a Child row
     let mut rows = vec![file_row("src/lib.rs", "src", 100)];
     rows.push(FileRow {
@@ -432,11 +453,12 @@ fn scenario_child_file_kind_excluded() {
     let commits = vec![commit(1000, "alice", "feat: init", &["src/lib.rs"])];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: only the Parent row counts, lines = 100
     assert_eq!(report.hotspots.len(), 1);
     assert_eq!(report.hotspots[0].lines, 100);
+    Ok(())
 }
 
 // ===========================================================================
@@ -479,7 +501,7 @@ fn scenario_churn_empty_commits() {
 // Scenario: Churn with steady commits has flat or non-negative slope
 // ===========================================================================
 #[test]
-fn scenario_churn_steady_commits() {
+fn scenario_churn_steady_commits() -> anyhow::Result<()> {
     // Given: one commit per week for 5 weeks
     let week = 7 * DAY;
     let exp = export(vec![file_row("src/lib.rs", "src", 100)]);
@@ -491,7 +513,7 @@ fn scenario_churn_steady_commits() {
     let report = build_predictive_churn_report(&exp, &commits, Path::new("."));
 
     // Then: the module is present and slope is flat (1 commit/week constant)
-    let trend = report.per_module.get("src").expect("module present");
+    let trend = report.per_module.get("src").context("module present")?;
     // Constant rate → slope ≈ 0
     assert!(
         trend.slope.abs() < 0.1,
@@ -499,13 +521,14 @@ fn scenario_churn_steady_commits() {
         trend.slope
     );
     assert_eq!(trend.classification, TrendClass::Flat);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Churn with increasing activity has rising trend
 // ===========================================================================
 #[test]
-fn scenario_churn_rising_trend() {
+fn scenario_churn_rising_trend() -> anyhow::Result<()> {
     // Given: increasing commits per week: 1, 2, 3, 4, 5
     let week = 7 * DAY;
     let exp = export(vec![file_row("src/lib.rs", "src", 100)]);
@@ -520,19 +543,20 @@ fn scenario_churn_rising_trend() {
     let report = build_predictive_churn_report(&exp, &commits, Path::new("."));
 
     // Then: positive slope → rising
-    let trend = report.per_module.get("src").expect("module present");
+    let trend = report.per_module.get("src").context("module present")?;
     assert!(
         trend.slope > 0.0,
         "increasing activity should have positive slope"
     );
     assert_eq!(trend.classification, TrendClass::Rising);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Churn with single commit has flat trend
 // ===========================================================================
 #[test]
-fn scenario_churn_single_commit_flat() {
+fn scenario_churn_single_commit_flat() -> anyhow::Result<()> {
     // Given: a single commit (< 2 data points)
     let exp = export(vec![file_row("src/lib.rs", "src", 100)]);
     let commits = vec![commit(7 * DAY, "alice", "feat: init", &["src/lib.rs"])];
@@ -541,16 +565,17 @@ fn scenario_churn_single_commit_flat() {
     let report = build_predictive_churn_report(&exp, &commits, Path::new("."));
 
     // Then: slope is 0.0 (regression needs ≥2 points)
-    let trend = report.per_module.get("src").expect("module present");
+    let trend = report.per_module.get("src").context("module present")?;
     assert_eq!(trend.slope, 0.0);
     assert_eq!(trend.classification, TrendClass::Flat);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Refresh trend rising when only recent activity
 // ===========================================================================
 #[test]
-fn scenario_refresh_trend_rising() {
+fn scenario_refresh_trend_rising() -> anyhow::Result<()> {
     // Given: all commits in the last 30 days, none before
     let now = 1000 * DAY;
     let exp = export(vec![file_row("src/lib.rs", "src", 100)]);
@@ -560,20 +585,24 @@ fn scenario_refresh_trend_rising() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: refresh_trend is Rising (recent > 0, prior = 0)
-    let age = report.age_distribution.as_ref().unwrap();
+    let age = report
+        .age_distribution
+        .as_ref()
+        .context("missing age distribution")?;
     assert_eq!(age.refresh_trend, TrendClass::Rising);
     assert!(age.recent_refreshes > 0);
     assert_eq!(age.prior_refreshes, 0);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Intent by_module attributes intents per touched module
 // ===========================================================================
 #[test]
-fn scenario_intent_by_module() {
+fn scenario_intent_by_module() -> anyhow::Result<()> {
     // Given: commits touching different modules
     let exp = export(vec![
         file_row("api/handler.rs", "api", 100),
@@ -591,25 +620,34 @@ fn scenario_intent_by_module() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: each module gets intent attribution
-    let intent = report.intent.as_ref().unwrap();
+    let intent = report.intent.as_ref().context("missing intent report")?;
     assert_eq!(intent.by_module.len(), 2);
-    let api_intent = intent.by_module.iter().find(|m| m.module == "api").unwrap();
-    let db_intent = intent.by_module.iter().find(|m| m.module == "db").unwrap();
+    let api_intent = intent
+        .by_module
+        .iter()
+        .find(|m| m.module == "api")
+        .context("missing intent for module")?;
+    let db_intent = intent
+        .by_module
+        .iter()
+        .find(|m| m.module == "db")
+        .context("missing intent for module")?;
     // api: 2 feats
     assert_eq!(api_intent.counts.feat, 2);
     // db: 1 fix + 1 feat
     assert_eq!(db_intent.counts.fix, 1);
     assert_eq!(db_intent.counts.feat, 1);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Coupling jaccard and lift are computed
 // ===========================================================================
 #[test]
-fn scenario_coupling_metrics_computed() {
+fn scenario_coupling_metrics_computed() -> anyhow::Result<()> {
     // Given: 4 commits, 2 touching both api+db, 1 touching only api, 1 only db
     let exp = export(vec![
         file_row("api/handler.rs", "api", 100),
@@ -633,29 +671,30 @@ fn scenario_coupling_metrics_computed() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: coupling row with computed jaccard and lift
     assert_eq!(report.coupling.len(), 1);
-    let c = &report.coupling[0];
+    let c = report.coupling.first().context("missing coupling")?;
     assert_eq!(c.count, 2); // 2 shared commits
     assert_eq!(c.n_left, Some(3)); // api: 3 touches
     assert_eq!(c.n_right, Some(3)); // db: 3 touches
     // Jaccard: 2 / (3+3-2) = 0.5
     assert_eq!(c.jaccard, Some(0.5));
     // Lift: (2*4) / (3*3) = 8/9 ≈ 0.8889
-    let lift = c.lift.unwrap();
+    let lift = c.lift.context("missing lift")?;
     assert!(
         (lift - 0.8889).abs() < 0.001,
         "lift should be ~0.889, got {lift}"
     );
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: files_seen counts distinct files that appear in commits
 // ===========================================================================
 #[test]
-fn scenario_files_seen_counts_distinct() {
+fn scenario_files_seen_counts_distinct() -> anyhow::Result<()> {
     // Given: 3 commits touching 2 files
     let exp = export(vec![
         file_row("src/a.rs", "src", 50),
@@ -668,9 +707,10 @@ fn scenario_files_seen_counts_distinct() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: 2 distinct files seen
     assert_eq!(report.files_seen, 2);
     assert_eq!(report.commits_scanned, 3);
+    Ok(())
 }

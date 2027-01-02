@@ -96,7 +96,7 @@ mod tests {
     use tokmd_settings::ScanOptions;
 
     #[test]
-    fn build_substrate_scans_self() {
+    fn build_substrate_scans_self() -> Result<()> {
         let manifest_dir = env!("CARGO_MANIFEST_DIR");
         let substrate = build_substrate(
             &format!("{}/src", manifest_dir),
@@ -104,17 +104,17 @@ mod tests {
             &[],
             2,
             None,
-        )
-        .unwrap();
+        )?;
 
         assert!(!substrate.files.is_empty());
         assert!(substrate.lang_summary.contains_key("Rust"));
         assert!(substrate.total_code_lines > 0);
         assert!(substrate.diff_range.is_none());
+        Ok(())
     }
 
     #[test]
-    fn build_substrate_with_diff_range() {
+    fn build_substrate_with_diff_range() -> Result<()> {
         let manifest_dir = env!("CARGO_MANIFEST_DIR");
         // Use crate root as repo_root (not src/), so file rows have paths like "src/lib.rs".
         // Provide changed_files as repo-relative paths, matching git diff --numstat output.
@@ -126,8 +126,7 @@ mod tests {
             insertions: 5,
             deletions: 2,
         };
-        let substrate =
-            build_substrate(manifest_dir, &ScanOptions::default(), &[], 2, Some(diff)).unwrap();
+        let substrate = build_substrate(manifest_dir, &ScanOptions::default(), &[], 2, Some(diff))?;
 
         assert!(substrate.diff_range.is_some());
         let diff_files: Vec<&str> = substrate
@@ -146,6 +145,7 @@ mod tests {
             .map(|f| f.path.as_str())
             .collect();
         assert!(!non_diff.is_empty());
+        Ok(())
     }
 
     #[cfg(unix)]
@@ -181,8 +181,8 @@ mod tests {
     }
 
     #[test]
-    fn build_substrate_errors_on_missing_root() {
-        let dir = tempfile::tempdir().expect("temp dir");
+    fn build_substrate_errors_on_missing_root() -> Result<()> {
+        let dir = tempfile::tempdir()?;
         let missing = dir.path().join("definitely-not-created");
         let result = build_substrate(
             missing.to_string_lossy().as_ref(),
@@ -192,5 +192,6 @@ mod tests {
             None,
         );
         assert!(result.is_err());
+        Ok(())
     }
 }

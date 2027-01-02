@@ -31,7 +31,7 @@ fn snapshot_obj_eco_label() {
 // ── novelty output (MIDI) ─────────────────────────────────────────────
 
 #[test]
-fn snapshot_midi_novelty() {
+fn snapshot_midi_novelty() -> anyhow::Result<()> {
     let notes = vec![
         MidiNote {
             key: 60,
@@ -55,8 +55,9 @@ fn snapshot_midi_novelty() {
             channel: 1,
         },
     ];
-    let bytes = render_midi(&notes, 120).unwrap();
+    let bytes = render_midi(&notes, 120)?;
     // Snapshot the hex representation for deterministic binary comparison
     let hex: Vec<String> = bytes.iter().map(|b| format!("{:02x}", b)).collect();
     insta::assert_snapshot!(hex.join(" "));
+    Ok(())
 }

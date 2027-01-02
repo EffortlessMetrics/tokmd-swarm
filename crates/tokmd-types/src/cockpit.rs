@@ -247,7 +247,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cockpit_receipt_serde_roundtrip() {
+    fn cockpit_receipt_serde_roundtrip() -> serde_json::Result<()> {
         let receipt = CockpitReceipt {
             schema_version: COCKPIT_SCHEMA_VERSION,
             mode: "cockpit".to_string(),
@@ -322,26 +322,29 @@ mod tests {
             trend: None,
         };
 
-        let json = serde_json::to_string(&receipt).expect("serialize");
-        let back: CockpitReceipt = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&receipt)?;
+        let back: CockpitReceipt = serde_json::from_str(&json)?;
         assert_eq!(back.schema_version, COCKPIT_SCHEMA_VERSION);
         assert_eq!(back.mode, "cockpit");
+        Ok(())
     }
 
     #[test]
-    fn gate_status_serde() {
-        let json = serde_json::to_string(&GateStatus::Pass).unwrap();
+    fn gate_status_serde() -> serde_json::Result<()> {
+        let json = serde_json::to_string(&GateStatus::Pass)?;
         assert_eq!(json, "\"pass\"");
-        let back: GateStatus = serde_json::from_str(&json).unwrap();
+        let back: GateStatus = serde_json::from_str(&json)?;
         assert_eq!(back, GateStatus::Pass);
+        Ok(())
     }
 
     #[test]
-    fn trend_direction_serde() {
-        let json = serde_json::to_string(&TrendDirection::Improving).unwrap();
+    fn trend_direction_serde() -> serde_json::Result<()> {
+        let json = serde_json::to_string(&TrendDirection::Improving)?;
         assert_eq!(json, "\"improving\"");
-        let back: TrendDirection = serde_json::from_str(&json).unwrap();
+        let back: TrendDirection = serde_json::from_str(&json)?;
         assert_eq!(back, TrendDirection::Improving);
+        Ok(())
     }
 
     #[test]

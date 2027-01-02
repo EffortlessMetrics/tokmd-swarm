@@ -120,7 +120,7 @@ impl EffortlessSensor for IntegrationSensor {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn build_substrate_returns_valid_substrate_for_own_src() {
+fn build_substrate_returns_valid_substrate_for_own_src() -> anyhow::Result<()> {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let substrate = build_substrate(
         &format!("{}/src", manifest_dir),
@@ -128,8 +128,7 @@ fn build_substrate_returns_valid_substrate_for_own_src() {
         &[],
         2,
         None,
-    )
-    .unwrap();
+    )?;
 
     // The substrate should have scanned Rust files
     assert!(!substrate.files.is_empty(), "should find at least one file");
@@ -141,10 +140,11 @@ fn build_substrate_returns_valid_substrate_for_own_src() {
     assert!(substrate.total_bytes > 0);
     assert!(substrate.total_tokens > 0);
     assert!(substrate.diff_range.is_none());
+    Ok(())
 }
 
 #[test]
-fn build_substrate_totals_are_consistent() {
+fn build_substrate_totals_are_consistent() -> anyhow::Result<()> {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let substrate = build_substrate(
         &format!("{}/src", manifest_dir),
@@ -152,8 +152,7 @@ fn build_substrate_totals_are_consistent() {
         &[],
         2,
         None,
-    )
-    .unwrap();
+    )?;
 
     // Totals must equal the sum across files
     let sum_code: usize = substrate.files.iter().map(|f| f.code).sum();
@@ -162,10 +161,11 @@ fn build_substrate_totals_are_consistent() {
     assert_eq!(substrate.total_code_lines, sum_code);
     assert_eq!(substrate.total_bytes, sum_bytes);
     assert_eq!(substrate.total_tokens, sum_tokens);
+    Ok(())
 }
 
 #[test]
-fn build_substrate_lang_summary_matches_files() {
+fn build_substrate_lang_summary_matches_files() -> anyhow::Result<()> {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let substrate = build_substrate(
         &format!("{}/src", manifest_dir),
@@ -173,8 +173,7 @@ fn build_substrate_lang_summary_matches_files() {
         &[],
         2,
         None,
-    )
-    .unwrap();
+    )?;
 
     // For each language in the summary, file counts and code totals must match
     for (lang, summary) in &substrate.lang_summary {
@@ -192,6 +191,7 @@ fn build_substrate_lang_summary_matches_files() {
         let lang_tokens: usize = lang_files.iter().map(|f| f.tokens).sum();
         assert_eq!(summary.tokens, lang_tokens, "tokens mismatch for {}", lang);
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -199,8 +199,8 @@ fn build_substrate_lang_summary_matches_files() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn build_substrate_errors_on_nonexistent_directory() {
-    let dir = tempfile::tempdir().unwrap();
+fn build_substrate_errors_on_nonexistent_directory() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let missing = dir.path().join("nonexistent");
     let result = build_substrate(
         missing.to_string_lossy().as_ref(),
@@ -210,6 +210,7 @@ fn build_substrate_errors_on_nonexistent_directory() {
         None,
     );
     assert!(result.is_err());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -217,22 +218,22 @@ fn build_substrate_errors_on_nonexistent_directory() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn build_substrate_returns_empty_for_empty_directory() {
-    let dir = tempfile::tempdir().unwrap();
+fn build_substrate_returns_empty_for_empty_directory() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let substrate = build_substrate(
         dir.path().to_string_lossy().as_ref(),
         &ScanOptions::default(),
         &[],
         2,
         None,
-    )
-    .unwrap();
+    )?;
 
     assert!(substrate.files.is_empty());
     assert!(substrate.lang_summary.is_empty());
     assert_eq!(substrate.total_code_lines, 0);
     assert_eq!(substrate.total_bytes, 0);
     assert_eq!(substrate.total_tokens, 0);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -240,7 +241,7 @@ fn build_substrate_returns_empty_for_empty_directory() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn build_substrate_marks_diff_files() {
+fn build_substrate_marks_diff_files() -> anyhow::Result<()> {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let diff = DiffRange {
         base: "main".to_string(),
@@ -250,8 +251,7 @@ fn build_substrate_marks_diff_files() {
         insertions: 3,
         deletions: 1,
     };
-    let substrate =
-        build_substrate(manifest_dir, &ScanOptions::default(), &[], 2, Some(diff)).unwrap();
+    let substrate = build_substrate(manifest_dir, &ScanOptions::default(), &[], 2, Some(diff))?;
 
     assert!(substrate.diff_range.is_some());
     let diff_files: Vec<&str> = substrate
@@ -275,10 +275,11 @@ fn build_substrate_marks_diff_files() {
     for path in &non_diff {
         assert_ne!(*path, "src/lib.rs");
     }
+    Ok(())
 }
 
 #[test]
-fn build_substrate_diff_range_no_matching_files() {
+fn build_substrate_diff_range_no_matching_files() -> anyhow::Result<()> {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let diff = DiffRange {
         base: "main".to_string(),
@@ -294,12 +295,12 @@ fn build_substrate_diff_range_no_matching_files() {
         &[],
         2,
         Some(diff),
-    )
-    .unwrap();
+    )?;
 
     // No files should be marked in_diff
     let diff_count = substrate.files.iter().filter(|f| f.in_diff).count();
     assert_eq!(diff_count, 0, "no files should match a nonexistent path");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -307,15 +308,14 @@ fn build_substrate_diff_range_no_matching_files() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn build_substrate_scans_temp_dir_with_rust_file() {
-    let dir = tempfile::tempdir().unwrap();
+fn build_substrate_scans_temp_dir_with_rust_file() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let src_dir = dir.path().join("src");
-    fs::create_dir_all(&src_dir).unwrap();
+    fs::create_dir_all(&src_dir)?;
     fs::write(
         src_dir.join("main.rs"),
         "fn main() {\n    println!(\"hello\");\n}\n",
-    )
-    .unwrap();
+    )?;
 
     let substrate = build_substrate(
         dir.path().to_string_lossy().as_ref(),
@@ -323,27 +323,25 @@ fn build_substrate_scans_temp_dir_with_rust_file() {
         &[],
         2,
         None,
-    )
-    .unwrap();
+    )?;
 
     assert!(!substrate.files.is_empty());
     assert!(substrate.lang_summary.contains_key("Rust"));
     assert!(substrate.total_code_lines > 0);
+    Ok(())
 }
 
 #[test]
-fn build_substrate_scans_multiple_languages() {
-    let dir = tempfile::tempdir().unwrap();
+fn build_substrate_scans_multiple_languages() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     fs::write(
         dir.path().join("lib.rs"),
         "pub fn add(a: i32, b: i32) -> i32 { a + b }\n",
-    )
-    .unwrap();
+    )?;
     fs::write(
         dir.path().join("script.py"),
         "def hello():\n    print('hello')\n",
-    )
-    .unwrap();
+    )?;
 
     let substrate = build_substrate(
         dir.path().to_string_lossy().as_ref(),
@@ -351,8 +349,7 @@ fn build_substrate_scans_multiple_languages() {
         &[],
         2,
         None,
-    )
-    .unwrap();
+    )?;
 
     assert!(
         substrate.lang_summary.len() >= 2,
@@ -360,6 +357,7 @@ fn build_substrate_scans_multiple_languages() {
     );
     assert!(substrate.lang_summary.contains_key("Rust"));
     assert!(substrate.lang_summary.contains_key("Python"));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -367,7 +365,7 @@ fn build_substrate_scans_multiple_languages() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn end_to_end_substrate_to_sensor_report() {
+fn end_to_end_substrate_to_sensor_report() -> anyhow::Result<()> {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let substrate = build_substrate(
         &format!("{}/src", manifest_dir),
@@ -375,12 +373,11 @@ fn end_to_end_substrate_to_sensor_report() {
         &[],
         2,
         None,
-    )
-    .unwrap();
+    )?;
 
     let sensor = IntegrationSensor;
     let settings = IntegrationSettings { min_languages: 1 };
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
 
     assert_eq!(report.schema, SENSOR_REPORT_SCHEMA);
     assert_eq!(report.tool.name, "integration-sensor");
@@ -388,12 +385,15 @@ fn end_to_end_substrate_to_sensor_report() {
     assert_eq!(report.verdict, Verdict::Pass);
     assert!(report.summary.contains("Rust") || report.summary.contains("1 languages"));
     assert!(report.findings.is_empty());
-    let caps = report.capabilities.unwrap();
+    let caps = report
+        .capabilities
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert!(caps.contains_key("lang-check"));
+    Ok(())
 }
 
 #[test]
-fn end_to_end_sensor_warns_on_low_diversity() {
+fn end_to_end_sensor_warns_on_low_diversity() -> anyhow::Result<()> {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let substrate = build_substrate(
         &format!("{}/src", manifest_dir),
@@ -401,18 +401,18 @@ fn end_to_end_sensor_warns_on_low_diversity() {
         &[],
         2,
         None,
-    )
-    .unwrap();
+    )?;
 
     let sensor = IntegrationSensor;
     // Set min_languages very high to trigger warning
     let settings = IntegrationSettings { min_languages: 100 };
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
 
     assert_eq!(report.verdict, Verdict::Warn);
     assert_eq!(report.findings.len(), 1);
     assert_eq!(report.findings[0].check_id, "diversity");
     assert_eq!(report.findings[0].code, "low-lang-count");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -420,25 +420,25 @@ fn end_to_end_sensor_warns_on_low_diversity() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn end_to_end_empty_substrate_sensor_warns() {
-    let dir = tempfile::tempdir().unwrap();
+fn end_to_end_empty_substrate_sensor_warns() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let substrate = build_substrate(
         dir.path().to_string_lossy().as_ref(),
         &ScanOptions::default(),
         &[],
         2,
         None,
-    )
-    .unwrap();
+    )?;
 
     let sensor = IntegrationSensor;
     let settings = IntegrationSettings { min_languages: 1 };
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
 
     // 0 languages < 1 required
     assert_eq!(report.verdict, Verdict::Warn);
     assert_eq!(report.findings.len(), 1);
     assert!(report.summary.contains("0 languages"));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -446,7 +446,7 @@ fn end_to_end_empty_substrate_sensor_warns() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn substrate_serde_roundtrip() {
+fn substrate_serde_roundtrip() -> anyhow::Result<()> {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let substrate = build_substrate(
         &format!("{}/src", manifest_dir),
@@ -454,17 +454,17 @@ fn substrate_serde_roundtrip() {
         &[],
         2,
         None,
-    )
-    .unwrap();
+    )?;
 
-    let json = serde_json::to_string(&substrate).unwrap();
-    let restored: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&substrate)?;
+    let restored: RepoSubstrate = serde_json::from_str(&json)?;
 
     assert_eq!(restored.files.len(), substrate.files.len());
     assert_eq!(restored.total_code_lines, substrate.total_code_lines);
     assert_eq!(restored.total_bytes, substrate.total_bytes);
     assert_eq!(restored.total_tokens, substrate.total_tokens);
     assert_eq!(restored.lang_summary.len(), substrate.lang_summary.len());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -472,9 +472,9 @@ fn substrate_serde_roundtrip() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn substrate_paths_use_forward_slashes() {
+fn substrate_paths_use_forward_slashes() -> anyhow::Result<()> {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let substrate = build_substrate(manifest_dir, &ScanOptions::default(), &[], 2, None).unwrap();
+    let substrate = build_substrate(manifest_dir, &ScanOptions::default(), &[], 2, None)?;
 
     for f in &substrate.files {
         assert!(
@@ -483,6 +483,7 @@ fn substrate_paths_use_forward_slashes() {
             f.path
         );
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -516,7 +517,7 @@ impl EffortlessSensor for CountSensor {
 }
 
 #[test]
-fn multiple_sensors_share_same_substrate() {
+fn multiple_sensors_share_same_substrate() -> anyhow::Result<()> {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let substrate = build_substrate(
         &format!("{}/src", manifest_dir),
@@ -524,23 +525,21 @@ fn multiple_sensors_share_same_substrate() {
         &[],
         2,
         None,
-    )
-    .unwrap();
+    )?;
 
     // Run two different sensors on the same substrate
     let sensor_a = IntegrationSensor;
-    let report_a = sensor_a
-        .run(&IntegrationSettings { min_languages: 1 }, &substrate)
-        .unwrap();
+    let report_a = sensor_a.run(&IntegrationSettings { min_languages: 1 }, &substrate)?;
 
     let sensor_b = CountSensor;
-    let report_b = sensor_b.run(&CountSettings, &substrate).unwrap();
+    let report_b = sensor_b.run(&CountSettings, &substrate)?;
 
     // Both should succeed with different tool metadata
     assert_eq!(report_a.tool.name, "integration-sensor");
     assert_eq!(report_b.tool.name, "count-sensor");
     assert_eq!(report_a.verdict, Verdict::Pass);
     assert_eq!(report_b.verdict, Verdict::Pass);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -714,14 +713,13 @@ impl EffortlessSensor for LangCoverageSensor {
 }
 
 #[test]
-fn lang_coverage_sensor_produces_per_language_findings() {
-    let dir = tempfile::tempdir().unwrap();
+fn lang_coverage_sensor_produces_per_language_findings() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     fs::write(
         dir.path().join("app.rs"),
         "fn main() {\n    println!(\"hi\");\n}\n",
-    )
-    .unwrap();
-    fs::write(dir.path().join("util.py"), "def util():\n    return 42\n").unwrap();
+    )?;
+    fs::write(dir.path().join("util.py"), "def util():\n    return 42\n")?;
 
     let substrate = build_substrate(
         dir.path().to_string_lossy().as_ref(),
@@ -729,11 +727,10 @@ fn lang_coverage_sensor_produces_per_language_findings() {
         &[],
         2,
         None,
-    )
-    .unwrap();
+    )?;
 
     let sensor = LangCoverageSensor;
-    let report = sensor.run(&LangCoverageSettings, &substrate).unwrap();
+    let report = sensor.run(&LangCoverageSettings, &substrate)?;
 
     assert_eq!(report.verdict, Verdict::Pass);
     // Should have one finding per language
@@ -744,4 +741,5 @@ fn lang_coverage_sensor_produces_per_language_findings() {
     );
     let codes: Vec<&str> = report.findings.iter().map(|f| f.code.as_str()).collect();
     assert!(codes.iter().all(|c| *c == "lang-stats"));
+    Ok(())
 }

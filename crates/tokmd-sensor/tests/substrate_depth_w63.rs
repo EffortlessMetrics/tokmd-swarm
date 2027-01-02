@@ -135,13 +135,17 @@ fn substrate_repo_root_preserved() {
 }
 
 #[test]
-fn substrate_with_diff_range_populated() {
+fn substrate_with_diff_range_populated() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
     assert!(sub.diff_range.is_some());
-    let dr = sub.diff_range.as_ref().unwrap();
+    let dr = sub
+        .diff_range
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(dr.base, "main");
     assert_eq!(dr.head, "feature");
     assert_eq!(dr.commit_count, 5);
+    Ok(())
 }
 
 #[test]
@@ -155,27 +159,39 @@ fn substrate_without_diff_range() {
 // ===========================================================================
 
 #[test]
-fn lang_summary_rust_code_correct() {
+fn lang_summary_rust_code_correct() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let rust = sub.lang_summary.get("Rust").unwrap();
+    let rust = sub
+        .lang_summary
+        .get("Rust")
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(rust.code, 280);
     assert_eq!(rust.files, 2);
+    Ok(())
 }
 
 #[test]
-fn lang_summary_typescript_code_correct() {
+fn lang_summary_typescript_code_correct() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let ts = sub.lang_summary.get("TypeScript").unwrap();
+    let ts = sub
+        .lang_summary
+        .get("TypeScript")
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(ts.code, 210);
     assert_eq!(ts.files, 2);
+    Ok(())
 }
 
 #[test]
-fn lang_summary_python_code_correct() {
+fn lang_summary_python_code_correct() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let py = sub.lang_summary.get("Python").unwrap();
+    let py = sub
+        .lang_summary
+        .get("Python")
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(py.code, 40);
     assert_eq!(py.files, 1);
+    Ok(())
 }
 
 #[test]
@@ -220,16 +236,17 @@ fn file_paths_present() {
 }
 
 #[test]
-fn file_lang_assignments() {
+fn file_lang_assignments() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
     for f in &sub.files {
         match f.path.as_str() {
             "src/lib.rs" | "src/main.rs" => assert_eq!(f.lang, "Rust"),
             "app/index.ts" | "app/util.ts" => assert_eq!(f.lang, "TypeScript"),
             "scripts/build.py" => assert_eq!(f.lang, "Python"),
-            _ => panic!("unexpected file: {}", f.path),
+            _ => anyhow::bail!("unexpected file: {}", f.path),
         }
     }
+    Ok(())
 }
 
 #[test]
@@ -321,22 +338,34 @@ fn empty_repo_files_for_lang_empty() {
 }
 
 #[test]
-fn empty_repo_serde_roundtrip() {
+fn empty_repo_serde_roundtrip() -> anyhow::Result<()> {
     let sub = empty_substrate();
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert!(back.files.is_empty());
     assert_eq!(back.total_code_lines, 0);
+    Ok(())
 }
 
 #[test]
-fn empty_repo_json_structure() {
+fn empty_repo_json_structure() -> anyhow::Result<()> {
     let sub = empty_substrate();
-    let val: serde_json::Value = serde_json::to_value(&sub).unwrap();
-    assert!(val["files"].as_array().unwrap().is_empty());
-    assert!(val["lang_summary"].as_object().unwrap().is_empty());
+    let val: serde_json::Value = serde_json::to_value(&sub)?;
+    assert!(
+        val["files"]
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("expected Some"))?
+            .is_empty()
+    );
+    assert!(
+        val["lang_summary"]
+            .as_object()
+            .ok_or_else(|| anyhow::anyhow!("expected Some"))?
+            .is_empty()
+    );
     // diff_range should be absent (skip_serializing_if)
     assert!(val.get("diff_range").is_none());
+    Ok(())
 }
 
 // ===========================================================================
@@ -358,12 +387,16 @@ fn single_file_repo_one_language() {
 }
 
 #[test]
-fn single_file_repo_totals_match_file() {
+fn single_file_repo_totals_match_file() -> anyhow::Result<()> {
     let sub = single_file_substrate();
-    let f = &sub.files[0];
+    let f = sub
+        .files
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("expected files[0]"))?;
     assert_eq!(sub.total_code_lines, f.code);
     assert_eq!(sub.total_tokens, f.tokens);
     assert_eq!(sub.total_bytes, f.bytes);
+    Ok(())
 }
 
 #[test]
@@ -388,11 +421,20 @@ fn cloned_substrate_is_independent() {
 }
 
 #[test]
-fn cloned_substrate_files_are_deep_copies() {
+fn cloned_substrate_files_are_deep_copies() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
     let mut clone = sub.clone();
-    clone.files[0].code = 9999;
-    assert_ne!(sub.files[0].code, clone.files[0].code);
+    let cloned_first = clone
+        .files
+        .first_mut()
+        .ok_or_else(|| anyhow::anyhow!("expected clone files[0]"))?;
+    cloned_first.code = 9999;
+    let orig_first = sub
+        .files
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("expected orig files[0]"))?;
+    assert_ne!(orig_first.code, cloned_first.code);
+    Ok(())
 }
 
 #[test]
@@ -420,21 +462,29 @@ fn cloned_substrate_diff_range_independent() {
 // ===========================================================================
 
 #[test]
-fn diff_range_changed_files_correct() {
+fn diff_range_changed_files_correct() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let dr = sub.diff_range.as_ref().unwrap();
+    let dr = sub
+        .diff_range
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(dr.changed_files.len(), 2);
     assert!(dr.changed_files.contains(&"src/lib.rs".to_string()));
     assert!(dr.changed_files.contains(&"app/index.ts".to_string()));
+    Ok(())
 }
 
 #[test]
-fn diff_range_stats() {
+fn diff_range_stats() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let dr = sub.diff_range.as_ref().unwrap();
+    let dr = sub
+        .diff_range
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(dr.insertions, 30);
     assert_eq!(dr.deletions, 10);
     assert_eq!(dr.commit_count, 5);
+    Ok(())
 }
 
 #[test]
@@ -459,7 +509,7 @@ fn diff_range_empty_changed_files() {
 }
 
 #[test]
-fn diff_range_serde_roundtrip() {
+fn diff_range_serde_roundtrip() -> anyhow::Result<()> {
     let dr = DiffRange {
         base: "main".to_string(),
         head: "feature/test".to_string(),
@@ -468,12 +518,13 @@ fn diff_range_serde_roundtrip() {
         insertions: 100,
         deletions: 50,
     };
-    let json = serde_json::to_string(&dr).unwrap();
-    let back: DiffRange = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&dr)?;
+    let back: DiffRange = serde_json::from_str(&json)?;
     assert_eq!(back.base, "main");
     assert_eq!(back.head, "feature/test");
     assert_eq!(back.changed_files.len(), 2);
     assert_eq!(back.commit_count, 3);
+    Ok(())
 }
 
 // ===========================================================================
@@ -531,29 +582,33 @@ fn files_for_lang_case_sensitive() {
 // ===========================================================================
 
 #[test]
-fn serde_roundtrip_multi_lang() {
+fn serde_roundtrip_multi_lang() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert_eq!(back.files.len(), sub.files.len());
     assert_eq!(back.total_code_lines, sub.total_code_lines);
     assert_eq!(back.lang_summary.len(), sub.lang_summary.len());
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_preserves_diff_range() {
+fn serde_roundtrip_preserves_diff_range() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
-    let dr = back.diff_range.unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
+    let dr = back
+        .diff_range
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(dr.base, "main");
     assert_eq!(dr.head, "feature");
+    Ok(())
 }
 
 #[test]
-fn json_shape_has_all_top_level_fields() {
+fn json_shape_has_all_top_level_fields() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let val: serde_json::Value = serde_json::to_value(&sub).unwrap();
+    let val: serde_json::Value = serde_json::to_value(&sub)?;
     assert!(val.get("repo_root").is_some());
     assert!(val.get("files").is_some());
     assert!(val.get("lang_summary").is_some());
@@ -561,21 +616,30 @@ fn json_shape_has_all_top_level_fields() {
     assert!(val.get("total_tokens").is_some());
     assert!(val.get("total_bytes").is_some());
     assert!(val.get("total_code_lines").is_some());
+    Ok(())
 }
 
 #[test]
-fn json_files_is_array() {
+fn json_files_is_array() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let val: serde_json::Value = serde_json::to_value(&sub).unwrap();
+    let val: serde_json::Value = serde_json::to_value(&sub)?;
     assert!(val["files"].is_array());
-    assert_eq!(val["files"].as_array().unwrap().len(), 5);
+    assert_eq!(
+        val["files"]
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("expected Some"))?
+            .len(),
+        5
+    );
+    Ok(())
 }
 
 #[test]
-fn json_lang_summary_is_object() {
+fn json_lang_summary_is_object() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let val: serde_json::Value = serde_json::to_value(&sub).unwrap();
+    let val: serde_json::Value = serde_json::to_value(&sub)?;
     assert!(val["lang_summary"].is_object());
+    Ok(())
 }
 
 // ===========================================================================
@@ -583,20 +647,22 @@ fn json_lang_summary_is_object() {
 // ===========================================================================
 
 #[test]
-fn determinism_serialization() {
+fn determinism_serialization() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let j1 = serde_json::to_string(&sub).unwrap();
-    let j2 = serde_json::to_string(&sub).unwrap();
+    let j1 = serde_json::to_string(&sub)?;
+    let j2 = serde_json::to_string(&sub)?;
     assert_eq!(j1, j2);
+    Ok(())
 }
 
 #[test]
-fn determinism_after_clone() {
+fn determinism_after_clone() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
     let clone = sub.clone();
-    let j1 = serde_json::to_string(&sub).unwrap();
-    let j2 = serde_json::to_string(&clone).unwrap();
+    let j1 = serde_json::to_string(&sub)?;
+    let j2 = serde_json::to_string(&clone)?;
     assert_eq!(j1, j2);
+    Ok(())
 }
 
 #[test]

@@ -188,10 +188,10 @@ fn given_repo_without_git_when_created_then_diff_range_is_none() {
 // ── Scenario: Serde round-trip preserves all data ────────────────
 
 #[test]
-fn given_full_substrate_when_serialized_and_deserialized_then_equal() {
+fn given_full_substrate_when_serialized_and_deserialized_then_equal() -> anyhow::Result<()> {
     let original = sample_substrate();
-    let json = serde_json::to_string_pretty(&original).unwrap();
-    let restored: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&original)?;
+    let restored: RepoSubstrate = serde_json::from_str(&json)?;
 
     assert_eq!(restored.repo_root, original.repo_root);
     assert_eq!(restored.files.len(), original.files.len());
@@ -213,18 +213,24 @@ fn given_full_substrate_when_serialized_and_deserialized_then_equal() {
     }
 
     // Verify diff range survived
-    let dr_orig = original.diff_range.unwrap();
-    let dr_rest = restored.diff_range.unwrap();
+    let dr_orig = original
+        .diff_range
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
+    let dr_rest = restored
+        .diff_range
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(dr_rest.base, dr_orig.base);
     assert_eq!(dr_rest.head, dr_orig.head);
     assert_eq!(dr_rest.changed_files, dr_orig.changed_files);
     assert_eq!(dr_rest.commit_count, dr_orig.commit_count);
     assert_eq!(dr_rest.insertions, dr_orig.insertions);
     assert_eq!(dr_rest.deletions, dr_orig.deletions);
+    Ok(())
 }
 
 #[test]
-fn given_substrate_without_diff_when_serialized_then_diff_range_absent_in_json() {
+fn given_substrate_without_diff_when_serialized_then_diff_range_absent_in_json()
+-> anyhow::Result<()> {
     let sub = RepoSubstrate {
         repo_root: "/repo".to_string(),
         files: vec![],
@@ -235,13 +241,14 @@ fn given_substrate_without_diff_when_serialized_then_diff_range_absent_in_json()
         total_code_lines: 0,
     };
 
-    let json = serde_json::to_string(&sub).unwrap();
+    let json = serde_json::to_string(&sub)?;
     // skip_serializing_if = "Option::is_none" should omit the key
     assert!(!json.contains("diff_range"));
 
     // Deserialize back should still work
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert!(back.diff_range.is_none());
+    Ok(())
 }
 
 // ── Scenario: BTreeMap ordering is deterministic ─────────────────
@@ -413,7 +420,7 @@ fn given_large_repo_when_filtered_then_correct_counts() {
 // ── Scenario: Deserialize from hand-written JSON ─────────────────
 
 #[test]
-fn given_minimal_json_when_deserialized_then_valid_substrate() {
+fn given_minimal_json_when_deserialized_then_valid_substrate() -> anyhow::Result<()> {
     let json = r#"{
         "repo_root": "/test",
         "files": [],
@@ -423,14 +430,15 @@ fn given_minimal_json_when_deserialized_then_valid_substrate() {
         "total_code_lines": 0
     }"#;
 
-    let sub: RepoSubstrate = serde_json::from_str(json).unwrap();
+    let sub: RepoSubstrate = serde_json::from_str(json)?;
     assert_eq!(sub.repo_root, "/test");
     assert!(sub.files.is_empty());
     assert!(sub.diff_range.is_none());
+    Ok(())
 }
 
 #[test]
-fn given_json_with_diff_range_when_deserialized_then_populated() {
+fn given_json_with_diff_range_when_deserialized_then_populated() -> anyhow::Result<()> {
     let json = r#"{
         "repo_root": "/test",
         "files": [{
@@ -459,14 +467,17 @@ fn given_json_with_diff_range_when_deserialized_then_populated() {
         "total_code_lines": 42
     }"#;
 
-    let sub: RepoSubstrate = serde_json::from_str(json).unwrap();
+    let sub: RepoSubstrate = serde_json::from_str(json)?;
     assert_eq!(sub.files.len(), 1);
     assert_eq!(sub.files[0].code, 42);
     assert!(sub.files[0].in_diff);
-    let dr = sub.diff_range.unwrap();
+    let dr = sub
+        .diff_range
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(dr.base, "main");
     assert_eq!(dr.head, "dev");
     assert_eq!(dr.changed_files, vec!["main.rs"]);
+    Ok(())
 }
 
 // ── Scenario: Debug formatting ───────────────────────────────────

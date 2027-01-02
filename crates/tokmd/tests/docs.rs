@@ -2,6 +2,10 @@
 
 mod common;
 
+#[cfg(feature = "git")]
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
+use anyhow::Context;
 use assert_cmd::Command;
 use assert_cmd::cargo::cargo_bin_cmd;
 use predicates::prelude::*;
@@ -19,7 +23,25 @@ fn tokmd() -> Command {
 
 fn tokmd_in(cwd: &Path) -> Command {
     let mut cmd: Command = cargo_bin_cmd!("tokmd");
-    cmd.current_dir(cwd);
+    // A user's global ignores can silently turn the documented scan into
+    // an empty one. Individual recipes can still select their own config.
+    let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/no-overrides.toml");
+    for key in [
+        "HOME",
+        "USERPROFILE",
+        "XDG_CONFIG_HOME",
+        "APPDATA",
+        "LOCALAPPDATA",
+    ] {
+        cmd.env(key, cwd);
+    }
+    cmd.current_dir(cwd)
+        .env("TOKMD_CONFIG", config)
+        .env_remove("TOKMD_PROFILE")
+        .env_remove("TOKMD_PROGRESS_EVENTS")
+        .env("NO_COLOR", "1")
+        .env_remove("CLICOLOR_FORCE")
+        .env_remove("FORCE_COLOR");
     cmd
 }
 
@@ -29,32 +51,11 @@ fn fixture_dir() -> PathBuf {
         .join("data")
 }
 
-fn git_recipe_fixture() -> tempfile::TempDir {
-    let tmp = tempfile::tempdir().unwrap();
-    let src = tmp.path().join("src");
-    fs::create_dir_all(&src).unwrap();
-    fs::write(src.join("main.rs"), "fn main() {}\n").unwrap();
-
-    run_git(tmp.path(), &["init"]);
-    run_git(tmp.path(), &["add", "."]);
-    run_git(
-        tmp.path(),
-        &[
-            "-c",
-            "user.name=tokmd docs test",
-            "-c",
-            "user.email=tokmd@example.invalid",
-            "commit",
-            "-m",
-            "initial",
-        ],
-    );
-    tmp
-}
-
-fn run_git(cwd: &Path, args: &[&str]) {
-    let result = common::run_git(cwd, args);
-    assert!(result.is_ok(), "{result:?}");
+fn git_recipe_fixture() -> anyhow::Result<tempfile::TempDir> {
+    Ok(common::scaffold_git_repo(
+        &[("src/main.rs", "fn main() {}\n")],
+        &[("src/main.rs", "fn main() {println!(\"hello\");}\n")],
+    )?)
 }
 
 #[test]
@@ -174,8 +175,8 @@ fn start_here_saved_analysis_gate() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn recipe_badge_generation() {
-    let tmp = tempfile::tempdir().unwrap();
+fn recipe_badge_generation() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
 
     // "tokmd badge --metric lines --output badge-lines.svg"
     let badge_lines_path = tmp.path().join("badge-lines.svg");
@@ -202,10 +203,12 @@ fn recipe_badge_generation() {
         .assert()
         .success();
     assert!(badge_hotspot_path.exists());
+
+    Ok(())
 }
 
 #[test]
-fn recipe_analyze_presets() {
+fn recipe_analyze_presets() -> anyhow::Result<()> {
     // "tokmd analyze --preset receipt --format md"
     tokmd()
         .arg("analyze")
@@ -227,19 +230,34 @@ fn recipe_analyze_presets() {
         .success();
 
     // "tokmd analyze --preset estimate --effort-base-ref main --effort-head-ref HEAD --format md"
-    let git_fixture = git_recipe_fixture();
-    tokmd_in(git_fixture.path())
-        .arg("analyze")
-        .arg("--preset")
-        .arg("estimate")
-        .arg("--effort-base-ref")
-        .arg("HEAD")
-        .arg("--effort-head-ref")
-        .arg("HEAD")
-        .arg("--format")
-        .arg("md")
-        .assert()
-        .success();
+    let git_fixture = git_recipe_fixture()?;
+    let delta = tokmd_in(git_fixture.path())
+        .args([
+            "analyze",
+            "--preset",
+            "estimate",
+            "--effort-base-ref",
+            "main",
+            "--effort-head-ref",
+            "HEAD",
+            "--format",
+            "md",
+        ])
+        .assert();
+    if cfg!(feature = "git") {
+        delta
+            .success()
+            .stdout(predicate::str::contains("### Delta"))
+            .stdout(predicate::str::contains("Reference window: `main`..`HEAD`"))
+            .stdout(predicate::str::contains("Files changed: `1`"));
+    } else {
+        delta
+            .code(1)
+            .stdout(predicate::str::is_empty())
+            .stderr(predicate::str::contains(
+                "delta estimation requires the tokmd-git feature",
+            ));
+    }
 
     // "tokmd analyze --preset estimate --effort-layer headline --format md"
     tokmd()
@@ -265,6 +283,8 @@ fn recipe_analyze_presets() {
         .arg("json")
         .assert()
         .success();
+
+    Ok(())
 }
 
 #[test]
@@ -279,9 +299,9 @@ fn recipe_context_list() {
 }
 
 #[test]
-fn recipe_context_bundle() {
+fn recipe_context_bundle() -> anyhow::Result<()> {
     // "tokmd context --budget 128k --mode bundle --output context.txt"
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir()?;
     let bundle_path = tmp.path().join("context.txt");
     tokmd()
         .arg("context")
@@ -294,6 +314,8 @@ fn recipe_context_bundle() {
         .assert()
         .success();
     assert!(bundle_path.exists());
+
+    Ok(())
 }
 
 #[test]
@@ -310,9 +332,9 @@ fn recipe_context_spread() {
 }
 
 #[test]
-fn recipe_context_bundle_compress() {
+fn recipe_context_bundle_compress() -> anyhow::Result<()> {
     // "tokmd context --budget 100k --mode bundle --compress --output bundle.txt"
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir()?;
     let bundle_path = tmp.path().join("bundle.txt");
     tokmd()
         .arg("context")
@@ -326,12 +348,14 @@ fn recipe_context_bundle_compress() {
         .assert()
         .success();
     assert!(bundle_path.exists());
+
+    Ok(())
 }
 
 #[test]
-fn recipe_context_json() {
+fn recipe_context_json() -> anyhow::Result<()> {
     // "tokmd context --budget 128k --mode json --output selection.json"
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir()?;
     let json_path = tmp.path().join("selection.json");
     tokmd()
         .arg("context")
@@ -344,12 +368,14 @@ fn recipe_context_json() {
         .assert()
         .success();
     assert!(json_path.exists());
+
+    Ok(())
 }
 
 #[test]
-fn recipe_gate_default() {
+fn recipe_gate_default() -> anyhow::Result<()> {
     // "tokmd gate" (Requires a policy to succeed in tests, simulating inline config)
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir()?;
     let policy_path = tmp.path().join("policy.toml");
     std::fs::write(
         &policy_path,
@@ -360,8 +386,7 @@ pointer = "/derived/totals/tokens"
 op = "lte"
 value = 5000000
 "#,
-    )
-    .unwrap();
+    )?;
 
     tokmd()
         .arg("gate")
@@ -369,12 +394,14 @@ value = 5000000
         .arg(&policy_path)
         .assert()
         .success();
+
+    Ok(())
 }
 
 #[test]
-fn recipe_gate_json() {
+fn recipe_gate_json() -> anyhow::Result<()> {
     // "tokmd gate --format json"
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir()?;
     let policy_path = tmp.path().join("policy.toml");
     std::fs::write(
         &policy_path,
@@ -385,8 +412,7 @@ pointer = "/derived/totals/tokens"
 op = "lte"
 value = 5000000
 "#,
-    )
-    .unwrap();
+    )?;
 
     tokmd()
         .arg("gate")
@@ -396,12 +422,14 @@ value = 5000000
         .arg(&policy_path)
         .assert()
         .success();
+
+    Ok(())
 }
 
 #[test]
-fn recipe_gate_fail_fast() {
+fn recipe_gate_fail_fast() -> anyhow::Result<()> {
     // "tokmd gate --fail-fast"
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir()?;
     let policy_path = tmp.path().join("policy.toml");
     std::fs::write(
         &policy_path,
@@ -412,8 +440,7 @@ pointer = "/derived/totals/tokens"
 op = "lte"
 value = 5000000
 "#,
-    )
-    .unwrap();
+    )?;
 
     tokmd()
         .arg("gate")
@@ -422,11 +449,13 @@ value = 5000000
         .arg(&policy_path)
         .assert()
         .success();
+
+    Ok(())
 }
 
 #[test]
-fn recipe_run_and_diff() {
-    let tmp = tempfile::tempdir().unwrap();
+fn recipe_run_and_diff() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let baseline_dir = tmp.path().join(".runs").join("baseline");
     let current_dir = tmp.path().join(".runs").join("current");
 
@@ -459,6 +488,8 @@ fn recipe_run_and_diff() {
         .arg(&current_dir)
         .assert()
         .success();
+
+    Ok(())
 }
 
 #[test]
@@ -682,9 +713,9 @@ fn recipe_ci_workflow_snippet() {
 }
 
 #[test]
-fn recipe_generate_baseline() {
+fn recipe_generate_baseline() -> anyhow::Result<()> {
     // "tokmd baseline --output baseline.json"
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir()?;
     let baseline_path = tmp.path().join("baseline.json");
     tokmd()
         .arg("baseline")
@@ -693,12 +724,14 @@ fn recipe_generate_baseline() {
         .assert()
         .success();
     assert!(baseline_path.exists());
+
+    Ok(())
 }
 
 #[test]
-fn recipe_handoff_bundle() {
+fn recipe_handoff_bundle() -> anyhow::Result<()> {
     // "tokmd handoff"
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir()?;
     let handoff_dir = tmp.path().join(".handoff");
     tokmd()
         .current_dir(tmp.path())
@@ -719,12 +752,14 @@ fn recipe_handoff_bundle() {
         .success();
     assert!(out_dir.exists());
     assert!(out_dir.join("manifest.json").exists());
+
+    Ok(())
 }
 
 #[test]
-fn recipe_handoff_budget_spread() {
+fn recipe_handoff_budget_spread() -> anyhow::Result<()> {
     // "tokmd handoff --budget 128k --strategy spread"
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir()?;
     let handoff_dir = tmp.path().join(".handoff");
     tokmd()
         .current_dir(tmp.path())
@@ -737,12 +772,14 @@ fn recipe_handoff_budget_spread() {
         .success();
     assert!(handoff_dir.exists());
     assert!(handoff_dir.join("manifest.json").exists());
+
+    Ok(())
 }
 
 #[test]
-fn recipe_handoff_no_git() {
+fn recipe_handoff_no_git() -> anyhow::Result<()> {
     // "tokmd handoff --no-git"
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir()?;
     let handoff_dir = tmp.path().join(".handoff");
     tokmd()
         .current_dir(tmp.path())
@@ -752,48 +789,50 @@ fn recipe_handoff_no_git() {
         .success();
     assert!(handoff_dir.exists());
     assert!(handoff_dir.join("manifest.json").exists());
+
+    Ok(())
 }
 
 #[cfg(feature = "git")]
 #[test]
-fn recipe_sensor_json() {
-    // Skip if the fixtures directory is not inside a git repository
-    // (e.g., in the Nix build sandbox where .git is absent)
-    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests")
-        .join("data");
-    let in_git = tokmd_git::git_cmd()
-        .arg("-C")
-        .arg(&fixtures)
-        .arg("rev-parse")
-        .arg("--show-toplevel")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false);
-    if !in_git {
-        eprintln!("Skipping recipe_sensor_json: not inside a git repository");
-        return;
-    }
-
-    let tmp = tempfile::tempdir().unwrap();
+fn recipe_sensor_json() -> anyhow::Result<()> {
+    let tmp = git_recipe_fixture()?;
     let report_path = tmp.path().join("report.json");
-    tokmd()
-        .env("TOKMD_GIT_BASE_REF", "HEAD")
-        .arg("sensor")
-        .arg("--format")
-        .arg("json")
-        .arg("--output")
+    let output = receipt_cmd::command(tmp.path())
+        .env("TOKMD_GIT_BASE_REF", "main")
+        .args([
+            "sensor", "--base", "main", "--head", "HEAD", "--format", "json", "--output",
+        ])
         .arg(&report_path)
-        .assert()
-        .success();
-    assert!(report_path.exists());
+        .output()?;
+    assert!(output.status.success(), "{output:?}");
+    let stdout: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    let report: serde_json::Value = serde_json::from_slice(&fs::read(report_path)?)?;
+    assert_eq!(stdout, report);
+    assert_eq!(
+        report.get("schema").and_then(serde_json::Value::as_str),
+        Some("sensor.report.v1")
+    );
+    assert_eq!(
+        report
+            .pointer("/tool/mode")
+            .and_then(serde_json::Value::as_str),
+        Some("sensor")
+    );
+    assert_eq!(
+        report
+            .pointer("/data/summary_metrics/files_changed")
+            .and_then(serde_json::Value::as_u64),
+        Some(1)
+    );
+    Ok(())
 }
 
 #[test]
 #[cfg(feature = "content")]
-fn recipe_gate_with_baseline() {
+fn recipe_gate_with_baseline() -> anyhow::Result<()> {
     // "tokmd gate --baseline baseline.json"
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir()?;
     let baseline_path = tmp.path().join("baseline.json");
 
     // First generate a baseline
@@ -813,8 +852,7 @@ fn recipe_gate_with_baseline() {
 pointer = "/complexity/avg_cyclomatic"
 max_increase_pct = 10.0
 "#,
-    )
-    .unwrap();
+    )?;
 
     tokmd()
         .arg("gate")
@@ -824,11 +862,13 @@ max_increase_pct = 10.0
         .arg(&ratchet_path)
         .assert()
         .success();
+
+    Ok(())
 }
 
 #[test]
-fn recipe_init_non_interactive() {
-    let tmp = tempfile::tempdir().unwrap();
+fn recipe_init_non_interactive() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     tokmd()
         .arg("init")
         .arg("--non-interactive")
@@ -836,11 +876,13 @@ fn recipe_init_non_interactive() {
         .arg(tmp.path())
         .assert()
         .success();
+
+    Ok(())
 }
 
 #[test]
-fn recipe_context_spread_compress() {
-    let tmp = tempfile::tempdir().unwrap();
+fn recipe_context_spread_compress() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let bundle_path = tmp.path().join("context.txt");
 
     // tokmd context --budget 128k --strategy spread --mode bundle --output context.txt
@@ -872,14 +914,16 @@ fn recipe_context_spread_compress() {
         .assert()
         .success();
     assert!(bundle_compressed_path.exists());
+
+    Ok(())
 }
 
 #[test]
-fn recipe_check_ignore() {
-    let tmp = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(tmp.path().join("target/debug")).unwrap();
-    std::fs::write(tmp.path().join(".tokeignore"), "target/**\n").unwrap();
-    std::fs::write(tmp.path().join("target/debug/myapp"), "binary").unwrap();
+fn recipe_check_ignore() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    std::fs::create_dir_all(tmp.path().join("target/debug"))?;
+    std::fs::write(tmp.path().join(".tokeignore"), "target/**\n")?;
+    std::fs::write(tmp.path().join("target/debug/myapp"), "binary")?;
 
     tokmd()
         .current_dir(tmp.path())
@@ -888,18 +932,19 @@ fn recipe_check_ignore() {
         .assert()
         .success()
         .stdout(predicate::str::contains("target/debug/myapp: ignored"));
+
+    Ok(())
 }
 
 #[test]
-fn recipe_check_ignore_verbose() {
-    let tmp = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(tmp.path().join("node_modules/lodash")).unwrap();
-    std::fs::write(tmp.path().join(".tokeignore"), "node_modules/**\n").unwrap();
+fn recipe_check_ignore_verbose() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    std::fs::create_dir_all(tmp.path().join("node_modules/lodash"))?;
+    std::fs::write(tmp.path().join(".tokeignore"), "node_modules/**\n")?;
     std::fs::write(
         tmp.path().join("node_modules/lodash/index.js"),
         "console.log('hi');",
-    )
-    .unwrap();
+    )?;
 
     tokmd()
         .current_dir(tmp.path())
@@ -912,15 +957,17 @@ fn recipe_check_ignore_verbose() {
             "node_modules/lodash/index.js: ignored",
         ))
         .stdout(predicate::str::contains(".tokeignore: node_modules/**"));
+
+    Ok(())
 }
 
 #[test]
-fn recipe_diff() {
-    let tmp = tempfile::tempdir().unwrap();
+fn recipe_diff() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let baseline_dir = tmp.path().join("baseline");
     let current_dir = tmp.path().join("current");
-    std::fs::create_dir_all(&baseline_dir).unwrap();
-    std::fs::create_dir_all(&current_dir).unwrap();
+    std::fs::create_dir_all(&baseline_dir)?;
+    std::fs::create_dir_all(&current_dir)?;
 
     let output1 = tokmd()
         .arg("lang")
@@ -931,7 +978,7 @@ fn recipe_diff() {
         .get_output()
         .stdout
         .clone();
-    std::fs::write(baseline_dir.join("lang.json"), output1).unwrap();
+    std::fs::write(baseline_dir.join("lang.json"), output1)?;
 
     let output2 = tokmd()
         .arg("lang")
@@ -942,7 +989,7 @@ fn recipe_diff() {
         .get_output()
         .stdout
         .clone();
-    std::fs::write(current_dir.join("lang.json"), output2).unwrap();
+    std::fs::write(current_dir.join("lang.json"), output2)?;
 
     tokmd()
         .arg("diff")
@@ -951,38 +998,28 @@ fn recipe_diff() {
         .assert()
         .success()
         .stdout(predicate::str::contains("## Diff:"));
+
+    Ok(())
 }
 
 #[test]
 #[cfg(feature = "git")]
-fn recipe_cockpit_format() {
-    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests")
-        .join("data");
-    let in_git = tokmd_git::git_cmd()
-        .arg("-C")
-        .arg(&fixtures)
-        .arg("rev-parse")
-        .arg("--show-toplevel")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false);
-    if !in_git {
-        return;
-    }
-
-    tokmd()
-        .env("TOKMD_GIT_BASE_REF", "HEAD")
-        .arg("cockpit")
-        .arg("--format")
-        .arg("md")
+fn recipe_cockpit_format() -> anyhow::Result<()> {
+    let tmp = git_recipe_fixture()?;
+    Command::from_std(receipt_cmd::command(tmp.path()))
+        .env("TOKMD_GIT_BASE_REF", "main")
+        .args([
+            "cockpit", "--base", "main", "--head", "HEAD", "--format", "md",
+        ])
         .assert()
-        .success();
+        .success()
+        .stdout(predicate::str::contains("## Glass Cockpit"))
+        .stdout(predicate::str::contains("|Files Changed|1|"));
+    Ok(())
 }
 
 #[test]
 fn troubleshooting_gate_examples_run_on_an_analysis_receipt() -> anyhow::Result<()> {
-    use anyhow::Context;
     use serde_json::Value;
 
     let dir = tempfile::tempdir()?;

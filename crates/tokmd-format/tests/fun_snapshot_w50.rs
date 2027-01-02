@@ -91,7 +91,7 @@ fn snapshot_obj_special_name() {
 // ── 5. Single MIDI note ─────────────────────────────────────────────
 
 #[test]
-fn snapshot_midi_single_note() {
+fn snapshot_midi_single_note() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 60,
         velocity: 100,
@@ -99,15 +99,16 @@ fn snapshot_midi_single_note() {
         duration: 480,
         channel: 0,
     }];
-    let bytes = render_midi(&notes, 120).unwrap();
+    let bytes = render_midi(&notes, 120)?;
     let hex: Vec<String> = bytes.iter().map(|b| format!("{:02x}", b)).collect();
     insta::assert_snapshot!(hex.join(" "));
+    Ok(())
 }
 
 // ── 6. MIDI chord (simultaneous notes) ──────────────────────────────
 
 #[test]
-fn snapshot_midi_chord() {
+fn snapshot_midi_chord() -> anyhow::Result<()> {
     let notes = vec![
         MidiNote {
             key: 60,
@@ -131,7 +132,8 @@ fn snapshot_midi_chord() {
             channel: 0,
         },
     ];
-    let bytes = render_midi(&notes, 90).unwrap();
+    let bytes = render_midi(&notes, 90)?;
     let hex: Vec<String> = bytes.iter().map(|b| format!("{:02x}", b)).collect();
     insta::assert_snapshot!(hex.join(" "));
+    Ok(())
 }

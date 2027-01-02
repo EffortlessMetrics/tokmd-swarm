@@ -3,6 +3,7 @@
 //! Each test catches common mutations: replacing operators,
 //! negating conditions, removing statements.
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_scan::scan;
@@ -31,13 +32,13 @@ fn crate_src() -> PathBuf {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn exclude_pattern_reduces_results() {
+fn exclude_pattern_reduces_results() -> anyhow::Result<()> {
     let args_no_exclude = default_scan_options();
-    let result_all = scan(&[crate_src()], &args_no_exclude).unwrap();
+    let result_all = scan(&[crate_src()], &args_no_exclude)?;
 
     let mut args_exclude = default_scan_options();
     args_exclude.excluded = vec!["*.rs".to_string()];
-    let result_excluded = scan(&[crate_src()], &args_exclude).unwrap();
+    let result_excluded = scan(&[crate_src()], &args_exclude)?;
 
     // With *.rs excluded, we should have fewer (or zero) Rust entries
     let rust_all = result_all
@@ -53,6 +54,7 @@ fn exclude_pattern_reduces_results() {
         rust_excluded < rust_all,
         "excluding *.rs must reduce Rust code count: all={rust_all}, excluded={rust_excluded}"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -60,13 +62,14 @@ fn exclude_pattern_reduces_results() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scanning_empty_dir_returns_zero_totals() {
-    let dir = tempfile::tempdir().unwrap();
+fn scanning_empty_dir_returns_zero_totals() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let args = default_scan_options();
-    let result = scan(&[dir.path().to_path_buf()], &args).unwrap();
+    let result = scan(&[dir.path().to_path_buf()], &args)?;
 
     let total_code: usize = result.values().map(|l| l.code).sum();
     assert_eq!(total_code, 0, "empty directory should have zero code");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -74,8 +77,8 @@ fn scanning_empty_dir_returns_zero_totals() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scanning_nonexistent_path_returns_error() {
-    let dir = tempfile::tempdir().unwrap();
+fn scanning_nonexistent_path_returns_error() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let fake = dir.path().join("nonexistent");
     let args = default_scan_options();
     let result = scan(&[fake], &args);
@@ -86,6 +89,7 @@ fn scanning_nonexistent_path_returns_error() {
         msg.contains("Path not found"),
         "error message should mention 'Path not found', got: {msg}"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -93,13 +97,14 @@ fn scanning_nonexistent_path_returns_error() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scan_own_src_finds_rust_code() {
+fn scan_own_src_finds_rust_code() -> anyhow::Result<()> {
     let args = default_scan_options();
-    let result = scan(&[crate_src()], &args).unwrap();
+    let result = scan(&[crate_src()], &args)?;
     let rust = result
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust");
+        .context("should find Rust")?;
     assert!(rust.code > 0, "Rust code count should be > 0");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -119,17 +124,22 @@ fn config_mode_none_scans_successfully() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scan_is_deterministic() {
-    let args = default_scan_options();
-    let r1 = scan(&[crate_src()], &args).unwrap();
-    let r2 = scan(&[crate_src()], &args).unwrap();
+fn scan_is_deterministic() -> anyhow::Result<()> {
+    let args = ScanOptions {
+        no_ignore: true,
+        ..default_scan_options()
+    };
+    let r1 = scan(&[crate_src()], &args)?;
+    let r2 = scan(&[crate_src()], &args)?;
 
     let code1: usize = r1.values().map(|l| l.code).sum();
     let code2: usize = r2.values().map(|l| l.code).sum();
+    assert!(code1 > 0, "the crate source must contribute code");
     assert_eq!(
         code1, code2,
         "two scans of the same path must yield identical code counts"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -148,14 +158,14 @@ fn hidden_flag_smoke_test() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn doc_strings_flag_changes_output() {
+fn doc_strings_flag_changes_output() -> anyhow::Result<()> {
     let mut normal = default_scan_options();
     normal.treat_doc_strings_as_comments = false;
-    let r_normal = scan(&[crate_src()], &normal).unwrap();
+    let r_normal = scan(&[crate_src()], &normal)?;
 
     let mut doc_as_comments = default_scan_options();
     doc_as_comments.treat_doc_strings_as_comments = true;
-    let r_doc = scan(&[crate_src()], &doc_as_comments).unwrap();
+    let r_doc = scan(&[crate_src()], &doc_as_comments)?;
 
     // The total lines should remain the same even if categorization differs
     let lines_normal: usize = r_normal
@@ -178,4 +188,5 @@ fn doc_strings_flag_changes_output() {
         lines_normal, lines_doc,
         "total lines should not change with doc-string flag"
     );
+    Ok(())
 }

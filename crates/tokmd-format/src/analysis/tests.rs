@@ -1,5 +1,6 @@
 //! Analysis renderer tests.
 use super::*;
+use anyhow::Context as _;
 use tokmd_analysis_types::*;
 
 fn minimal_receipt() -> AnalysisReceipt {
@@ -380,7 +381,7 @@ fn test_render_midi_no_fun() {
 // - .max(0.5) clamping
 #[cfg(feature = "fun")]
 #[test]
-fn test_render_obj_coordinate_math() {
+fn test_render_obj_coordinate_math() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut derived = sample_derived();
     // Build test data with specific indices and line counts to verify:
@@ -496,105 +497,98 @@ fn test_render_obj_coordinate_math() {
     ];
     receipt.derived = Some(derived);
     let result =
-        fun_outputs::render_obj(&receipt).expect("render_obj should succeed with fun feature");
+        fun_outputs::render_obj(&receipt).context("render_obj should succeed with fun feature")?;
 
     // Parse the OBJ output into objects with their vertices
     // Each object starts with "o <name>" followed by 8 vertices
-    #[expect(
-        clippy::type_complexity,
-        reason = "policy:clippy-0020 OBJ vertex parser tuple type in fun render test"
-    )]
-    let objects: Vec<(&str, Vec<(f32, f32, f32)>)> = result
+    type ObjObject<'a> = (&'a str, Vec<(f32, f32, f32)>);
+    let objects: Vec<ObjObject<'_>> = result
         .split("o ")
         .skip(1)
         .map(|section| {
-            let lines: Vec<&str> = section.lines().collect();
-            let name = lines[0];
-            let vertices: Vec<(f32, f32, f32)> = lines[1..]
-                .iter()
-                .filter(|l| l.starts_with("v "))
-                .take(8)
-                .map(|l| {
-                    let parts: Vec<f32> = l[2..]
+            let mut lines = section.lines();
+            let name = lines
+                .next()
+                .filter(|s| !s.trim().is_empty())
+                .context("empty OBJ object name")?;
+            let vertices = lines
+                .filter_map(|line| line.strip_prefix("v "))
+                .map(|coords| {
+                    let parts = coords
                         .split_whitespace()
-                        .map(|p| p.parse().expect("valid f32 coordinate in OBJ vertex"))
-                        .collect();
-                    (parts[0], parts[1], parts[2])
+                        .map(str::parse::<f32>)
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let &[x, y, z] = parts.as_slice() else {
+                        anyhow::bail!("expected three OBJ coordinates in {coords}");
+                    };
+                    anyhow::ensure!(
+                        x.is_finite() && y.is_finite() && z.is_finite(),
+                        "non-finite OBJ vertex"
+                    );
+                    Ok((x, y, z))
                 })
-                .collect();
-            (name, vertices)
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            anyhow::ensure!(vertices.len() == 8, "expected eight vertices for {name}");
+            Ok((name, vertices))
         })
-        .collect();
+        .collect::<anyhow::Result<_>>()?;
 
     // Verify we have 7 objects
     assert_eq!(objects.len(), 7, "expected 7 buildings");
 
-    // Helper to get first vertex (base corner) of each object
-    fn base_corner(obj: &(&str, Vec<(f32, f32, f32)>)) -> (f32, f32, f32) {
-        obj.1[0]
-    }
-    fn top_corner(obj: &(&str, Vec<(f32, f32, f32)>)) -> (f32, f32, f32) {
-        obj.1[4] // 5th vertex is top of first corner
-    }
+    let base_corner = |i: usize| {
+        objects
+            .get(i)
+            .and_then(|obj| obj.1.first())
+            .copied()
+            .context("missing OBJ base corner")
+    };
+    let top_corner = |i: usize| {
+        objects
+            .get(i)
+            .and_then(|obj| obj.1.get(4))
+            .copied()
+            .context("missing OBJ top corner")
+    };
 
     // idx=0: x=0, y=0, h=10
+    assert_eq!(base_corner(0)?, (0.0, 0.0, 0.0), "file0 base position");
     assert_eq!(
-        base_corner(&objects[0]),
-        (0.0, 0.0, 0.0),
-        "file0 base position"
-    );
-    assert_eq!(
-        top_corner(&objects[0]).2,
+        top_corner(0)?.2,
         10.0,
         "file0 height should be 10.0 (100/10)"
     );
 
     // idx=1: x=2, y=0, h=0.5 (clamped from 0.3)
     // Tests: * 2.0 multiplier, .max(0.5) clamping
+    assert_eq!(base_corner(1)?, (2.0, 0.0, 0.0), "file1 base position");
     assert_eq!(
-        base_corner(&objects[1]),
-        (2.0, 0.0, 0.0),
-        "file1 base position"
-    );
-    assert_eq!(
-        top_corner(&objects[1]).2,
+        top_corner(1)?.2,
         0.5,
         "file1 height should be 0.5 (clamped from 3/10=0.3)"
     );
 
     // idx=2: x=4, y=0, h=20
+    assert_eq!(base_corner(2)?, (4.0, 0.0, 0.0), "file2 base position");
     assert_eq!(
-        base_corner(&objects[2]),
-        (4.0, 0.0, 0.0),
-        "file2 base position"
-    );
-    assert_eq!(
-        top_corner(&objects[2]).2,
+        top_corner(2)?.2,
         20.0,
         "file2 height should be 20.0 (200/10)"
     );
 
     // idx=3: x=6, y=0, h=7.5
-    assert_eq!(
-        base_corner(&objects[3]),
-        (6.0, 0.0, 0.0),
-        "file3 base position"
-    );
-    assert_eq!(
-        top_corner(&objects[3]).2,
-        7.5,
-        "file3 height should be 7.5 (75/10)"
-    );
+    assert_eq!(base_corner(3)?, (6.0, 0.0, 0.0), "file3 base position");
+    assert_eq!(top_corner(3)?.2, 7.5, "file3 height should be 7.5 (75/10)");
 
     // idx=4: x=8, y=0, h=15
     // Tests: % 5 at boundary (4 % 5 = 4, not 0)
     assert_eq!(
-        base_corner(&objects[4]),
+        base_corner(4)?,
         (8.0, 0.0, 0.0),
         "file4 base position (x = 4*2 = 8)"
     );
     assert_eq!(
-        top_corner(&objects[4]).2,
+        top_corner(4)?.2,
         15.0,
         "file4 height should be 15.0 (150/10)"
     );
@@ -603,31 +597,24 @@ fn test_render_obj_coordinate_math() {
     // Tests: % 5 wrapping (5 % 5 = 0), / 5 incrementing (5 / 5 = 1)
     // Catches mutations: % -> / would give x=2, / -> % would give y=0
     assert_eq!(
-        base_corner(&objects[5]),
+        base_corner(5)?,
         (0.0, 2.0, 0.0),
         "file5 base position (x=0 from 5%5, y=2 from 5/5*2)"
     );
-    assert_eq!(
-        top_corner(&objects[5]).2,
-        8.0,
-        "file5 height should be 8.0 (80/10)"
-    );
+    assert_eq!(top_corner(5)?.2, 8.0, "file5 height should be 8.0 (80/10)");
 
     // idx=6: x=2, y=2, h=6
     // Tests: both % and / together at idx=6
     assert_eq!(
-        base_corner(&objects[6]),
+        base_corner(6)?,
         (2.0, 2.0, 0.0),
         "file6 base position (x=2 from 6%5*2, y=2 from 6/5*2)"
     );
-    assert_eq!(
-        top_corner(&objects[6]).2,
-        6.0,
-        "file6 height should be 6.0 (60/10)"
-    );
+    assert_eq!(top_corner(6)?.2, 6.0, "file6 height should be 6.0 (60/10)");
 
     // Verify face definitions exist (basic structural check)
     assert!(result.contains("f 1 2 3 4"), "missing face definition");
+    Ok(())
 }
 
 // Test render_midi with fun feature - verify note calculations using midly parser
@@ -637,7 +624,7 @@ fn test_render_obj_coordinate_math() {
 // - start = idx * 240
 #[cfg(feature = "fun")]
 #[test]
-fn test_render_midi_note_math() {
+fn test_render_midi_note_math() -> anyhow::Result<()> {
     use midly::{MidiMessage, Smf, TrackEventKind};
 
     let mut receipt = minimal_receipt();
@@ -713,16 +700,17 @@ fn test_render_midi_note_math() {
     ];
     receipt.derived = Some(derived);
 
-    let result = fun_outputs::render_midi(&receipt).unwrap();
+    let result = fun_outputs::render_midi(&receipt)?;
 
     // Parse with midly
-    let smf = Smf::parse(&result).expect("should parse as valid MIDI");
+    let smf = Smf::parse(&result).context("should parse as valid MIDI")?;
 
     // Collect NoteOn events with their absolute times
     let mut notes: Vec<(u32, u8, u8)> = Vec::new(); // (time, key, velocity)
     let mut abs_time = 0u32;
 
-    for event in &smf.tracks[0] {
+    let track = smf.tracks.first().context("expected MIDI track")?;
+    for event in track {
         abs_time += event.delta.as_int();
         if let TrackEventKind::Midi {
             message: MidiMessage::NoteOn { key, vel },
@@ -774,7 +762,7 @@ fn test_render_midi_note_math() {
     // Verify NoteOff timing too (duration=180)
     let mut note_offs: Vec<(u32, u8)> = Vec::new(); // (time, key)
     abs_time = 0;
-    for event in &smf.tracks[0] {
+    for event in track {
         abs_time += event.delta.as_int();
         if let TrackEventKind::Midi {
             message: MidiMessage::NoteOff { key, .. },
@@ -806,16 +794,17 @@ fn test_render_midi_note_math() {
         "expected NoteOff for key 60 at time 900 (720+180), got {:?}",
         note_offs
     );
+    Ok(())
 }
 
 // Test render_midi with empty derived - should still produce valid MIDI
 #[cfg(feature = "fun")]
 #[test]
-fn test_render_midi_no_derived() {
+fn test_render_midi_no_derived() -> anyhow::Result<()> {
     use midly::Smf;
 
     let receipt = minimal_receipt();
-    let result = fun_outputs::render_midi(&receipt).unwrap();
+    let result = fun_outputs::render_midi(&receipt)?;
 
     // Should produce a valid MIDI (not empty, parseable)
     assert!(!result.is_empty(), "MIDI output should not be empty");
@@ -825,19 +814,31 @@ fn test_render_midi_no_derived() {
     );
 
     // Parse and verify structure
-    let smf = Smf::parse(&result).expect("should be valid MIDI even with no notes");
+    let smf = Smf::parse(&result).context("should be valid MIDI even with no notes")?;
     assert_eq!(smf.tracks.len(), 1, "should have exactly one track");
+    let track = smf.tracks.first().context("expected one track")?;
+    assert_eq!(track.len(), 2, "only tempo and end-of-track expected");
+    assert!(matches!(
+        track.first().map(|e| e.kind),
+        Some(midly::TrackEventKind::Meta(midly::MetaMessage::Tempo(_)))
+    ));
+    assert!(matches!(
+        track.last().map(|e| e.kind),
+        Some(midly::TrackEventKind::Meta(midly::MetaMessage::EndOfTrack))
+    ));
+    Ok(())
 }
 
 // Test render_obj with no derived data
 #[cfg(feature = "fun")]
 #[test]
-fn test_render_obj_no_derived() {
+fn test_render_obj_no_derived() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let result = fun_outputs::render_obj(&receipt).expect("render_obj should succeed");
+    let result = fun_outputs::render_obj(&receipt).context("render_obj should succeed")?;
 
     // Should return fallback string when no derived data
     assert_eq!(result, "# tokmd code city\n");
+    Ok(())
 }
 
 // Test render_md basic structure
@@ -1053,7 +1054,7 @@ fn test_render_md_churn() {
 
 // Test render_md with predictive churn empty
 #[test]
-fn test_render_md_churn_deterministic_tiebreak() {
+fn test_render_md_churn_deterministic_tiebreak() -> anyhow::Result<()> {
     use std::collections::BTreeMap;
 
     let mut receipt = minimal_receipt();
@@ -1079,16 +1080,21 @@ fn test_render_md_churn_deterministic_tiebreak() {
     receipt.predictive_churn = Some(tokmd_analysis_types::PredictiveChurnReport { per_module });
 
     let result = render_md(&receipt);
-    let a_idx = result.find("|a_module|-0.5000|0.80|5|Rising|").unwrap();
-    let z_idx = result.find("|z_module|-0.5000|0.80|5|Rising|").unwrap();
+    let a_idx = result
+        .find("|a_module|-0.5000|0.80|5|Rising|")
+        .context("missing |a_module|-0.5000|0.80|5|Rising|")?;
+    let z_idx = result
+        .find("|z_module|-0.5000|0.80|5|Rising|")
+        .context("missing |z_module|-0.5000|0.80|5|Rising|")?;
     assert!(
         a_idx < z_idx,
         "a_module should appear before z_module for identical slopes"
     );
+    Ok(())
 }
 
 #[test]
-fn test_render_md_maintenance_deterministic_tiebreak() {
+fn test_render_md_maintenance_deterministic_tiebreak() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.git = Some(tokmd_analysis_types::GitReport {
         commits_scanned: 10,
@@ -1150,12 +1156,17 @@ fn test_render_md_maintenance_deterministic_tiebreak() {
     });
 
     let result = render_md(&receipt);
-    let a_idx = result.find("|a_module|5|10|50.0%|").unwrap();
-    let z_idx = result.find("|z_module|5|10|50.0%|").unwrap();
+    let a_idx = result
+        .find("|a_module|5|10|50.0%|")
+        .context("missing |a_module|5|10|50.0%|")?;
+    let z_idx = result
+        .find("|z_module|5|10|50.0%|")
+        .context("missing |z_module|5|10|50.0%|")?;
     assert!(
         a_idx < z_idx,
         "a_module should appear before z_module for identical maintenance shares"
     );
+    Ok(())
 }
 
 #[test]
@@ -1479,73 +1490,80 @@ fn test_render_md_derived() {
 
 // Test render function dispatch
 #[test]
-fn test_render_dispatch_md() {
+fn test_render_dispatch_md() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let result = render(&receipt, AnalysisFormat::Md).unwrap();
+    let result = render(&receipt, AnalysisFormat::Md)?;
     match result {
         RenderedOutput::Text(s) => assert!(s.starts_with("# tokmd analysis")),
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     }
+    Ok(())
 }
 
 #[test]
-fn test_render_dispatch_json() {
+fn test_render_dispatch_json() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let result = render(&receipt, AnalysisFormat::Json).unwrap();
+    let result = render(&receipt, AnalysisFormat::Json)?;
     match result {
         RenderedOutput::Text(s) => assert!(s.contains("\"schema_version\": 2")),
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     }
+    Ok(())
 }
 
 #[test]
-fn test_render_dispatch_xml() {
+fn test_render_dispatch_xml() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let result = render(&receipt, AnalysisFormat::Xml).unwrap();
+    let result = render(&receipt, AnalysisFormat::Xml)?;
     match result {
         RenderedOutput::Text(s) => assert!(s.contains("<analysis>")),
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     }
+    Ok(())
 }
 
 #[test]
-fn test_render_dispatch_tree() {
+fn test_render_dispatch_tree() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let result = render(&receipt, AnalysisFormat::Tree).unwrap();
+    let result = render(&receipt, AnalysisFormat::Tree)?;
     match result {
         RenderedOutput::Text(s) => assert!(s.contains("(tree unavailable)")),
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     }
+    Ok(())
 }
 
 #[test]
-fn test_render_dispatch_svg() {
+fn test_render_dispatch_svg() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let result = render(&receipt, AnalysisFormat::Svg).unwrap();
+    let result = render(&receipt, AnalysisFormat::Svg)?;
     match result {
         RenderedOutput::Text(s) => assert!(s.contains("<svg")),
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     }
+    Ok(())
 }
 
 #[test]
-fn test_render_dispatch_mermaid() {
+fn test_render_dispatch_mermaid() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let result = render(&receipt, AnalysisFormat::Mermaid).unwrap();
+    let result = render(&receipt, AnalysisFormat::Mermaid)?;
     match result {
         RenderedOutput::Text(s) => assert!(s.starts_with("graph TD")),
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     }
+    Ok(())
 }
 
 #[test]
-fn test_render_dispatch_jsonld() {
+fn test_render_dispatch_jsonld() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let result = render(&receipt, AnalysisFormat::Jsonld).unwrap();
+    let result = render(&receipt, AnalysisFormat::Jsonld)?;
     match result {
         RenderedOutput::Text(s) => assert!(s.contains("@context")),
-        RenderedOutput::Binary(_) => panic!("expected text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     }
+    Ok(())
 }
 
 // Test render_html

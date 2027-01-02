@@ -135,9 +135,31 @@ pub struct PresetGridRow {
 }
 
 pub const PRESET_GRID: [PresetGridRow; 13] = [
+    grid_row(PresetKind::Receipt),
+    grid_row(PresetKind::Estimate),
+    grid_row(PresetKind::BunUb),
+    grid_row(PresetKind::Health),
+    grid_row(PresetKind::Risk),
+    grid_row(PresetKind::Supply),
+    grid_row(PresetKind::Architecture),
+    grid_row(PresetKind::Topics),
+    grid_row(PresetKind::Security),
+    grid_row(PresetKind::Identity),
+    grid_row(PresetKind::Git),
+    grid_row(PresetKind::Deep),
+    grid_row(PresetKind::Fun),
+];
+
+const fn grid_row(preset: PresetKind) -> PresetGridRow {
     PresetGridRow {
-        preset: PresetKind::Receipt,
-        plan: PresetPlan {
+        preset,
+        plan: preset_plan_for(preset),
+    }
+}
+
+pub const fn preset_plan_for(preset: PresetKind) -> PresetPlan {
+    match preset {
+        PresetKind::Receipt => PresetPlan {
             assets: false,
             deps: false,
             todo: false,
@@ -158,10 +180,7 @@ pub const PRESET_GRID: [PresetGridRow; 13] = [
             #[cfg(feature = "git")]
             fingerprint: false,
         },
-    },
-    PresetGridRow {
-        preset: PresetKind::Estimate,
-        plan: PresetPlan {
+        PresetKind::Estimate => PresetPlan {
             assets: false,
             deps: false,
             todo: false,
@@ -182,10 +201,7 @@ pub const PRESET_GRID: [PresetGridRow; 13] = [
             #[cfg(feature = "git")]
             fingerprint: false,
         },
-    },
-    PresetGridRow {
-        preset: PresetKind::BunUb,
-        plan: PresetPlan {
+        PresetKind::BunUb => PresetPlan {
             assets: false,
             deps: false,
             todo: false,
@@ -206,10 +222,7 @@ pub const PRESET_GRID: [PresetGridRow; 13] = [
             #[cfg(feature = "git")]
             fingerprint: false,
         },
-    },
-    PresetGridRow {
-        preset: PresetKind::Health,
-        plan: PresetPlan {
+        PresetKind::Health => PresetPlan {
             assets: false,
             deps: false,
             todo: true,
@@ -230,10 +243,7 @@ pub const PRESET_GRID: [PresetGridRow; 13] = [
             #[cfg(feature = "git")]
             fingerprint: false,
         },
-    },
-    PresetGridRow {
-        preset: PresetKind::Risk,
-        plan: PresetPlan {
+        PresetKind::Risk => PresetPlan {
             assets: false,
             deps: false,
             todo: false,
@@ -254,10 +264,7 @@ pub const PRESET_GRID: [PresetGridRow; 13] = [
             #[cfg(feature = "git")]
             fingerprint: false,
         },
-    },
-    PresetGridRow {
-        preset: PresetKind::Supply,
-        plan: PresetPlan {
+        PresetKind::Supply => PresetPlan {
             assets: true,
             deps: true,
             todo: false,
@@ -278,10 +285,7 @@ pub const PRESET_GRID: [PresetGridRow; 13] = [
             #[cfg(feature = "git")]
             fingerprint: false,
         },
-    },
-    PresetGridRow {
-        preset: PresetKind::Architecture,
-        plan: PresetPlan {
+        PresetKind::Architecture => PresetPlan {
             assets: false,
             deps: false,
             todo: false,
@@ -302,10 +306,7 @@ pub const PRESET_GRID: [PresetGridRow; 13] = [
             #[cfg(feature = "git")]
             fingerprint: false,
         },
-    },
-    PresetGridRow {
-        preset: PresetKind::Topics,
-        plan: PresetPlan {
+        PresetKind::Topics => PresetPlan {
             assets: false,
             deps: false,
             todo: false,
@@ -326,10 +327,7 @@ pub const PRESET_GRID: [PresetGridRow; 13] = [
             #[cfg(feature = "git")]
             fingerprint: false,
         },
-    },
-    PresetGridRow {
-        preset: PresetKind::Security,
-        plan: PresetPlan {
+        PresetKind::Security => PresetPlan {
             assets: false,
             deps: false,
             todo: false,
@@ -350,10 +348,7 @@ pub const PRESET_GRID: [PresetGridRow; 13] = [
             #[cfg(feature = "git")]
             fingerprint: false,
         },
-    },
-    PresetGridRow {
-        preset: PresetKind::Identity,
-        plan: PresetPlan {
+        PresetKind::Identity => PresetPlan {
             assets: false,
             deps: false,
             todo: false,
@@ -374,10 +369,7 @@ pub const PRESET_GRID: [PresetGridRow; 13] = [
             #[cfg(feature = "git")]
             fingerprint: true,
         },
-    },
-    PresetGridRow {
-        preset: PresetKind::Git,
-        plan: PresetPlan {
+        PresetKind::Git => PresetPlan {
             assets: false,
             deps: false,
             todo: false,
@@ -398,10 +390,7 @@ pub const PRESET_GRID: [PresetGridRow; 13] = [
             #[cfg(feature = "git")]
             fingerprint: false,
         },
-    },
-    PresetGridRow {
-        preset: PresetKind::Deep,
-        plan: PresetPlan {
+        PresetKind::Deep => PresetPlan {
             assets: true,
             deps: true,
             todo: true,
@@ -422,10 +411,7 @@ pub const PRESET_GRID: [PresetGridRow; 13] = [
             #[cfg(feature = "git")]
             fingerprint: true,
         },
-    },
-    PresetGridRow {
-        preset: PresetKind::Fun,
-        plan: PresetPlan {
+        PresetKind::Fun => PresetPlan {
             assets: false,
             deps: false,
             todo: false,
@@ -446,16 +432,7 @@ pub const PRESET_GRID: [PresetGridRow; 13] = [
             #[cfg(feature = "git")]
             fingerprint: false,
         },
-    },
-];
-
-pub fn preset_plan_for(preset: PresetKind) -> PresetPlan {
-    for row in &PRESET_GRID {
-        if row.preset == preset {
-            return row.plan;
-        }
     }
-    unreachable!();
 }
 
 pub fn preset_plan_for_name(name: &str) -> Option<PresetPlan> {
@@ -480,8 +457,7 @@ mod unit_tests {
     #[test]
     fn preset_name_roundtrip_is_stable() {
         for preset in PresetKind::all() {
-            let parsed = PresetKind::from_str(preset.as_str()).expect("preset should parse");
-            assert_eq!(parsed, *preset);
+            assert_eq!(PresetKind::from_str(preset.as_str()), Some(*preset));
             assert_eq!(
                 preset_plan_for_name(preset.as_str()),
                 Some(preset_plan_for(*preset))

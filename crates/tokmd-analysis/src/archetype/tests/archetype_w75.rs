@@ -7,6 +7,7 @@
 //! - Edge cases: child rows, empty exports, backslash paths
 
 use crate::archetype::detect_archetype;
+use anyhow::Context as _;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
@@ -40,11 +41,12 @@ fn export_with_paths(paths: &[&str]) -> ExportData {
 // ===========================================================================
 
 #[test]
-fn rust_workspace_library_detected() {
+fn rust_workspace_library_detected() -> anyhow::Result<()> {
     let export = export_with_paths(&["Cargo.toml", "crates/core/src/lib.rs"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Rust workspace");
     assert!(!a.kind.contains("CLI"));
+    Ok(())
 }
 
 // ===========================================================================
@@ -52,10 +54,11 @@ fn rust_workspace_library_detected() {
 // ===========================================================================
 
 #[test]
-fn rust_workspace_cli_detected_via_main_rs() {
+fn rust_workspace_cli_detected_via_main_rs() -> anyhow::Result<()> {
     let export = export_with_paths(&["Cargo.toml", "crates/core/src/lib.rs", "src/main.rs"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Rust workspace (CLI)");
+    Ok(())
 }
 
 // ===========================================================================
@@ -63,10 +66,11 @@ fn rust_workspace_cli_detected_via_main_rs() {
 // ===========================================================================
 
 #[test]
-fn nextjs_app_detected() {
+fn nextjs_app_detected() -> anyhow::Result<()> {
     let export = export_with_paths(&["package.json", "next.config.js", "pages/index.tsx"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Next.js app");
+    Ok(())
 }
 
 // ===========================================================================
@@ -74,10 +78,11 @@ fn nextjs_app_detected() {
 // ===========================================================================
 
 #[test]
-fn containerized_service_detected() {
+fn containerized_service_detected() -> anyhow::Result<()> {
     let export = export_with_paths(&["Dockerfile", "k8s/deployment.yaml", "src/main.go"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Containerized service");
+    Ok(())
 }
 
 // ===========================================================================
@@ -85,10 +90,11 @@ fn containerized_service_detected() {
 // ===========================================================================
 
 #[test]
-fn iac_detected_from_tf_file() {
+fn iac_detected_from_tf_file() -> anyhow::Result<()> {
     let export = export_with_paths(&["main.tf", "variables.tf"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Infrastructure as code");
+    Ok(())
 }
 
 // ===========================================================================
@@ -96,10 +102,11 @@ fn iac_detected_from_tf_file() {
 // ===========================================================================
 
 #[test]
-fn python_package_detected() {
+fn python_package_detected() -> anyhow::Result<()> {
     let export = export_with_paths(&["pyproject.toml", "src/app.py"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Python package");
+    Ok(())
 }
 
 // ===========================================================================
@@ -107,11 +114,12 @@ fn python_package_detected() {
 // ===========================================================================
 
 #[test]
-fn node_package_detected_as_fallback() {
+fn node_package_detected_as_fallback() -> anyhow::Result<()> {
     let export = export_with_paths(&["package.json", "src/index.js"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Node package");
     assert_eq!(a.evidence, vec!["package.json".to_string()]);
+    Ok(())
 }
 
 // ===========================================================================
@@ -129,7 +137,7 @@ fn no_archetype_for_unrecognized_structure() {
 // ===========================================================================
 
 #[test]
-fn rust_workspace_beats_all_others() {
+fn rust_workspace_beats_all_others() -> anyhow::Result<()> {
     let export = export_with_paths(&[
         "Cargo.toml",
         "crates/core/src/lib.rs",
@@ -140,12 +148,13 @@ fn rust_workspace_beats_all_others() {
         "pyproject.toml",
         "main.tf",
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert!(
         a.kind.starts_with("Rust workspace"),
         "Rust workspace should take priority: {}",
         a.kind
     );
+    Ok(())
 }
 
 // ===========================================================================

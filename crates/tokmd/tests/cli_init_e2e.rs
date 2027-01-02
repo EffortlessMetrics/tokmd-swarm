@@ -3,6 +3,7 @@
 
 mod common;
 
+use anyhow::Context;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use tempfile::tempdir;
@@ -18,8 +19,8 @@ fn tokmd_cmd() -> Command {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn init_creates_tokeignore_in_temp_dir() {
-    let dir = tempdir().expect("Failed to create temporary directory for test");
+fn init_creates_tokeignore_in_temp_dir() -> anyhow::Result<()> {
+    let dir = tempdir().context("Failed to create temporary directory for test")?;
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.current_dir(dir.path())
         .args(["init", "--non-interactive"])
@@ -30,16 +31,18 @@ fn init_creates_tokeignore_in_temp_dir() {
         dir.path().join(".tokeignore").exists(),
         ".tokeignore should be created"
     );
-    let content =
-        std::fs::read_to_string(dir.path().join(".tokeignore")).expect("Failed to read test file");
+    let content = std::fs::read_to_string(dir.path().join(".tokeignore"))
+        .context("Failed to read test file")?;
     assert!(!content.is_empty(), ".tokeignore should not be empty");
+
+    Ok(())
 }
 
 #[test]
-fn init_with_dir_flag_creates_tokeignore_in_target() {
-    let dir = tempdir().expect("Failed to create temporary directory for test");
+fn init_with_dir_flag_creates_tokeignore_in_target() -> anyhow::Result<()> {
+    let dir = tempdir().context("Failed to create temporary directory for test")?;
     let target = dir.path().join("project");
-    std::fs::create_dir_all(&target).expect("Failed to create test directory");
+    std::fs::create_dir_all(&target).context("Failed to create test directory")?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.args(["init", "--non-interactive", "--dir"])
@@ -51,6 +54,8 @@ fn init_with_dir_flag_creates_tokeignore_in_target() {
         target.join(".tokeignore").exists(),
         ".tokeignore should be created in --dir target"
     );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -58,10 +63,10 @@ fn init_with_dir_flag_creates_tokeignore_in_target() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn init_does_not_overwrite_existing_tokeignore() {
-    let dir = tempdir().expect("Failed to create temporary directory for test");
+fn init_does_not_overwrite_existing_tokeignore() -> anyhow::Result<()> {
+    let dir = tempdir().context("Failed to create temporary directory for test")?;
     let existing = dir.path().join(".tokeignore");
-    std::fs::write(&existing, "# my custom rules\n").expect("Failed to write to test file");
+    std::fs::write(&existing, "# my custom rules\n").context("Failed to write to test file")?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.current_dir(dir.path())
@@ -69,15 +74,17 @@ fn init_does_not_overwrite_existing_tokeignore() {
         .assert()
         .failure();
 
-    let content = std::fs::read_to_string(&existing).expect("Failed to read test file");
+    let content = std::fs::read_to_string(&existing).context("Failed to read test file")?;
     assert_eq!(content, "# my custom rules\n", "file should be untouched");
+
+    Ok(())
 }
 
 #[test]
-fn init_force_overwrites_existing_tokeignore() {
-    let dir = tempdir().expect("Failed to create temporary directory for test");
+fn init_force_overwrites_existing_tokeignore() -> anyhow::Result<()> {
+    let dir = tempdir().context("Failed to create temporary directory for test")?;
     let existing = dir.path().join(".tokeignore");
-    std::fs::write(&existing, "# old rules\n").expect("Failed to write to test file");
+    std::fs::write(&existing, "# old rules\n").context("Failed to write to test file")?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.current_dir(dir.path())
@@ -85,9 +92,11 @@ fn init_force_overwrites_existing_tokeignore() {
         .assert()
         .success();
 
-    let content = std::fs::read_to_string(&existing).expect("Failed to read test file");
+    let content = std::fs::read_to_string(&existing).context("Failed to read test file")?;
     assert_ne!(content, "# old rules\n", "file should be overwritten");
     assert!(!content.is_empty());
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -104,8 +113,8 @@ fn init_print_outputs_template_to_stdout() {
 }
 
 #[test]
-fn init_print_does_not_create_file() {
-    let dir = tempdir().expect("Failed to create temporary directory for test");
+fn init_print_does_not_create_file() -> anyhow::Result<()> {
+    let dir = tempdir().context("Failed to create temporary directory for test")?;
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.current_dir(dir.path())
         .args(["init", "--print", "--non-interactive"])
@@ -116,6 +125,8 @@ fn init_print_does_not_create_file() {
         !dir.path().join(".tokeignore").exists(),
         "--print should not create .tokeignore"
     );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

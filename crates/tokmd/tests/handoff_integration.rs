@@ -1,6 +1,15 @@
 #![cfg(feature = "git")]
 mod common;
 
+#[path = "support/bundle_checks.rs"]
+mod bundle_checks;
+#[path = "support/handoff_map.rs"]
+mod handoff_map;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
+#[path = "support/selection.rs"]
+mod selection;
+use anyhow::Context as _;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use std::fs;
@@ -8,14 +17,12 @@ use std::path::Path;
 use tempfile::tempdir;
 
 fn tokmd_cmd() -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(common::fixture_root());
-    cmd
+    Command::from_std(receipt_cmd::command(common::fixture_root()))
 }
 
 #[test]
-fn test_handoff_creates_expected_files() {
-    let dir = tempdir().unwrap();
+fn test_handoff_creates_expected_files() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_output");
 
     let mut cmd = tokmd_cmd();
@@ -31,11 +38,13 @@ fn test_handoff_creates_expected_files() {
     assert!(out_dir.join("intelligence.json").exists());
     assert!(out_dir.join("code.txt").exists());
     assert!(out_dir.join("work-order.md").exists());
+
+    Ok(())
 }
 
 #[test]
-fn test_handoff_manifest_valid_json() {
-    let dir = tempdir().unwrap();
+fn test_handoff_manifest_valid_json() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_json");
 
     let mut cmd = tokmd_cmd();
@@ -45,9 +54,9 @@ fn test_handoff_manifest_valid_json() {
         .assert()
         .success();
 
-    let manifest_content = fs::read_to_string(out_dir.join("manifest.json")).unwrap();
+    let manifest_content = fs::read_to_string(out_dir.join("manifest.json"))?;
     let parsed: serde_json::Value =
-        serde_json::from_str(&manifest_content).expect("manifest.json should be valid JSON");
+        serde_json::from_str(&manifest_content).context("manifest.json should be valid JSON")?;
 
     // Verify required fields
     assert_eq!(parsed["schema_version"].as_u64(), Some(5));
@@ -63,29 +72,37 @@ fn test_handoff_manifest_valid_json() {
     assert!(parsed["excluded_paths"].is_array());
     assert!(parsed["excluded_patterns"].is_array());
 
-    let artifacts = parsed["artifacts"].as_array().unwrap();
-    let map = artifacts.iter().find(|a| a["name"] == "map").unwrap();
-    assert!(map["hash"]["algo"] == "blake3");
-    assert!(map["hash"]["hash"].is_string());
-    let work_order = artifacts
-        .iter()
-        .find(|a| a["name"] == "work-order")
-        .unwrap();
-    assert_eq!(work_order["path"].as_str(), Some("work-order.md"));
-    assert_eq!(work_order["hash"]["algo"].as_str(), Some("blake3"));
+    bundle_checks::verify(
+        &out_dir,
+        &parsed,
+        &[
+            ("manifest", "manifest.json"),
+            ("code", "code.txt"),
+            ("map", "map.jsonl"),
+            ("work-order", "work-order.md"),
+            ("intelligence", "intelligence.json"),
+        ],
+    )?;
+    let paths = selection::selected(&parsed, false)?;
+    assert_eq!(parsed["total_files"], paths.len() as u64);
+    let map = fs::read_to_string(out_dir.join("map.jsonl"))?;
+    handoff_map::check(&map, &paths.iter().map(String::as_str).collect::<Vec<_>>())?;
+    let code = fs::read_to_string(out_dir.join("code.txt"))?;
+    bundle_checks::verify_text(&code, &paths, common::fixture_root())?;
+    Ok(())
 }
 
 #[test]
-fn test_handoff_links_review_and_proof_artifacts() {
-    let dir = tempdir().unwrap();
+fn test_handoff_links_review_and_proof_artifacts() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_links");
     let review_dir = dir.path().join("review");
     let proof_dir = dir.path().join("proof");
-    fs::create_dir_all(&review_dir).unwrap();
-    fs::create_dir_all(&proof_dir).unwrap();
+    fs::create_dir_all(&review_dir)?;
+    fs::create_dir_all(&proof_dir)?;
 
-    fs::write(review_dir.join("comment.md"), "summary").unwrap();
-    fs::write(review_dir.join("review-map.md"), "review map").unwrap();
+    fs::write(review_dir.join("comment.md"), "summary")?;
+    fs::write(review_dir.join("review-map.md"), "review map")?;
     fs::write(
         review_dir.join("review-map.json"),
         r#"{
@@ -108,11 +125,10 @@ fn test_handoff_links_review_and_proof_artifacts() {
             }
           ]
         }"#,
-    )
-    .unwrap();
-    fs::write(review_dir.join("evidence.json"), "{}").unwrap();
-    fs::write(review_dir.join("manifest.json"), "{}").unwrap();
-    fs::write(review_dir.join("cockpit.json"), "{}").unwrap();
+    )?;
+    fs::write(review_dir.join("evidence.json"), "{}")?;
+    fs::write(review_dir.join("manifest.json"), "{}")?;
+    fs::write(review_dir.join("cockpit.json"), "{}")?;
 
     let review_check = proof_dir.join("review-packet-check.json");
     let affected = proof_dir.join("affected.json");
@@ -144,8 +160,7 @@ fn test_handoff_links_review_and_proof_artifacts() {
             }
           ]
         }"#,
-    )
-    .unwrap();
+    )?;
     fs::write(
         &affected,
         r#"{
@@ -154,8 +169,7 @@ fn test_handoff_links_review_and_proof_artifacts() {
           "scopes":[{"name":"user_guides"}],
           "unknown_files":["docs/unrouted.md"]
         }"#,
-    )
-    .unwrap();
+    )?;
     fs::write(
         &proof_plan,
         r#"{
@@ -165,8 +179,7 @@ fn test_handoff_links_review_and_proof_artifacts() {
             {"command":"cargo xtask proof --profile affected --plan","required":false}
           ]
         }"#,
-    )
-    .unwrap();
+    )?;
     fs::write(
         &proof_route,
         r#"{
@@ -209,8 +222,7 @@ fn test_handoff_links_review_and_proof_artifacts() {
             }
           ]
         }"#,
-    )
-    .unwrap();
+    )?;
 
     let mut cmd = tokmd_cmd();
     cmd.arg("handoff")
@@ -230,8 +242,7 @@ fn test_handoff_links_review_and_proof_artifacts() {
         .success();
 
     let review_links: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(out_dir.join("review-links.json")).unwrap())
-            .unwrap();
+        serde_json::from_str(&fs::read_to_string(out_dir.join("review-links.json"))?)?;
     assert_eq!(
         review_links["schema"].as_str(),
         Some("tokmd.handoff_review_links.v1")
@@ -244,14 +255,13 @@ fn test_handoff_links_review_and_proof_artifacts() {
     assert!(
         review_links["artifacts"]
             .as_array()
-            .unwrap()
+            .context("expected array")?
             .iter()
             .any(|entry| entry["name"] == "review_map_md" && entry["exists"] == true)
     );
 
     let proof_links: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(out_dir.join("proof-links.json")).unwrap())
-            .unwrap();
+        serde_json::from_str(&fs::read_to_string(out_dir.join("proof-links.json"))?)?;
     assert_eq!(
         proof_links["schema"].as_str(),
         Some("tokmd.handoff_proof_links.v1")
@@ -259,21 +269,25 @@ fn test_handoff_links_review_and_proof_artifacts() {
     assert!(
         proof_links["artifacts"]
             .as_array()
-            .unwrap()
+            .context("expected array")?
             .iter()
             .any(|entry| entry["name"] == "proof_plan" && entry["exists"] == true)
     );
     assert!(
         proof_links["artifacts"]
             .as_array()
-            .unwrap()
+            .context("expected array")?
             .iter()
             .any(|entry| entry["name"] == "proof_route" && entry["exists"] == true)
     );
 
     let manifest: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(out_dir.join("manifest.json")).unwrap()).unwrap();
-    let artifacts = manifest["artifacts"].as_array().unwrap();
+        serde_json::from_str(&fs::read_to_string(out_dir.join("manifest.json"))?)?;
+    let artifacts = manifest
+        .get("artifacts")
+        .context("missing artifacts")?
+        .as_array()
+        .context("expected an array")?;
     assert!(
         artifacts
             .iter()
@@ -285,7 +299,7 @@ fn test_handoff_links_review_and_proof_artifacts() {
             .any(|entry| entry["path"] == "proof-links.json")
     );
 
-    let work_order = fs::read_to_string(out_dir.join("work-order.md")).unwrap();
+    let work_order = fs::read_to_string(out_dir.join("work-order.md"))?;
     assert!(work_order.contains("review-links.json"));
     assert!(work_order.contains("proof-links.json"));
     assert!(!work_order.contains("Read `work-order.md`"));
@@ -324,7 +338,7 @@ fn test_handoff_links_review_and_proof_artifacts() {
             "## Agent Stop Conditions",
             "## Agent Guardrails",
         ],
-    );
+    )?;
     assert!(work_order.contains("Changed files to inspect first:"));
     assert!(work_order.contains("Review packet verifier: linked and ok."));
     assert!(work_order.contains("Run expected proof before claiming done:"));
@@ -386,14 +400,16 @@ fn test_handoff_links_review_and_proof_artifacts() {
             "Treat missing, stale, degraded, skipped, or unavailable evidence as work to resolve, not as passing proof."
         )
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_handoff_links_evidence_packet_review_priority() {
-    let dir = tempdir().unwrap();
+fn test_handoff_links_evidence_packet_review_priority() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_evidence_packet");
     let sensor_dir = dir.path().join("sensors").join("tokmd");
-    fs::create_dir_all(&sensor_dir).unwrap();
+    fs::create_dir_all(&sensor_dir)?;
 
     let evidence_packet = sensor_dir.join("manifest.json");
     fs::write(
@@ -437,8 +453,7 @@ fn test_handoff_links_evidence_packet_review_priority() {
             "tokmd evidence-packet --base origin/main --head HEAD src/runtime/api/MarkdownObject.rs"
           ]
         }"#,
-    )
-    .unwrap();
+    )?;
 
     let mut cmd = tokmd_cmd();
     cmd.arg("handoff")
@@ -449,10 +464,9 @@ fn test_handoff_links_evidence_packet_review_priority() {
         .assert()
         .success();
 
-    let packet_links: serde_json::Value = serde_json::from_str(
-        &fs::read_to_string(out_dir.join("evidence-packet-links.json")).unwrap(),
-    )
-    .unwrap();
+    let packet_links: serde_json::Value = serde_json::from_str(&fs::read_to_string(
+        out_dir.join("evidence-packet-links.json"),
+    )?)?;
     assert_eq!(
         packet_links["schema"].as_str(),
         Some("tokmd.handoff_evidence_packet_links.v1")
@@ -464,16 +478,16 @@ fn test_handoff_links_evidence_packet_review_priority() {
     );
 
     let manifest: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(out_dir.join("manifest.json")).unwrap()).unwrap();
+        serde_json::from_str(&fs::read_to_string(out_dir.join("manifest.json"))?)?;
     assert!(
         manifest["artifacts"]
             .as_array()
-            .unwrap()
+            .context("expected array")?
             .iter()
             .any(|entry| entry["path"] == "evidence-packet-links.json")
     );
 
-    let work_order = fs::read_to_string(out_dir.join("work-order.md")).unwrap();
+    let work_order = fs::read_to_string(out_dir.join("work-order.md"))?;
     assert!(work_order.contains("evidence-packet-links.json"));
     assert!(work_order.contains("Evidence packet manifest"));
     assert!(work_order.contains("Evidence packet: status=partial preset=bun-ub"));
@@ -488,17 +502,23 @@ fn test_handoff_links_evidence_packet_review_priority() {
     assert!(work_order.contains(
         "Stop before claiming complete review evidence until linked evidence packet warnings are acknowledged or resolved."
     ));
+
+    Ok(())
 }
 
 #[test]
-fn test_handoff_discovers_packet_local_proof_route() {
-    let dir = tempdir().unwrap();
+fn test_handoff_discovers_packet_local_proof_route() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_packet_route");
-    let review_dir = dir.path().join("review");
+    let review_dir = dir.path().join(if cfg!(unix) {
+        r"native\review"
+    } else {
+        "review"
+    });
     let packet_proof_dir = review_dir.join("proof");
-    fs::create_dir_all(&packet_proof_dir).unwrap();
+    fs::create_dir_all(&packet_proof_dir)?;
     let packet_route = packet_proof_dir.join("proof-pack-route.json");
-    fs::write(&packet_route, proof_route_json("packet_local_route")).unwrap();
+    fs::write(&packet_route, proof_route_json("packet_local_route"))?;
 
     let mut cmd = tokmd_cmd();
     cmd.arg("handoff")
@@ -510,11 +530,10 @@ fn test_handoff_discovers_packet_local_proof_route() {
         .success();
 
     let proof_links: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(out_dir.join("proof-links.json")).unwrap())
-            .unwrap();
-    assert_proof_route_link(&proof_links, &packet_route);
+        serde_json::from_str(&fs::read_to_string(out_dir.join("proof-links.json"))?)?;
+    assert_proof_route_link(&proof_links, &packet_route)?;
 
-    let work_order = fs::read_to_string(out_dir.join("work-order.md")).unwrap();
+    let work_order = fs::read_to_string(out_dir.join("work-order.md"))?;
     assert!(work_order.contains("packet_local_route"));
     assert!(work_order.contains(
         "Proof route: schema v5, 1 changed file(s), 1 routed, 0 unmatched, 0 skipped lane(s)"
@@ -522,24 +541,25 @@ fn test_handoff_discovers_packet_local_proof_route() {
     assert!(work_order.contains(
         "Treat proof routes as selection and skip-policy receipts, not execution proof."
     ));
+
+    Ok(())
 }
 
 #[test]
-fn test_handoff_explicit_proof_route_overrides_packet_local_route() {
-    let dir = tempdir().unwrap();
+fn test_handoff_explicit_proof_route_overrides_packet_local_route() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_explicit_route");
     let review_dir = dir.path().join("review");
     let packet_proof_dir = review_dir.join("proof");
     let proof_dir = dir.path().join("proof");
-    fs::create_dir_all(&packet_proof_dir).unwrap();
-    fs::create_dir_all(&proof_dir).unwrap();
+    fs::create_dir_all(&packet_proof_dir)?;
+    fs::create_dir_all(&proof_dir)?;
     fs::write(
         packet_proof_dir.join("proof-pack-route.json"),
         proof_route_json("packet_local_route"),
-    )
-    .unwrap();
+    )?;
     let explicit_route = proof_dir.join("proof-pack-route.json");
-    fs::write(&explicit_route, proof_route_json("explicit_route")).unwrap();
+    fs::write(&explicit_route, proof_route_json("explicit_route"))?;
 
     let mut cmd = tokmd_cmd();
     cmd.arg("handoff")
@@ -553,13 +573,14 @@ fn test_handoff_explicit_proof_route_overrides_packet_local_route() {
         .success();
 
     let proof_links: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(out_dir.join("proof-links.json")).unwrap())
-            .unwrap();
-    assert_proof_route_link(&proof_links, &explicit_route);
+        serde_json::from_str(&fs::read_to_string(out_dir.join("proof-links.json"))?)?;
+    assert_proof_route_link(&proof_links, &explicit_route)?;
 
-    let work_order = fs::read_to_string(out_dir.join("work-order.md")).unwrap();
+    let work_order = fs::read_to_string(out_dir.join("work-order.md"))?;
     assert!(work_order.contains("explicit_route"));
     assert!(!work_order.contains("packet_local_route"));
+
+    Ok(())
 }
 
 fn proof_route_json(surface: &str) -> String {
@@ -593,40 +614,48 @@ fn proof_route_json(surface: &str) -> String {
     )
 }
 
-fn assert_proof_route_link(proof_links: &serde_json::Value, proof_route: &Path) {
+fn assert_proof_route_link(
+    proof_links: &serde_json::Value,
+    proof_route: &Path,
+) -> anyhow::Result<()> {
     assert_eq!(
         proof_links["schema"].as_str(),
         Some("tokmd.handoff_proof_links.v1")
     );
-    let expected_path = proof_route.display().to_string().replace('\\', "/");
-    let route = proof_links["artifacts"]
+    // Proof links retain absolute roots. Only native separators become '/'.
+    let native = proof_route.to_str().context("proof route must be UTF-8")?;
+    let expected_path = if cfg!(windows) {
+        native.replace('\\', "/")
+    } else {
+        native.to_owned()
+    };
+    let route = proof_links
+        .get("artifacts")
+        .context("missing artifacts")?
         .as_array()
-        .unwrap()
+        .context("expected an array")?
         .iter()
-        .find(|entry| entry["name"] == "proof_route")
-        .expect("proof route link should be present");
+        .find(|entry| entry.get("name").and_then(serde_json::Value::as_str) == Some("proof_route"))
+        .context("proof route link should be present")?;
     assert_eq!(route["path"].as_str(), Some(expected_path.as_str()));
     assert_eq!(route["exists"].as_bool(), Some(true));
+
+    Ok(())
 }
 
-fn assert_sections_in_order(content: &str, sections: &[&str]) {
-    let mut previous = 0;
+fn assert_sections_in_order(mut content: &str, sections: &[&str]) -> anyhow::Result<()> {
     for section in sections {
-        let index = content[previous..]
-            .find(section)
-            .map(|offset| previous + offset)
-            .unwrap_or_else(|| panic!("missing section `{section}`"));
-        assert!(
-            index >= previous,
-            "section `{section}` appeared before the previous section"
-        );
-        previous = index;
+        let (_, rest) = content
+            .split_once(section)
+            .with_context(|| format!("missing or out-of-order section {section}"))?;
+        content = rest;
     }
+    Ok(())
 }
 
 #[test]
-fn test_handoff_intelligence_valid_json() {
-    let dir = tempdir().unwrap();
+fn test_handoff_intelligence_valid_json() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_intel");
 
     let mut cmd = tokmd_cmd();
@@ -636,9 +665,9 @@ fn test_handoff_intelligence_valid_json() {
         .assert()
         .success();
 
-    let intel_content = fs::read_to_string(out_dir.join("intelligence.json")).unwrap();
+    let intel_content = fs::read_to_string(out_dir.join("intelligence.json"))?;
     let parsed: serde_json::Value =
-        serde_json::from_str(&intel_content).expect("intelligence.json should be valid JSON");
+        serde_json::from_str(&intel_content).context("intelligence.json should be valid JSON")?;
 
     // Verify required fields
     assert!(parsed["tree"].is_string());
@@ -647,17 +676,19 @@ fn test_handoff_intelligence_valid_json() {
     assert!(parsed.get("schema_version").is_none());
     assert!(parsed.get("generated_at_ms").is_none());
     assert!(parsed.get("capabilities").is_none());
+
+    Ok(())
 }
 
 #[test]
-fn test_handoff_excludes_output_dir_from_scan() {
-    let dir = tempdir().unwrap();
+fn test_handoff_excludes_output_dir_from_scan() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let root = dir.path();
-    fs::write(root.join("main.rs"), "fn main() {}").unwrap();
+    fs::write(root.join("main.rs"), "fn main() {}")?;
 
     let out_dir = root.join(".handoff");
-    fs::create_dir_all(&out_dir).unwrap();
-    fs::write(out_dir.join("should_skip.rs"), "fn skip() {}").unwrap();
+    fs::create_dir_all(&out_dir)?;
+    fs::write(out_dir.join("should_skip.rs"), "fn skip() {}")?;
 
     let mut cmd = tokmd_cmd();
     cmd.current_dir(root);
@@ -669,24 +700,30 @@ fn test_handoff_excludes_output_dir_from_scan() {
         .assert()
         .success();
 
-    let manifest_content = fs::read_to_string(out_dir.join("manifest.json")).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&manifest_content).unwrap();
-    let excluded = parsed["excluded_paths"].as_array().unwrap();
+    let manifest_content = fs::read_to_string(out_dir.join("manifest.json"))?;
+    let parsed: serde_json::Value = serde_json::from_str(&manifest_content)?;
+    let excluded = parsed
+        .get("excluded_paths")
+        .context("missing excluded_paths")?
+        .as_array()
+        .context("expected an array")?;
     assert!(
         excluded.iter().any(|p| p["path"] == ".handoff"),
         "manifest should record output dir exclusion"
     );
 
-    let map_content = fs::read_to_string(out_dir.join("map.jsonl")).unwrap();
+    let map_content = fs::read_to_string(out_dir.join("map.jsonl"))?;
     assert!(
         !map_content.contains("should_skip.rs"),
         "map should not include files from output directory"
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_handoff_budget_enforcement() {
-    let dir = tempdir().unwrap();
+fn test_handoff_budget_enforcement() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_budget");
 
     let mut cmd = tokmd_cmd();
@@ -698,11 +735,19 @@ fn test_handoff_budget_enforcement() {
         .assert()
         .success();
 
-    let manifest_content = fs::read_to_string(out_dir.join("manifest.json")).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&manifest_content).unwrap();
+    let manifest_content = fs::read_to_string(out_dir.join("manifest.json"))?;
+    let parsed: serde_json::Value = serde_json::from_str(&manifest_content)?;
 
-    let budget = parsed["budget_tokens"].as_u64().unwrap();
-    let used = parsed["used_tokens"].as_u64().unwrap();
+    let budget = parsed
+        .get("budget_tokens")
+        .context("missing budget_tokens")?
+        .as_u64()
+        .context("expected an unsigned count")?;
+    let used = parsed
+        .get("used_tokens")
+        .context("missing used_tokens")?
+        .as_u64()
+        .context("expected an unsigned count")?;
 
     // Verify budget not exceeded
     assert!(
@@ -711,12 +756,14 @@ fn test_handoff_budget_enforcement() {
         used,
         budget
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_handoff_graceful_no_git() {
+fn test_handoff_graceful_no_git() -> anyhow::Result<()> {
     // Run with --no-git flag
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_no_git");
 
     let mut cmd = tokmd_cmd();
@@ -735,17 +782,26 @@ fn test_handoff_graceful_no_git() {
     assert!(out_dir.join("work-order.md").exists());
 
     // Verify capabilities show git as skipped
-    let manifest_content = fs::read_to_string(out_dir.join("manifest.json")).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&manifest_content).unwrap();
+    let manifest_content = fs::read_to_string(out_dir.join("manifest.json"))?;
+    let parsed: serde_json::Value = serde_json::from_str(&manifest_content)?;
 
-    let caps = parsed["capabilities"].as_array().unwrap();
-    let git_cap = caps.iter().find(|c| c["name"] == "git").unwrap();
+    let caps = parsed
+        .get("capabilities")
+        .context("missing capabilities")?
+        .as_array()
+        .context("expected an array")?;
+    let git_cap = caps
+        .iter()
+        .find(|c| c.get("name").and_then(serde_json::Value::as_str) == Some("git"))
+        .context("missing expected row")?;
     assert_eq!(git_cap["status"], "skipped");
+
+    Ok(())
 }
 
 #[test]
-fn test_handoff_directory_already_exists_without_force() {
-    let dir = tempdir().unwrap();
+fn test_handoff_directory_already_exists_without_force() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_exists");
 
     // First run - should succeed
@@ -764,11 +820,13 @@ fn test_handoff_directory_already_exists_without_force() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("not empty").or(predicate::str::contains("--force")));
+
+    Ok(())
 }
 
 #[test]
-fn test_handoff_force_overwrites() {
-    let dir = tempdir().unwrap();
+fn test_handoff_force_overwrites() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_force");
 
     // First run
@@ -787,11 +845,13 @@ fn test_handoff_force_overwrites() {
         .arg("--force")
         .assert()
         .success();
+
+    Ok(())
 }
 
 #[test]
-fn test_handoff_preset_minimal() {
-    let dir = tempdir().unwrap();
+fn test_handoff_preset_minimal() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_minimal");
 
     let mut cmd = tokmd_cmd();
@@ -803,18 +863,20 @@ fn test_handoff_preset_minimal() {
         .assert()
         .success();
 
-    let intel_content = fs::read_to_string(out_dir.join("intelligence.json")).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&intel_content).unwrap();
+    let intel_content = fs::read_to_string(out_dir.join("intelligence.json"))?;
+    let parsed: serde_json::Value = serde_json::from_str(&intel_content)?;
 
     // Minimal preset should have tree but not complexity or derived
     assert!(parsed["tree"].is_string());
     assert!(parsed["complexity"].is_null());
     assert!(parsed["derived"].is_null());
+
+    Ok(())
 }
 
 #[test]
-fn test_handoff_preset_standard() {
-    let dir = tempdir().unwrap();
+fn test_handoff_preset_standard() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_standard");
 
     let mut cmd = tokmd_cmd();
@@ -826,18 +888,20 @@ fn test_handoff_preset_standard() {
         .assert()
         .success();
 
-    let intel_content = fs::read_to_string(out_dir.join("intelligence.json")).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&intel_content).unwrap();
+    let intel_content = fs::read_to_string(out_dir.join("intelligence.json"))?;
+    let parsed: serde_json::Value = serde_json::from_str(&intel_content)?;
 
     // Standard preset should have tree, complexity, and derived
     assert!(parsed["tree"].is_string());
     assert!(parsed["complexity"].is_object());
     assert!(parsed["derived"].is_object());
+
+    Ok(())
 }
 
 #[test]
-fn test_handoff_map_jsonl_format() {
-    let dir = tempdir().unwrap();
+fn test_handoff_map_jsonl_format() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_map");
 
     let mut cmd = tokmd_cmd();
@@ -847,21 +911,18 @@ fn test_handoff_map_jsonl_format() {
         .assert()
         .success();
 
-    let map_content = fs::read_to_string(out_dir.join("map.jsonl")).unwrap();
-
-    // Each line should be valid JSON
-    for line in map_content.lines() {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let _parsed: serde_json::Value = serde_json::from_str(line)
-            .unwrap_or_else(|e| panic!("Invalid JSON line: {}\nLine: {}", e, line));
-    }
+    let map = fs::read_to_string(out_dir.join("map.jsonl"))?;
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(out_dir.join("manifest.json"))?)?;
+    let paths = selection::selected(&manifest, false)?;
+    assert_eq!(manifest["total_files"], paths.len() as u64);
+    handoff_map::check(&map, &paths.iter().map(String::as_str).collect::<Vec<_>>())?;
+    Ok(())
 }
 
 #[test]
-fn test_handoff_code_txt_has_content() {
-    let dir = tempdir().unwrap();
+fn test_handoff_code_txt_has_content() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_code");
 
     let mut cmd = tokmd_cmd();
@@ -871,18 +932,20 @@ fn test_handoff_code_txt_has_content() {
         .assert()
         .success();
 
-    let code_content = fs::read_to_string(out_dir.join("code.txt")).unwrap();
+    let code_content = fs::read_to_string(out_dir.join("code.txt"))?;
 
     // code.txt should have file markers
     assert!(
         code_content.contains("// ==="),
         "code.txt should contain file markers"
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_handoff_compress_strips_blanks() {
-    let dir = tempdir().unwrap();
+fn test_handoff_compress_strips_blanks() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir_normal = dir.path().join("handoff_normal");
     let out_dir_compress = dir.path().join("handoff_compress");
 
@@ -903,10 +966,13 @@ fn test_handoff_compress_strips_blanks() {
         .assert()
         .success();
 
-    let normal_size = fs::metadata(out_dir_normal.join("code.txt")).unwrap().len();
-    let compress_size = fs::metadata(out_dir_compress.join("code.txt"))
-        .unwrap()
-        .len();
+    for root in [&out_dir_normal, &out_dir_compress] {
+        let text = fs::read_to_string(root.join("code.txt"))?;
+        assert!(text.contains("// === src/main.rs ==="));
+        assert!(text.contains("Hello, world!"));
+    }
+    let normal_size = fs::metadata(out_dir_normal.join("code.txt"))?.len();
+    let compress_size = fs::metadata(out_dir_compress.join("code.txt"))?.len();
 
     // Compressed should be smaller or equal (depends on blank line count in source)
     assert!(
@@ -915,11 +981,13 @@ fn test_handoff_compress_strips_blanks() {
         compress_size,
         normal_size
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_handoff_strategy_greedy() {
-    let dir = tempdir().unwrap();
+fn test_handoff_strategy_greedy() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_greedy");
 
     let mut cmd = tokmd_cmd();
@@ -931,15 +999,17 @@ fn test_handoff_strategy_greedy() {
         .assert()
         .success();
 
-    let manifest_content = fs::read_to_string(out_dir.join("manifest.json")).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&manifest_content).unwrap();
+    let manifest_content = fs::read_to_string(out_dir.join("manifest.json"))?;
+    let parsed: serde_json::Value = serde_json::from_str(&manifest_content)?;
 
     assert_eq!(parsed["strategy"].as_str(), Some("greedy"));
+
+    Ok(())
 }
 
 #[test]
-fn test_handoff_strategy_spread() {
-    let dir = tempdir().unwrap();
+fn test_handoff_strategy_spread() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("handoff_spread");
 
     let mut cmd = tokmd_cmd();
@@ -951,8 +1021,64 @@ fn test_handoff_strategy_spread() {
         .assert()
         .success();
 
-    let manifest_content = fs::read_to_string(out_dir.join("manifest.json")).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&manifest_content).unwrap();
+    let manifest_content = fs::read_to_string(out_dir.join("manifest.json"))?;
+    let parsed: serde_json::Value = serde_json::from_str(&manifest_content)?;
 
     assert_eq!(parsed["strategy"].as_str(), Some("spread"));
+
+    Ok(())
+}
+
+#[test]
+fn handoff_map_keeps_unselected_parents_while_code_respects_the_budget() -> anyhow::Result<()> {
+    let temp = tempdir()?;
+    let input = temp.path().join("input");
+    fs::create_dir_all(input.join(".git"))?;
+    for name in ["a", "b", "c"] {
+        fs::write(
+            input.join(format!("{name}.rs")),
+            format!("fn {name}() {{}}\n"),
+        )?;
+    }
+    for (budget, expected) in [(20_u64, "ab"), (100, "abc")] {
+        let output = temp.path().join(budget.to_string());
+        Command::from_std(receipt_cmd::command(&input))
+            .args([
+                "handoff",
+                "--no-git",
+                "--rank-by",
+                "code",
+                "--strategy",
+                "greedy",
+                "--max-file-pct",
+                "1",
+                "--budget",
+            ])
+            .arg(budget.to_string())
+            .arg("--out-dir")
+            .arg(&output)
+            .assert()
+            .success();
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&fs::read(output.join("manifest.json"))?)?;
+        let map = fs::read_to_string(output.join("map.jsonl"))?;
+        handoff_map::check(&map, &["a.rs", "b.rs", "c.rs"])?;
+        assert_eq!(manifest["total_files"], 3);
+        assert_eq!(manifest["budget_tokens"], budget);
+        assert_eq!(manifest["bundled_files"], expected.len() as u64);
+        assert_eq!(manifest["used_tokens"], (expected.len() * 10) as u64);
+        let selected = manifest
+            .get("included_files")
+            .and_then(serde_json::Value::as_array)
+            .context("missing selected files")?;
+        assert_eq!(selected.len(), expected.len());
+        let mut payload = String::new();
+        for (row, name) in selected.iter().zip(expected.chars()) {
+            assert_eq!(row["path"], format!("{name}.rs"));
+            assert_eq!(row["tokens"], 10);
+            payload.push_str(&format!("// === {name}.rs ===\nfn {name}() {{}}\n\n"));
+        }
+        assert_eq!(fs::read_to_string(output.join("code.txt"))?, payload);
+    }
+    Ok(())
 }

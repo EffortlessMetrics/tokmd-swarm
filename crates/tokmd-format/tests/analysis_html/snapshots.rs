@@ -4,6 +4,7 @@
 //! unintentional changes to the HTML template or rendering logic are detected.
 //! Timestamps are redacted for determinism.
 
+use anyhow::Context as _;
 use tokmd_analysis_types::*;
 use tokmd_format::analysis::html::render;
 
@@ -206,11 +207,13 @@ fn redact_timestamp(html: &str) -> String {
     while let Some(pos) = result.find(" UTC") {
         // Walk back to find the start of the timestamp (19 chars: "YYYY-MM-DD HH:MM:SS")
         if pos >= 19 {
-            let candidate = &result[pos - 19..pos + 4]; // "YYYY-MM-DD HH:MM:SS UTC"
+            let Some(candidate) = result.get(pos - 19..pos + 4) else {
+                break;
+            }; // "YYYY-MM-DD HH:MM:SS UTC"
             if candidate.len() == 23
-                && candidate.as_bytes()[4] == b'-'
-                && candidate.as_bytes()[7] == b'-'
-                && candidate.as_bytes()[10] == b' '
+                && candidate.as_bytes().get(4) == Some(&b'-')
+                && candidate.as_bytes().get(7) == Some(&b'-')
+                && candidate.as_bytes().get(10) == Some(&b' ')
             {
                 result.replace_range(pos - 19..pos + 4, "[TIMESTAMP]");
                 continue;
@@ -234,36 +237,34 @@ fn table_sort_uses_code_point_comparison() {
 // ── Snapshot: Empty receipt ──────────────────────────────────────────
 
 #[test]
-fn snapshot_empty_receipt_metrics_section() {
+fn snapshot_empty_receipt_metrics_section() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
     let html = render(&receipt);
     let html = redact_timestamp(&html);
 
-    // Snapshot just the metrics cards region (empty)
-    // Extract a focused slice around the metrics grid
-    let metrics_start = html.find("metrics-grid").unwrap_or(0);
-    let metrics_end = html[metrics_start..]
-        .find("</div>")
-        .map(|i| metrics_start + i + 6)
-        .unwrap_or(metrics_start + 200);
-    let section = &html[metrics_start..metrics_end.min(html.len())];
+    crate::check_metrics(&html, &[])?;
+    // Retain the existing snapshot of the stylesheet and redacted header.
+    let start = html
+        .find(".metrics-grid")
+        .map(|p| p + 1)
+        .context("missing metrics grid")?;
+    let grid = html.get(start..).context("invalid metrics offset")?;
+    let end = grid.find("</div>").context("missing end of metric card")? + "</div>".len();
+    let section = grid.get(..end).context("invalid metric card boundary")?;
 
     insta::assert_snapshot!("empty_receipt_metrics", section);
+    Ok(())
 }
 
 #[test]
-fn snapshot_empty_receipt_json() {
+fn snapshot_empty_receipt_json() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
     let html = render(&receipt);
 
     // Extract the REPORT_DATA JSON
-    if let Some(start) = html.find("const REPORT_DATA =") {
-        let json_start = start + "const REPORT_DATA =".len();
-        if let Some(end) = html[json_start..].find(';') {
-            let json_section = html[json_start..json_start + end].trim();
-            insta::assert_snapshot!("empty_receipt_json", json_section);
-        }
-    }
+    let json_section = crate::report_json(&html)?;
+    insta::assert_snapshot!("empty_receipt_json", json_section);
+    Ok(())
 }
 
 // ── Snapshot: Single file receipt ───────────────────────────────────
@@ -288,24 +289,17 @@ fn snapshot_single_file_table_rows() {
 }
 
 #[test]
-fn snapshot_single_file_json_data() {
+fn snapshot_single_file_json_data() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let files = vec![make_file_row("src/main.rs", "src", "Rust", 250)];
     receipt.derived = Some(derived_with_files(files));
 
     let html = render(&receipt);
 
-    if let Some(start) = html.find("const REPORT_DATA =") {
-        let json_start = start + "const REPORT_DATA =".len();
-        if let Some(end) = html[json_start..].find(';') {
-            let json_str = html[json_start..json_start + end].trim();
-            // Pretty-print the JSON for readable snapshot
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(json_str) {
-                let pretty = serde_json::to_string_pretty(&val).unwrap();
-                insta::assert_snapshot!("single_file_json_data", pretty);
-            }
-        }
-    }
+    let val: serde_json::Value = serde_json::from_str(crate::report_json(&html)?)?;
+    let pretty = serde_json::to_string_pretty(&val)?;
+    insta::assert_snapshot!("single_file_json_data", pretty);
+    Ok(())
 }
 
 // ── Snapshot: Multi-language receipt ─────────────────────────────────

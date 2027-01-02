@@ -1,17 +1,18 @@
 // BDD-style scenario tests for analysis_explain module
 
+use super::required_lookup;
 use crate::analysis_explain::{catalog, lookup};
 
 // ── Scenario: Lookup by canonical key ────────────────────────────────
 
 #[test]
-fn given_canonical_key_when_lookup_then_returns_explanation() {
+fn given_canonical_key_when_lookup_then_returns_explanation() -> anyhow::Result<()> {
     let result = lookup("doc_density");
     assert!(
         result.is_some(),
         "canonical key 'doc_density' should resolve"
     );
-    let text = result.unwrap();
+    let text = result.ok_or_else(|| anyhow::anyhow!("metric lookup should succeed"))?;
     assert!(
         text.starts_with("doc_density:"),
         "explanation should start with the canonical key"
@@ -20,10 +21,11 @@ fn given_canonical_key_when_lookup_then_returns_explanation() {
         text.contains("comment"),
         "doc_density explanation should mention comments"
     );
+    Ok(())
 }
 
 #[test]
-fn given_key_metrics_when_lookup_then_mentions_core_concepts() {
+fn given_key_metrics_when_lookup_then_mentions_core_concepts() -> anyhow::Result<()> {
     let cases = [
         ("whitespace_ratio", "blank lines"),
         ("test_density", "test files"),
@@ -42,16 +44,17 @@ fn given_key_metrics_when_lookup_then_mentions_core_concepts() {
     ];
 
     for (key, concept) in cases {
-        let text = lookup(key).expect("key should resolve");
+        let text = required_lookup(key)?;
         assert!(
             text.contains(concept),
             "explanation for '{key}' should mention '{concept}', got: {text}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn given_every_canonical_key_when_lookup_then_all_resolve() {
+fn given_every_canonical_key_when_lookup_then_all_resolve() -> anyhow::Result<()> {
     let canonical_keys = [
         "doc_density",
         "whitespace_ratio",
@@ -85,18 +88,19 @@ fn given_every_canonical_key_when_lookup_then_all_resolve() {
     for key in canonical_keys {
         let result = lookup(key);
         assert!(result.is_some(), "canonical key '{key}' should resolve");
-        let text = result.unwrap();
+        let text = result.ok_or_else(|| anyhow::anyhow!("metric lookup should succeed"))?;
         assert!(
             text.starts_with(&format!("{key}:")),
             "explanation for '{key}' should start with '{key}:'"
         );
     }
+    Ok(())
 }
 
 // ── Scenario: Lookup by alias ────────────────────────────────────────
 
 #[test]
-fn given_alias_when_lookup_then_returns_canonical_explanation() {
+fn given_alias_when_lookup_then_returns_canonical_explanation() -> anyhow::Result<()> {
     let aliases_to_canonical = [
         ("documentation_density", "doc_density"),
         ("docs", "doc_density"),
@@ -137,12 +141,13 @@ fn given_alias_when_lookup_then_returns_canonical_explanation() {
     for (alias, expected_canonical) in aliases_to_canonical {
         let result = lookup(alias);
         assert!(result.is_some(), "alias '{alias}' should resolve");
-        let text = result.unwrap();
+        let text = result.ok_or_else(|| anyhow::anyhow!("metric lookup should succeed"))?;
         assert!(
             text.starts_with(&format!("{expected_canonical}:")),
             "alias '{alias}' should resolve to canonical '{expected_canonical}', got: {text}"
         );
     }
+    Ok(())
 }
 
 // ── Scenario: Normalization variants ─────────────────────────────────
@@ -310,7 +315,8 @@ fn given_catalog_when_called_then_does_not_list_aliases() {
 // ── Scenario: Explanation format consistency ─────────────────────────
 
 #[test]
-fn given_any_lookup_when_resolved_then_format_is_canonical_colon_space_summary() {
+fn given_any_lookup_when_resolved_then_format_is_canonical_colon_space_summary()
+-> anyhow::Result<()> {
     let canonical_keys = [
         "doc_density",
         "gini",
@@ -319,7 +325,7 @@ fn given_any_lookup_when_resolved_then_format_is_canonical_colon_space_summary()
         "context_window_fit",
     ];
     for key in canonical_keys {
-        let text = lookup(key).unwrap();
+        let text = required_lookup(key)?;
         let parts: Vec<&str> = text.splitn(2, ": ").collect();
         assert_eq!(
             parts.len(),
@@ -332,14 +338,16 @@ fn given_any_lookup_when_resolved_then_format_is_canonical_colon_space_summary()
             "summary for '{key}' should not be empty"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn given_alias_lookup_when_resolved_then_uses_canonical_prefix() {
+fn given_alias_lookup_when_resolved_then_uses_canonical_prefix() -> anyhow::Result<()> {
     // When looking up via alias, the output key should be the canonical name
-    let text = lookup("mi").unwrap();
+    let text = required_lookup("mi")?;
     assert!(text.starts_with("maintainability_index:"));
 
-    let text = lookup("churn").unwrap();
+    let text = required_lookup("churn")?;
     assert!(text.starts_with("predictive_churn:"));
+    Ok(())
 }

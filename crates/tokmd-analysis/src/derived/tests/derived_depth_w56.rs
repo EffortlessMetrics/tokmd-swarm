@@ -2,6 +2,7 @@
 
 use crate::cocomo81_core::{COCOMO81_COEFFICIENTS, cocomo81_effort_pm};
 use crate::derived::derive_report;
+use anyhow::Context;
 use tokmd_scan::round_f64;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
@@ -88,63 +89,82 @@ fn single_file_distribution() {
 // ───────────────────── COCOMO ─────────────────────
 
 #[test]
-fn cocomo_present_for_nonzero_code() {
+fn cocomo_present_for_nonzero_code() -> anyhow::Result<()> {
     let export = make_export(vec![make_row("src/lib.rs", "Rust", 1000, 100, 50)]);
     let report = derive_report(&export, None);
-    let cocomo = report.cocomo.unwrap();
+    let cocomo = report.cocomo.context("missing COCOMO estimate")?;
     assert_eq!(cocomo.mode, "organic");
     assert_eq!(cocomo.kloc, 1.0);
     assert!(cocomo.effort_pm > 0.0);
     assert!(cocomo.duration_months > 0.0);
     assert!(cocomo.staff > 0.0);
+    Ok(())
 }
 
 #[test]
-fn cocomo_kloc_scales_linearly() {
+fn cocomo_kloc_scales_linearly() -> anyhow::Result<()> {
     let export_1k = make_export(vec![make_row("a.rs", "Rust", 1000, 0, 0)]);
     let export_10k = make_export(vec![make_row("a.rs", "Rust", 10000, 0, 0)]);
-    let c1 = derive_report(&export_1k, None).cocomo.unwrap();
-    let c10 = derive_report(&export_10k, None).cocomo.unwrap();
+    let c1 = derive_report(&export_1k, None)
+        .cocomo
+        .context("missing COCOMO estimate")?;
+    let c10 = derive_report(&export_10k, None)
+        .cocomo
+        .context("missing COCOMO estimate")?;
     assert_eq!(c1.kloc, 1.0);
     assert_eq!(c10.kloc, 10.0);
+    Ok(())
 }
 
 #[test]
-fn cocomo_effort_increases_with_code() {
+fn cocomo_effort_increases_with_code() -> anyhow::Result<()> {
     let small = make_export(vec![make_row("a.rs", "Rust", 1000, 0, 0)]);
     let big = make_export(vec![make_row("a.rs", "Rust", 50000, 0, 0)]);
-    let cs = derive_report(&small, None).cocomo.unwrap();
-    let cb = derive_report(&big, None).cocomo.unwrap();
+    let cs = derive_report(&small, None)
+        .cocomo
+        .context("missing COCOMO estimate")?;
+    let cb = derive_report(&big, None)
+        .cocomo
+        .context("missing COCOMO estimate")?;
     assert!(cb.effort_pm > cs.effort_pm);
     assert!(cb.duration_months > cs.duration_months);
+    Ok(())
 }
 
 #[test]
-fn cocomo_organic_constants() {
+fn cocomo_organic_constants() -> anyhow::Result<()> {
     let export = make_export(vec![make_row("a.rs", "Rust", 1000, 0, 0)]);
-    let cocomo = derive_report(&export, None).cocomo.unwrap();
+    let cocomo = derive_report(&export, None)
+        .cocomo
+        .context("missing COCOMO estimate")?;
     assert_eq!(cocomo.a, 2.4);
     assert_eq!(cocomo.b, 1.05);
     assert_eq!(cocomo.c, 2.5);
     assert_eq!(cocomo.d, 0.38);
+    Ok(())
 }
 
 #[test]
-fn cocomo_formula_verification() {
+fn cocomo_formula_verification() -> anyhow::Result<()> {
     let export = make_export(vec![make_row("a.rs", "Rust", 5000, 0, 0)]);
-    let cocomo = derive_report(&export, None).cocomo.unwrap();
+    let cocomo = derive_report(&export, None)
+        .cocomo
+        .context("missing COCOMO estimate")?;
     let kloc = 5.0_f64;
     let expected_effort = 2.4 * kloc.powf(1.05);
     let expected_duration = 2.5 * expected_effort.powf(0.38);
     // Allow small rounding difference
     assert!((cocomo.effort_pm - expected_effort).abs() < 0.1);
     assert!((cocomo.duration_months - expected_duration).abs() < 0.1);
+    Ok(())
 }
 
 #[test]
-fn cocomo_receipt_matches_shared_cocomo81_model() {
+fn cocomo_receipt_matches_shared_cocomo81_model() -> anyhow::Result<()> {
     let export = make_export(vec![make_row("a.rs", "Rust", 12_345, 0, 0)]);
-    let cocomo = derive_report(&export, None).cocomo.unwrap();
+    let cocomo = derive_report(&export, None)
+        .cocomo
+        .context("missing COCOMO estimate")?;
     let kloc = 12.345_f64;
     let (a, b, c, d) = COCOMO81_COEFFICIENTS;
     let (effort, duration, staff, _) = cocomo81_effort_pm(kloc);
@@ -155,6 +175,7 @@ fn cocomo_receipt_matches_shared_cocomo81_model() {
     assert_eq!(cocomo.duration_months, round_f64(duration, 2));
     assert_eq!(cocomo.staff, round_f64(staff, 2));
     assert_eq!((cocomo.a, cocomo.b, cocomo.c, cocomo.d), (a, b, c, d));
+    Ok(())
 }
 
 // ───────────────────── doc density ─────────────────────
@@ -220,30 +241,33 @@ fn context_window_none_when_not_requested() {
 }
 
 #[test]
-fn context_window_fits_when_small() {
+fn context_window_fits_when_small() -> anyhow::Result<()> {
     let export = make_export(vec![make_row("a.rs", "Rust", 100, 0, 0)]);
     let report = derive_report(&export, Some(100_000));
-    let cw = report.context_window.unwrap();
+    let cw = report.context_window.context("missing context window")?;
     assert!(cw.fits);
     assert_eq!(cw.window_tokens, 100_000);
     assert_eq!(cw.total_tokens, 500); // 100 lines * 5 tokens
+    Ok(())
 }
 
 #[test]
-fn context_window_does_not_fit() {
+fn context_window_does_not_fit() -> anyhow::Result<()> {
     let export = make_export(vec![make_row("a.rs", "Rust", 10000, 0, 0)]);
     let report = derive_report(&export, Some(100));
-    let cw = report.context_window.unwrap();
+    let cw = report.context_window.context("missing context window")?;
     assert!(!cw.fits);
     assert!(cw.pct > 1.0);
+    Ok(())
 }
 
 #[test]
-fn context_window_zero_window() {
+fn context_window_zero_window() -> anyhow::Result<()> {
     let export = make_export(vec![make_row("a.rs", "Rust", 100, 0, 0)]);
     let report = derive_report(&export, Some(0));
-    let cw = report.context_window.unwrap();
+    let cw = report.context_window.context("missing context window")?;
     assert_eq!(cw.pct, 0.0);
+    Ok(())
 }
 
 // ───────────────────── distribution ─────────────────────
@@ -357,7 +381,7 @@ fn polyglot_multiple_languages() {
 // ───────────────────── determinism ─────────────────────
 
 #[test]
-fn derive_report_deterministic() {
+fn derive_report_deterministic() -> anyhow::Result<()> {
     let export = make_export(vec![
         make_row("src/a.rs", "Rust", 100, 20, 10),
         make_row("src/b.py", "Python", 50, 30, 5),
@@ -368,9 +392,10 @@ fn derive_report_deterministic() {
     assert_eq!(r1.totals.comments, r2.totals.comments);
     assert_eq!(r1.distribution.gini, r2.distribution.gini);
     assert_eq!(r1.polyglot.entropy, r2.polyglot.entropy);
-    let c1 = r1.cocomo.unwrap();
-    let c2 = r2.cocomo.unwrap();
+    let c1 = r1.cocomo.context("missing COCOMO estimate")?;
+    let c2 = r2.cocomo.context("missing COCOMO estimate")?;
     assert_eq!(c1.effort_pm, c2.effort_pm);
+    Ok(())
 }
 
 // ───────────────────── integrity ─────────────────────

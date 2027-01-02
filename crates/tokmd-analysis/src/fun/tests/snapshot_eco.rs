@@ -139,48 +139,54 @@ fn derived_with_bytes(bytes: usize) -> DerivedReport {
 
 // Grade A: <= 1 MB
 #[test]
-fn snapshot_eco_grade_a() {
+fn snapshot_eco_grade_a() -> anyhow::Result<()> {
     let report = build_fun_report(&derived_with_bytes(500_000));
-    let json = serde_json::to_string_pretty(&report).unwrap();
+    let json = serde_json::to_string_pretty(&report)?;
     insta::assert_snapshot!("eco_grade_a", json);
+    Ok(())
 }
 
 // Grade B: <= 10 MB
 #[test]
-fn snapshot_eco_grade_b() {
+fn snapshot_eco_grade_b() -> anyhow::Result<()> {
     let report = build_fun_report(&derived_with_bytes(5 * 1024 * 1024));
-    let json = serde_json::to_string_pretty(&report).unwrap();
+    let json = serde_json::to_string_pretty(&report)?;
     insta::assert_snapshot!("eco_grade_b", json);
+    Ok(())
 }
 
 // Grade C: <= 50 MB
 #[test]
-fn snapshot_eco_grade_c() {
+fn snapshot_eco_grade_c() -> anyhow::Result<()> {
     let report = build_fun_report(&derived_with_bytes(25 * 1024 * 1024));
-    let json = serde_json::to_string_pretty(&report).unwrap();
+    let json = serde_json::to_string_pretty(&report)?;
     insta::assert_snapshot!("eco_grade_c", json);
+    Ok(())
 }
 
 // Grade D: <= 200 MB
 #[test]
-fn snapshot_eco_grade_d() {
+fn snapshot_eco_grade_d() -> anyhow::Result<()> {
     let report = build_fun_report(&derived_with_bytes(100 * 1024 * 1024));
-    let json = serde_json::to_string_pretty(&report).unwrap();
+    let json = serde_json::to_string_pretty(&report)?;
     insta::assert_snapshot!("eco_grade_d", json);
+    Ok(())
 }
 
 // Grade E: > 200 MB
 #[test]
-fn snapshot_eco_grade_e() {
+fn snapshot_eco_grade_e() -> anyhow::Result<()> {
     let report = build_fun_report(&derived_with_bytes(300 * 1024 * 1024));
-    let json = serde_json::to_string_pretty(&report).unwrap();
+    let json = serde_json::to_string_pretty(&report)?;
     insta::assert_snapshot!("eco_grade_e", json);
+    Ok(())
 }
 
 // Edge case: zero bytes
 #[test]
-fn snapshot_eco_zero_bytes() {
+fn snapshot_eco_zero_bytes() -> anyhow::Result<()> {
     let report = build_fun_report(&derived_with_bytes(0));
-    let json = serde_json::to_string_pretty(&report).unwrap();
+    let json = serde_json::to_string_pretty(&report)?;
     insta::assert_snapshot!("eco_zero_bytes", json);
+    Ok(())
 }

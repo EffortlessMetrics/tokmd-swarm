@@ -7,14 +7,19 @@
 //! markdown headers, schema_version presence, and flag interactions.
 
 mod common;
+#[path = "support/export_jsonl.rs"]
+mod export_jsonl;
+#[path = "support/fixture_export.rs"]
+mod fixture_export;
 
+use anyhow::Context;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
 use assert_cmd::Command;
 use serde_json::Value;
 
 fn tokmd_cmd() -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(common::fixture_root());
-    cmd
+    Command::from_std(receipt_cmd::command(common::fixture_root()))
 }
 
 // ===========================================================================
@@ -22,30 +27,34 @@ fn tokmd_cmd() -> Command {
 // ===========================================================================
 
 #[test]
-fn lang_md_exits_zero_and_nonempty() {
+fn lang_md_exits_zero_and_nonempty() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "md"])
         .output()
-        .expect("lang --format md");
+        .context("lang --format md")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(!stdout.trim().is_empty(), "md output must not be empty");
+
+    Ok(())
 }
 
 #[test]
-fn lang_md_contains_markdown_headers() {
+fn lang_md_contains_markdown_headers() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "md"])
         .output()
-        .expect("lang --format md");
+        .context("lang --format md")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(
         stdout.contains('#') || stdout.contains('|'),
         "md output should contain markdown headers or table pipes"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -53,30 +62,34 @@ fn lang_md_contains_markdown_headers() {
 // ===========================================================================
 
 #[test]
-fn lang_tsv_exits_zero_and_nonempty() {
+fn lang_tsv_exits_zero_and_nonempty() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "tsv"])
         .output()
-        .expect("lang --format tsv");
+        .context("lang --format tsv")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(!stdout.trim().is_empty(), "tsv output must not be empty");
+
+    Ok(())
 }
 
 #[test]
-fn lang_tsv_has_tab_characters() {
+fn lang_tsv_has_tab_characters() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "tsv"])
         .output()
-        .expect("lang --format tsv");
+        .context("lang --format tsv")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(
         stdout.contains('\t'),
         "tsv output must contain tab characters"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -84,43 +97,49 @@ fn lang_tsv_has_tab_characters() {
 // ===========================================================================
 
 #[test]
-fn lang_json_exits_zero_and_valid() {
+fn lang_json_exits_zero_and_valid() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json"])
         .output()
-        .expect("lang --format json");
+        .context("lang --format json")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
+    let json: Value = serde_json::from_slice(&output.stdout).context("valid JSON")?;
     assert!(json.is_object(), "JSON output must be an object");
+
+    Ok(())
 }
 
 #[test]
-fn lang_json_has_schema_version() {
+fn lang_json_has_schema_version() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json"])
         .output()
-        .expect("lang --format json");
+        .context("lang --format json")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(
         json["schema_version"].is_number(),
         "lang JSON must include schema_version"
     );
+
+    Ok(())
 }
 
 #[test]
-fn lang_json_has_rows_and_total() {
+fn lang_json_has_rows_and_total() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json"])
         .output()
-        .expect("lang --format json");
+        .context("lang --format json")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["rows"].is_array(), "must have rows array");
     assert!(json["total"].is_object(), "must have total object");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -128,30 +147,34 @@ fn lang_json_has_rows_and_total() {
 // ===========================================================================
 
 #[test]
-fn module_md_exits_zero_and_nonempty() {
+fn module_md_exits_zero_and_nonempty() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "md"])
         .output()
-        .expect("module --format md");
+        .context("module --format md")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(!stdout.trim().is_empty(), "md output must not be empty");
+
+    Ok(())
 }
 
 #[test]
-fn module_md_contains_markdown_elements() {
+fn module_md_contains_markdown_elements() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "md"])
         .output()
-        .expect("module --format md");
+        .context("module --format md")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(
         stdout.contains('#') || stdout.contains('|'),
         "module md should contain markdown headers or table pipes"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -159,30 +182,34 @@ fn module_md_contains_markdown_elements() {
 // ===========================================================================
 
 #[test]
-fn module_tsv_exits_zero_and_nonempty() {
+fn module_tsv_exits_zero_and_nonempty() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "tsv"])
         .output()
-        .expect("module --format tsv");
+        .context("module --format tsv")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(!stdout.trim().is_empty(), "tsv output must not be empty");
+
+    Ok(())
 }
 
 #[test]
-fn module_tsv_has_tab_characters() {
+fn module_tsv_has_tab_characters() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "tsv"])
         .output()
-        .expect("module --format tsv");
+        .context("module --format tsv")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(
         stdout.contains('\t'),
         "module tsv must contain tab characters"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -190,46 +217,56 @@ fn module_tsv_has_tab_characters() {
 // ===========================================================================
 
 #[test]
-fn module_json_exits_zero_and_valid() {
+fn module_json_exits_zero_and_valid() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("module --format json");
+        .context("module --format json")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
+    let json: Value = serde_json::from_slice(&output.stdout).context("valid JSON")?;
     assert_eq!(json["mode"], "module");
+
+    Ok(())
 }
 
 #[test]
-fn module_json_has_schema_version() {
+fn module_json_has_schema_version() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("module --format json");
+        .context("module --format json")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(
         json["schema_version"].is_number(),
         "module JSON must include schema_version"
     );
+
+    Ok(())
 }
 
 #[test]
-fn module_json_rows_have_module_field() {
+fn module_json_rows_have_module_field() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("module --format json");
+        .context("module --format json")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let rows = json["rows"].as_array().expect("rows is array");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows is array")?;
     assert!(!rows.is_empty(), "module should have at least one row");
     for row in rows {
         assert!(row["module"].is_string(), "each row must have module field");
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -237,43 +274,49 @@ fn module_json_rows_have_module_field() {
 // ===========================================================================
 
 #[test]
-fn export_csv_exits_zero_and_nonempty() {
+fn export_csv_exits_zero_and_nonempty() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "csv"])
         .output()
-        .expect("export --format csv");
+        .context("export --format csv")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(!stdout.trim().is_empty(), "csv output must not be empty");
+
+    Ok(())
 }
 
 #[test]
-fn export_csv_has_commas() {
+fn export_csv_has_commas() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "csv"])
         .output()
-        .expect("export --format csv");
+        .context("export --format csv")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(stdout.contains(','), "csv output must contain commas");
+
+    Ok(())
 }
 
 #[test]
-fn export_csv_header_has_path_column() {
+fn export_csv_header_has_path_column() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "csv"])
         .output()
-        .expect("export --format csv");
+        .context("export --format csv")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let header = stdout.lines().next().expect("csv should have header");
+    let stdout = String::from_utf8(output.stdout)?;
+    let header = stdout.lines().next().context("csv should have header")?;
     assert!(
         header.contains("path") || header.contains("file"),
         "CSV header should reference path or file"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -281,50 +324,50 @@ fn export_csv_header_has_path_column() {
 // ===========================================================================
 
 #[test]
-fn export_jsonl_exits_zero_and_nonempty() {
+fn export_jsonl_exits_zero_and_nonempty() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "jsonl"])
         .output()
-        .expect("export --format jsonl");
+        .context("export --format jsonl")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(!stdout.trim().is_empty(), "jsonl output must not be empty");
+
+    Ok(())
 }
 
 #[test]
-fn export_jsonl_each_line_is_valid_json() {
+fn export_jsonl_each_line_is_valid_json() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "jsonl"])
         .output()
-        .expect("export --format jsonl");
+        .context("export --format jsonl")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let lines: Vec<&str> = stdout.lines().filter(|l| !l.trim().is_empty()).collect();
-    assert!(lines.len() >= 2, "need meta + at least one data row");
-
-    for (i, line) in lines.iter().enumerate() {
-        let _: Value = serde_json::from_str(line)
-            .unwrap_or_else(|e| panic!("JSONL line {} is not valid JSON: {}", i + 1, e));
-    }
+    let stdout = String::from_utf8(output.stdout)?;
+    let rows = export_jsonl::rows(&stdout)?;
+    fixture_export::check(&rows, None)?;
+    Ok(())
 }
 
 #[test]
-fn export_jsonl_meta_has_schema_version() {
+fn export_jsonl_meta_has_schema_version() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "jsonl"])
         .output()
-        .expect("export --format jsonl");
+        .context("export --format jsonl")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let first = stdout.lines().next().expect("should have meta line");
-    let meta: Value = serde_json::from_str(first).expect("meta is valid JSON");
+    let stdout = String::from_utf8(output.stdout)?;
+    let first = stdout.lines().next().context("should have meta line")?;
+    let meta: Value = serde_json::from_str(first).context("meta is valid JSON")?;
     assert!(
         meta["schema_version"].is_number(),
         "JSONL meta must have schema_version"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -332,43 +375,53 @@ fn export_jsonl_meta_has_schema_version() {
 // ===========================================================================
 
 #[test]
-fn export_json_exits_zero_and_valid() {
+fn export_json_exits_zero_and_valid() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "json"])
         .output()
-        .expect("export --format json");
+        .context("export --format json")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
+    let json: Value = serde_json::from_slice(&output.stdout).context("valid JSON")?;
     assert_eq!(json["mode"], "export");
+
+    Ok(())
 }
 
 #[test]
-fn export_json_has_schema_version() {
+fn export_json_has_schema_version() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "json"])
         .output()
-        .expect("export --format json");
+        .context("export --format json")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(
         json["schema_version"].is_number(),
         "export JSON must include schema_version"
     );
+
+    Ok(())
 }
 
 #[test]
-fn export_json_has_rows_array() {
+fn export_json_has_rows_array() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "json"])
         .output()
-        .expect("export --format json");
+        .context("export --format json")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let rows = json["rows"].as_array().expect("rows is array");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows is array")?;
     assert!(!rows.is_empty(), "export should have file rows");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -376,30 +429,34 @@ fn export_json_has_rows_array() {
 // ===========================================================================
 
 #[test]
-fn analyze_md_exits_zero_and_nonempty() {
+fn analyze_md_exits_zero_and_nonempty() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["analyze", "--preset", "receipt", "--format", "md"])
         .output()
-        .expect("analyze --format md");
+        .context("analyze --format md")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(!stdout.trim().is_empty(), "analyze md must not be empty");
+
+    Ok(())
 }
 
 #[test]
-fn analyze_md_contains_markdown_headers() {
+fn analyze_md_contains_markdown_headers() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["analyze", "--preset", "receipt", "--format", "md"])
         .output()
-        .expect("analyze --format md");
+        .context("analyze --format md")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(
         stdout.contains('#') || stdout.contains('|'),
         "analyze md should contain markdown headers or table pipes"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -407,30 +464,34 @@ fn analyze_md_contains_markdown_headers() {
 // ===========================================================================
 
 #[test]
-fn analyze_json_exits_zero_and_valid() {
+fn analyze_json_exits_zero_and_valid() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["analyze", "--preset", "receipt", "--format", "json"])
         .output()
-        .expect("analyze --format json");
+        .context("analyze --format json")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
+    let json: Value = serde_json::from_slice(&output.stdout).context("valid JSON")?;
     assert!(json.is_object(), "analyze JSON must be an object");
+
+    Ok(())
 }
 
 #[test]
-fn analyze_json_has_schema_version() {
+fn analyze_json_has_schema_version() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["analyze", "--preset", "receipt", "--format", "json"])
         .output()
-        .expect("analyze --format json");
+        .context("analyze --format json")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(
         json["schema_version"].is_number(),
         "analyze JSON must include schema_version"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -438,30 +499,34 @@ fn analyze_json_has_schema_version() {
 // ===========================================================================
 
 #[test]
-fn analyze_xml_exits_zero_and_nonempty() {
+fn analyze_xml_exits_zero_and_nonempty() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["analyze", "--preset", "receipt", "--format", "xml"])
         .output()
-        .expect("analyze --format xml");
+        .context("analyze --format xml")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(!stdout.trim().is_empty(), "analyze xml must not be empty");
+
+    Ok(())
 }
 
 #[test]
-fn analyze_xml_has_xml_structure() {
+fn analyze_xml_has_xml_structure() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["analyze", "--preset", "receipt", "--format", "xml"])
         .output()
-        .expect("analyze --format xml");
+        .context("analyze --format xml")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(
         stdout.contains('<') && stdout.contains('>'),
         "analyze xml must contain XML angle brackets"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -469,15 +534,19 @@ fn analyze_xml_has_xml_structure() {
 // ===========================================================================
 
 #[test]
-fn lang_top_1_limits_rows_plus_other() {
+fn lang_top_1_limits_rows_plus_other() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json", "--top", "1"])
         .output()
-        .expect("lang --top 1");
+        .context("lang --top 1")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let rows = json["rows"].as_array().expect("rows is array");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows is array")?;
     // --top 1 yields 1 primary row + 1 "Other" bucket when there are multiple langs
     assert!(
         rows.len() <= 2,
@@ -485,42 +554,56 @@ fn lang_top_1_limits_rows_plus_other() {
         rows.len()
     );
     assert!(!rows.is_empty(), "top 1 should yield at least 1 row");
+
+    Ok(())
 }
 
 #[test]
-fn lang_top_2_limits_rows_plus_other() {
+fn lang_top_2_limits_rows_plus_other() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json", "--top", "2"])
         .output()
-        .expect("lang --top 2");
+        .context("lang --top 2")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let rows = json["rows"].as_array().expect("rows is array");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows is array")?;
     // --top 2 yields up to 2 primary rows + 1 "Other" bucket
     assert!(
         rows.len() <= 3,
         "top 2 should yield at most 3 rows (2 + Other), got {}",
         rows.len()
     );
+
+    Ok(())
 }
 
 #[test]
-fn module_top_1_limits_rows_plus_other() {
+fn module_top_1_limits_rows_plus_other() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "json", "--top", "1"])
         .output()
-        .expect("module --top 1");
+        .context("module --top 1")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let rows = json["rows"].as_array().expect("rows is array");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows is array")?;
     // --top 1 yields 1 primary row + 1 "Other" bucket when there are multiple modules
     assert!(
         rows.len() <= 2,
         "module top 1 should yield at most 2 rows (1 + Other), got {}",
         rows.len()
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -528,71 +611,132 @@ fn module_top_1_limits_rows_plus_other() {
 // ===========================================================================
 
 #[test]
-fn lang_children_collapse_vs_separate_differ() {
+fn lang_children_collapse_vs_separate_differ() -> anyhow::Result<()> {
     let collapse_output = tokmd_cmd()
         .args(["lang", "--format", "json", "--children", "collapse"])
         .output()
-        .expect("lang --children collapse");
+        .context("lang --children collapse")?;
 
     let separate_output = tokmd_cmd()
         .args(["lang", "--format", "json", "--children", "separate"])
         .output()
-        .expect("lang --children separate");
+        .context("lang --children separate")?;
 
     assert!(collapse_output.status.success());
     assert!(separate_output.status.success());
 
-    let collapse_json: Value = serde_json::from_slice(&collapse_output.stdout).unwrap();
-    let separate_json: Value = serde_json::from_slice(&separate_output.stdout).unwrap();
+    let collapse_json: Value = serde_json::from_slice(&collapse_output.stdout)?;
+    let separate_json: Value = serde_json::from_slice(&separate_output.stdout)?;
 
     assert_eq!(
-        collapse_json["args"]["children"].as_str().unwrap(),
+        collapse_json
+            .pointer("/args/children")
+            .and_then(Value::as_str)
+            .context("expected child mode")?,
         "collapse"
     );
     assert_eq!(
-        separate_json["args"]["children"].as_str().unwrap(),
+        separate_json
+            .pointer("/args/children")
+            .and_then(Value::as_str)
+            .context("expected child mode")?,
         "separate"
     );
 
-    // With mixed.md containing embedded code, separate mode should produce
-    // more rows than collapse mode (embedded languages shown separately).
-    let collapse_rows = collapse_json["rows"].as_array().unwrap().len();
-    let separate_rows = separate_json["rows"].as_array().unwrap().len();
-    assert!(
-        separate_rows >= collapse_rows,
-        "separate ({}) should have >= rows than collapse ({})",
-        separate_rows,
-        collapse_rows
-    );
+    // The same four embedded lines contribute to Markdown in collapse mode.
+    let counts = |doc: &Value| -> anyhow::Result<std::collections::BTreeMap<String, u64>> {
+        let rows = doc
+            .get("rows")
+            .and_then(Value::as_array)
+            .context("missing rows")?;
+        let mut result = std::collections::BTreeMap::new();
+        for row in rows {
+            let label = row
+                .get("lang")
+                .and_then(Value::as_str)
+                .context("missing label")?;
+            let code = row
+                .get("code")
+                .and_then(Value::as_u64)
+                .context("missing code")?;
+            assert!(
+                result.insert(label.to_owned(), code).is_none(),
+                "duplicate {label}"
+            );
+        }
+        Ok(result)
+    };
+    let mut collapsed = counts(&collapse_json)?;
+    let mut separate = counts(&separate_json)?;
+    assert_eq!(collapsed.remove("Markdown"), Some(4));
+    assert_eq!(separate.remove("Rust (embedded)"), Some(3));
+    assert_eq!(separate.remove("JavaScript (embedded)"), Some(1));
+    assert!(collapsed.contains_key("Rust") && collapsed.contains_key("JavaScript"));
+    assert_eq!(separate, collapsed);
+    for receipt in [&collapse_json, &separate_json] {
+        assert_eq!(
+            receipt.pointer("/total/files").and_then(Value::as_u64),
+            Some(7)
+        );
+        assert_eq!(
+            receipt.pointer("/total/code").and_then(Value::as_u64),
+            Some(26)
+        );
+    }
+
+    Ok(())
 }
 
 #[test]
-fn export_children_separate_vs_parents_only_differ() {
+fn export_children_separate_vs_parents_only_differ() -> anyhow::Result<()> {
     let separate_output = tokmd_cmd()
         .args(["export", "--format", "json", "--children", "separate"])
         .output()
-        .expect("export --children separate");
+        .context("export --children separate")?;
 
     let parents_only_output = tokmd_cmd()
         .args(["export", "--format", "json", "--children", "parents-only"])
         .output()
-        .expect("export --children parents-only");
+        .context("export --children parents-only")?;
 
     assert!(separate_output.status.success());
     assert!(parents_only_output.status.success());
 
-    let separate_json: Value = serde_json::from_slice(&separate_output.stdout).unwrap();
-    let parents_json: Value = serde_json::from_slice(&parents_only_output.stdout).unwrap();
+    let separate_json: Value = serde_json::from_slice(&separate_output.stdout)?;
+    let parents_json: Value = serde_json::from_slice(&parents_only_output.stdout)?;
 
-    let separate_rows = separate_json["rows"].as_array().unwrap().len();
-    let parents_rows = parents_json["rows"].as_array().unwrap().len();
-    // separate mode includes child rows; parents-only excludes them
-    assert!(
-        separate_rows >= parents_rows,
-        "export separate ({}) should have >= rows than parents-only ({})",
-        separate_rows,
-        parents_rows
+    assert_eq!(
+        separate_json
+            .pointer("/args/children")
+            .and_then(Value::as_str),
+        Some("separate")
     );
+    assert_eq!(
+        parents_json
+            .pointer("/args/children")
+            .and_then(Value::as_str),
+        Some("parents-only")
+    );
+    let separate_rows = separate_json
+        .get("rows")
+        .and_then(Value::as_array)
+        .context("missing separate rows")?;
+    let parent_rows = parents_json
+        .get("rows")
+        .and_then(Value::as_array)
+        .context("missing parent rows")?;
+    fixture_export::check(separate_rows, None)?;
+    let expected: Vec<_> = separate_rows
+        .iter()
+        .filter(|row| row.get("kind").and_then(Value::as_str) == Some("parent"))
+        .collect();
+    assert_eq!(
+        parent_rows.iter().collect::<Vec<_>>(),
+        expected,
+        "parents-only must preserve the same physical rows"
+    );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -600,19 +744,27 @@ fn export_children_separate_vs_parents_only_differ() {
 // ===========================================================================
 
 #[test]
-fn export_redact_paths_json_hides_real_filenames() {
+fn export_redact_paths_json_hides_real_filenames() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "json", "--redact", "paths"])
         .output()
-        .expect("export --redact paths");
+        .context("export --redact paths")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
-    let rows = json["rows"].as_array().expect("rows array");
+    let json: Value = serde_json::from_slice(&output.stdout).context("valid JSON")?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows array")?;
     assert!(!rows.is_empty(), "should have rows");
 
     for row in rows {
-        let path = row["path"].as_str().expect("each row has path");
+        let path = row
+            .get("path")
+            .context("missing path")?
+            .as_str()
+            .context("each row has path")?;
         // Redacted paths are hashed (hex string + extension preserved).
         // They should NOT contain original filenames like "main", "script", etc.
         assert!(
@@ -620,24 +772,28 @@ fn export_redact_paths_json_hides_real_filenames() {
             "redacted path should not contain original filename: {path}"
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn export_redact_paths_jsonl_meta_indicates_redaction() {
+fn export_redact_paths_jsonl_meta_indicates_redaction() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "jsonl", "--redact", "paths"])
         .output()
-        .expect("export --redact paths jsonl");
+        .context("export --redact paths jsonl")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let first = stdout.lines().next().expect("meta line");
-    let meta: Value = serde_json::from_str(first).expect("valid meta JSON");
+    let stdout = String::from_utf8(output.stdout)?;
+    let first = stdout.lines().next().context("meta line")?;
+    let meta: Value = serde_json::from_str(first).context("valid meta JSON")?;
     assert_eq!(
         meta["args"]["redact"].as_str(),
         Some("paths"),
         "meta should indicate redact mode"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -645,7 +801,7 @@ fn export_redact_paths_jsonl_meta_indicates_redaction() {
 // ===========================================================================
 
 #[test]
-fn all_json_outputs_include_schema_version() {
+fn all_json_outputs_include_schema_version() -> anyhow::Result<()> {
     let commands: Vec<Vec<&str>> = vec![
         vec!["lang", "--format", "json"],
         vec!["module", "--format", "json"],
@@ -657,12 +813,12 @@ fn all_json_outputs_include_schema_version() {
         let output = tokmd_cmd()
             .args(args)
             .output()
-            .unwrap_or_else(|e| panic!("failed to run {:?}: {}", args, e));
+            .with_context(|| format!("run tokmd {args:?}"))?;
 
         assert!(output.status.success(), "{:?} should exit 0", args);
 
         let json: Value = serde_json::from_slice(&output.stdout)
-            .unwrap_or_else(|e| panic!("{:?} not valid JSON: {}", args, e));
+            .with_context(|| format!("invalid JSON from {args:?}"))?;
 
         assert!(
             json["schema_version"].is_number(),
@@ -670,6 +826,8 @@ fn all_json_outputs_include_schema_version() {
             args
         );
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -677,19 +835,19 @@ fn all_json_outputs_include_schema_version() {
 // ===========================================================================
 
 #[test]
-fn lang_tsv_consistent_column_count() {
+fn lang_tsv_consistent_column_count() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "tsv"])
         .output()
-        .expect("lang tsv");
+        .context("lang tsv")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     let lines: Vec<&str> = stdout.lines().filter(|l| !l.trim().is_empty()).collect();
     assert!(lines.len() >= 2, "need header + data");
 
-    let header_cols = lines[0].split('\t').count();
-    for (i, line) in lines[1..].iter().enumerate() {
+    let header_cols = lines.first().context("missing header")?.split('\t').count();
+    for (i, line) in lines.iter().skip(1).enumerate() {
         let cols = line.split('\t').count();
         assert_eq!(
             cols,
@@ -700,22 +858,24 @@ fn lang_tsv_consistent_column_count() {
             header_cols
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn module_tsv_consistent_column_count() {
+fn module_tsv_consistent_column_count() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "tsv"])
         .output()
-        .expect("module tsv");
+        .context("module tsv")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     let lines: Vec<&str> = stdout.lines().filter(|l| !l.trim().is_empty()).collect();
     assert!(lines.len() >= 2, "need header + data");
 
-    let header_cols = lines[0].split('\t').count();
-    for (i, line) in lines[1..].iter().enumerate() {
+    let header_cols = lines.first().context("missing header")?.split('\t').count();
+    for (i, line) in lines.iter().skip(1).enumerate() {
         let cols = line.split('\t').count();
         assert_eq!(
             cols,
@@ -726,6 +886,8 @@ fn module_tsv_consistent_column_count() {
             header_cols
         );
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -733,19 +895,19 @@ fn module_tsv_consistent_column_count() {
 // ===========================================================================
 
 #[test]
-fn export_csv_consistent_column_count() {
+fn export_csv_consistent_column_count() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "csv"])
         .output()
-        .expect("export csv");
+        .context("export csv")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     let lines: Vec<&str> = stdout.lines().filter(|l| !l.trim().is_empty()).collect();
     assert!(lines.len() >= 2, "need header + data");
 
-    let header_cols = lines[0].split(',').count();
-    for (i, line) in lines[1..].iter().enumerate() {
+    let header_cols = lines.first().context("missing header")?.split(',').count();
+    for (i, line) in lines.iter().skip(1).enumerate() {
         let cols = line.split(',').count();
         assert_eq!(
             cols,
@@ -756,6 +918,8 @@ fn export_csv_consistent_column_count() {
             header_cols
         );
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -763,28 +927,32 @@ fn export_csv_consistent_column_count() {
 // ===========================================================================
 
 #[test]
-fn analyze_health_json_exits_zero() {
+fn analyze_health_json_exits_zero() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["analyze", "--preset", "health", "--format", "json"])
         .output()
-        .expect("analyze health json");
+        .context("analyze health json")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
+    let json: Value = serde_json::from_slice(&output.stdout).context("valid JSON")?;
     assert!(
         json["schema_version"].is_number(),
         "health JSON must have schema_version"
     );
+
+    Ok(())
 }
 
 #[test]
-fn analyze_health_md_exits_zero() {
+fn analyze_health_md_exits_zero() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["analyze", "--preset", "health", "--format", "md"])
         .output()
-        .expect("analyze health md");
+        .context("analyze health md")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(!stdout.trim().is_empty(), "health md must not be empty");
+
+    Ok(())
 }

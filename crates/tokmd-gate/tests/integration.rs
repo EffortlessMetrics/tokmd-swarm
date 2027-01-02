@@ -245,7 +245,7 @@ fn workflow_standard_ci_gate_some_fail() {
 // ============================================================================
 
 #[test]
-fn workflow_toml_driven_policy() {
+fn workflow_toml_driven_policy() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 fail_fast = false
 allow_missing = false
@@ -279,12 +279,13 @@ op = "exists"
 level = "error"
 "#;
 
-    let policy = PolicyConfig::from_toml(toml).unwrap();
+    let policy = PolicyConfig::from_toml(toml)?;
     let receipt = sample_receipt();
     let result = evaluate_policy(&receipt, &policy);
 
     assert!(result.passed);
     assert_eq!(result.rule_results.len(), 4);
+    Ok(())
 }
 
 // ============================================================================
@@ -383,7 +384,7 @@ fn workflow_allow_missing_for_partial_receipts() {
 // ============================================================================
 
 #[test]
-fn workflow_ratchet_all_metrics_within_bounds() {
+fn workflow_ratchet_all_metrics_within_bounds() -> Result<(), Box<dyn std::error::Error>> {
     let baseline = baseline_receipt();
     let current = current_receipt();
 
@@ -422,15 +423,19 @@ fn workflow_ratchet_all_metrics_within_bounds() {
     assert_eq!(result.errors, 0);
 
     // Verify detailed results
-    let complexity = &result.ratchet_results[0];
+    let complexity = result
+        .ratchet_results
+        .first()
+        .ok_or("expected ratchet result")?;
     assert!(complexity.passed);
     assert_eq!(complexity.baseline_value, Some(4.2));
     assert_eq!(complexity.current_value, 4.5);
-    assert!(complexity.change_pct.unwrap() > 0.0); // Increased
+    assert!(complexity.change_pct.ok_or("expected change_pct")? > 0.0); // Increased
+    Ok(())
 }
 
 #[test]
-fn workflow_ratchet_regression_detected() {
+fn workflow_ratchet_regression_detected() -> Result<(), Box<dyn std::error::Error>> {
     let baseline = json!({
         "complexity": {"avg_cyclomatic": 4.0}
     });
@@ -454,10 +459,14 @@ fn workflow_ratchet_regression_detected() {
     let result = evaluate_ratchet_policy(&config, &baseline, &current);
     assert!(!result.passed);
     assert_eq!(result.errors, 1);
-    let rr = &result.ratchet_results[0];
+    let rr = result
+        .ratchet_results
+        .first()
+        .ok_or("expected ratchet result")?;
     assert!(!rr.passed);
     assert!(rr.message.contains("100.00%"));
     assert!(rr.message.contains("exceeds"));
+    Ok(())
 }
 
 #[test]
@@ -583,7 +592,7 @@ fn workflow_combined_policy_and_ratchet() {
 // ============================================================================
 
 #[test]
-fn workflow_toml_ratchet_config_roundtrip() {
+fn workflow_toml_ratchet_config_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 fail_fast = true
 allow_missing_baseline = false
@@ -603,7 +612,7 @@ level = "warn"
 description = "Token budget warning"
 "#;
 
-    let config = RatchetConfig::from_toml(toml).unwrap();
+    let config = RatchetConfig::from_toml(toml)?;
     assert!(config.fail_fast);
     assert!(!config.allow_missing_baseline);
     assert_eq!(config.rules.len(), 2);
@@ -616,6 +625,7 @@ description = "Token budget warning"
 
     let result = evaluate_ratchet_policy(&config, &baseline, &current);
     assert!(result.passed);
+    Ok(())
 }
 
 // ============================================================================
@@ -675,7 +685,7 @@ fn workflow_large_number_of_rules() {
 }
 
 #[test]
-fn workflow_gate_result_serialization() {
+fn workflow_gate_result_serialization() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = json!({"tokens": 100, "code": 500});
     let policy = PolicyConfig {
         rules: vec![
@@ -707,19 +717,25 @@ fn workflow_gate_result_serialization() {
     let result = evaluate_policy(&receipt, &policy);
 
     // Verify GateResult can be serialized to JSON
-    let json_str = serde_json::to_string(&result).expect("GateResult should serialize");
-    let parsed: serde_json::Value =
-        serde_json::from_str(&json_str).expect("Should parse back as JSON");
+    let json_str = serde_json::to_string(&result)?;
+    let parsed: serde_json::Value = serde_json::from_str(&json_str)?;
 
     assert_eq!(parsed["passed"], json!(true));
     assert_eq!(parsed["errors"], json!(0));
     assert_eq!(parsed["warnings"], json!(0));
     assert!(parsed["rule_results"].is_array());
-    assert_eq!(parsed["rule_results"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        parsed["rule_results"]
+            .as_array()
+            .ok_or("expected rule_results array")?
+            .len(),
+        2
+    );
+    Ok(())
 }
 
 #[test]
-fn workflow_ratchet_result_serialization() {
+fn workflow_ratchet_result_serialization() -> Result<(), Box<dyn std::error::Error>> {
     let baseline = json!({"complexity": 5.0});
     let current = json!({"complexity": 5.5});
 
@@ -738,12 +754,12 @@ fn workflow_ratchet_result_serialization() {
 
     let result = evaluate_ratchet_policy(&config, &baseline, &current);
 
-    let json_str = serde_json::to_string(&result).expect("RatchetGateResult should serialize");
-    let parsed: serde_json::Value =
-        serde_json::from_str(&json_str).expect("Should parse back as JSON");
+    let json_str = serde_json::to_string(&result)?;
+    let parsed: serde_json::Value = serde_json::from_str(&json_str)?;
 
     assert_eq!(parsed["passed"], json!(true));
     assert!(parsed["ratchet_results"].is_array());
+    Ok(())
 }
 
 // ============================================================================
@@ -751,7 +767,7 @@ fn workflow_ratchet_result_serialization() {
 // ============================================================================
 
 #[test]
-fn workflow_pr_merge_gate_scenario() {
+fn workflow_pr_merge_gate_scenario() -> Result<(), Box<dyn std::error::Error>> {
     // Simulate what a CI pipeline would do:
     // 1. Run tokmd analyze on the PR branch
     // 2. Evaluate policy rules
@@ -812,7 +828,7 @@ pointer = "/metadata/has_readme"
 op = "exists"
 level = "warn"
 "#;
-    let policy = PolicyConfig::from_toml(policy_toml).unwrap();
+    let policy = PolicyConfig::from_toml(policy_toml)?;
     let policy_result = evaluate_policy(&pr_receipt, &policy);
     assert!(policy_result.passed, "Policy gate should pass");
 
@@ -847,13 +863,14 @@ max_value = 500000.0
 level = "warn"
 description = "Token growth monitor"
 "#;
-    let ratchet_config = RatchetConfig::from_toml(ratchet_toml).unwrap();
+    let ratchet_config = RatchetConfig::from_toml(ratchet_toml)?;
     let ratchet_result = evaluate_ratchet_policy(&ratchet_config, &main_baseline, &pr_receipt);
     assert!(ratchet_result.passed, "Ratchet gate should pass");
 
     // Combined decision
     let merge_allowed = policy_result.passed && ratchet_result.passed;
     assert!(merge_allowed, "PR should be allowed to merge");
+    Ok(())
 }
 
 /// The first TOML block in the README is a complete policy file.

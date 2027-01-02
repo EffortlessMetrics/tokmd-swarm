@@ -8,6 +8,7 @@
 
 mod common;
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_format::{
@@ -474,7 +475,7 @@ fn test_diff_row_only_tokens_changed() {
 // ============================================================================
 
 #[test]
-fn test_write_export_csv_format() {
+fn test_write_export_csv_format() -> anyhow::Result<()> {
     use std::io::Cursor;
 
     let export = ExportData {
@@ -525,15 +526,17 @@ fn test_write_export_csv_format() {
     };
 
     let mut buffer = Cursor::new(Vec::new());
-    tokmd_format::write_export_csv_to(&mut buffer, &export, &args).expect("operation must succeed");
+    tokmd_format::write_export_csv_to(&mut buffer, &export, &args)
+        .context("tokmd_format::write_export_csv_to failed")?;
 
-    let output = String::from_utf8(buffer.into_inner()).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buffer.into_inner()).context("output must be valid UTF-8")?;
 
     // Verify CSV structure
     assert!(output.contains("path,module,lang,kind,code,comments,blanks,lines,bytes,tokens"));
     assert!(output.contains("src/lib.rs"));
     assert!(output.contains("parent"));
     assert!(output.contains("child"));
+    Ok(())
 }
 
 // ============================================================================
@@ -541,7 +544,7 @@ fn test_write_export_csv_format() {
 // ============================================================================
 
 #[test]
-fn test_write_export_jsonl_with_meta() {
+fn test_write_export_jsonl_with_meta() -> anyhow::Result<()> {
     use std::io::Cursor;
 
     let export = ExportData {
@@ -579,9 +582,9 @@ fn test_write_export_jsonl_with_meta() {
 
     let mut buffer = Cursor::new(Vec::new());
     tokmd_format::write_export_jsonl_to(&mut buffer, &export, &global, &args)
-        .expect("operation must succeed");
+        .context("tokmd_format::write_export_jsonl_to failed")?;
 
-    let output = String::from_utf8(buffer.into_inner()).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buffer.into_inner()).context("output must be valid UTF-8")?;
     let lines: Vec<&str> = output.lines().collect();
 
     // Should have meta line and row line
@@ -589,10 +592,11 @@ fn test_write_export_jsonl_with_meta() {
     assert!(lines[0].contains("\"type\":\"meta\""));
     assert!(lines[1].contains("\"type\":\"row\""));
     assert!(lines[1].contains("test.rs"));
+    Ok(())
 }
 
 #[test]
-fn test_write_export_jsonl_without_meta() {
+fn test_write_export_jsonl_without_meta() -> anyhow::Result<()> {
     use std::io::Cursor;
 
     let export = ExportData {
@@ -630,15 +634,16 @@ fn test_write_export_jsonl_without_meta() {
 
     let mut buffer = Cursor::new(Vec::new());
     tokmd_format::write_export_jsonl_to(&mut buffer, &export, &global, &args)
-        .expect("operation must succeed");
+        .context("tokmd_format::write_export_jsonl_to failed")?;
 
-    let output = String::from_utf8(buffer.into_inner()).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buffer.into_inner()).context("output must be valid UTF-8")?;
     let lines: Vec<&str> = output.lines().collect();
 
     // Should have only row lines, no meta
     assert_eq!(lines.len(), 1);
     assert!(lines[0].contains("\"type\":\"row\""));
     assert!(!output.contains("\"type\":\"meta\""));
+    Ok(())
 }
 
 // ============================================================================
@@ -646,7 +651,7 @@ fn test_write_export_jsonl_without_meta() {
 // ============================================================================
 
 #[test]
-fn test_write_export_json_with_redaction() {
+fn test_write_export_json_with_redaction() -> anyhow::Result<()> {
     use std::io::Cursor;
 
     let export = ExportData {
@@ -684,9 +689,9 @@ fn test_write_export_json_with_redaction() {
 
     let mut buffer = Cursor::new(Vec::new());
     tokmd_format::write_export_json_to(&mut buffer, &export, &global, &args)
-        .expect("operation must succeed");
+        .context("tokmd_format::write_export_json_to failed")?;
 
-    let output = String::from_utf8(buffer.into_inner()).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buffer.into_inner()).context("output must be valid UTF-8")?;
 
     // Path should be redacted (not contain original)
     assert!(!output.contains("src/secret.rs"));
@@ -696,6 +701,7 @@ fn test_write_export_json_with_redaction() {
 
     // Module should also be redacted in All mode
     assert!(!output.contains("\"module\":\"src\""));
+    Ok(())
 }
 
 // ============================================================================
@@ -703,7 +709,7 @@ fn test_write_export_json_with_redaction() {
 // ============================================================================
 
 #[test]
-fn test_write_export_cyclonedx_structure() {
+fn test_write_export_cyclonedx_structure() -> anyhow::Result<()> {
     use std::io::Cursor;
 
     let export = ExportData {
@@ -740,9 +746,9 @@ fn test_write_export_cyclonedx_structure() {
 
     let mut buffer = Cursor::new(Vec::new());
     tokmd_format::write_export_cyclonedx_to(&mut buffer, &export, RedactMode::None)
-        .expect("operation must succeed");
+        .context("tokmd_format::write_export_cyclonedx_to failed")?;
 
-    let output = String::from_utf8(buffer.into_inner()).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buffer.into_inner()).context("output must be valid UTF-8")?;
 
     // Verify CycloneDX structure (pretty-printed JSON has spaces after colons)
     assert!(output.contains("\"bomFormat\": \"CycloneDX\""));
@@ -754,10 +760,11 @@ fn test_write_export_cyclonedx_structure() {
     // Child files should have kind property
     assert!(output.contains("\"tokmd:kind\""));
     assert!(output.contains("\"child\""));
+    Ok(())
 }
 
 #[test]
-fn test_cyclonedx_empty_module_no_group() {
+fn test_cyclonedx_empty_module_no_group() -> anyhow::Result<()> {
     use std::io::Cursor;
 
     let export = ExportData {
@@ -780,21 +787,25 @@ fn test_cyclonedx_empty_module_no_group() {
 
     let mut buffer = Cursor::new(Vec::new());
     tokmd_format::write_export_cyclonedx_to(&mut buffer, &export, RedactMode::None)
-        .expect("operation must succeed");
+        .context("tokmd_format::write_export_cyclonedx_to failed")?;
 
-    let output = String::from_utf8(buffer.into_inner()).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buffer.into_inner()).context("output must be valid UTF-8")?;
 
     // Should not have a "group" field for empty module
     // The component should exist but group should be null/missing
     assert!(output.contains("standalone.rs"));
 
     // Parse and verify
-    let json: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
-    let components = json["components"].as_array().expect("must be a JSON array");
+    let json: serde_json::Value = serde_json::from_str(&output).context("must parse valid JSON")?;
+    let components = json
+        .get("components")
+        .and_then(serde_json::Value::as_array)
+        .context("must be a JSON array")?;
     assert_eq!(components.len(), 1);
 
     // group should be null (not present) for empty module
     assert!(components[0].get("group").is_none() || components[0]["group"].is_null());
+    Ok(())
 }
 
 // ============================================================================
@@ -804,7 +815,7 @@ fn test_cyclonedx_empty_module_no_group() {
 /// Kills mutants: now_ms -> 0 and now_ms -> 1
 /// By verifying the generated_at_ms field is a reasonable Unix timestamp.
 #[test]
-fn test_jsonl_generated_at_ms_is_reasonable() {
+fn test_jsonl_generated_at_ms_is_reasonable() -> anyhow::Result<()> {
     use std::io::Cursor;
 
     let export = ExportData {
@@ -842,18 +853,20 @@ fn test_jsonl_generated_at_ms_is_reasonable() {
 
     let mut buffer = Cursor::new(Vec::new());
     tokmd_format::write_export_jsonl_to(&mut buffer, &export, &global, &args)
-        .expect("operation must succeed");
+        .context("tokmd_format::write_export_jsonl_to failed")?;
 
-    let output = String::from_utf8(buffer.into_inner()).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buffer.into_inner()).context("output must be valid UTF-8")?;
     let meta_line = output
         .lines()
         .next()
-        .expect("output must have at least one line");
-    let meta: serde_json::Value = serde_json::from_str(meta_line).expect("operation must succeed");
+        .context("output must have at least one line")?;
+    let meta: serde_json::Value =
+        serde_json::from_str(meta_line).context("serde_json::from_str failed")?;
 
-    let generated_at_ms = meta["generated_at_ms"]
-        .as_u64()
-        .expect("must be a JSON integer");
+    let generated_at_ms = meta
+        .get("generated_at_ms")
+        .and_then(serde_json::Value::as_u64)
+        .context("must be a JSON integer")?;
 
     // Jan 1, 2020 00:00:00 UTC in milliseconds = 1577836800000
     // This kills the mutant that replaces now_ms with 0 or 1
@@ -865,11 +878,12 @@ fn test_jsonl_generated_at_ms_is_reasonable() {
         generated_at_ms,
         JAN_1_2020_MS
     );
+    Ok(())
 }
 
 /// Kills mutants: now_ms -> 0 and now_ms -> 1 via JSON export
 #[test]
-fn test_json_generated_at_ms_is_reasonable() {
+fn test_json_generated_at_ms_is_reasonable() -> anyhow::Result<()> {
     use std::io::Cursor;
 
     let export = ExportData {
@@ -907,14 +921,15 @@ fn test_json_generated_at_ms_is_reasonable() {
 
     let mut buffer = Cursor::new(Vec::new());
     tokmd_format::write_export_json_to(&mut buffer, &export, &global, &args)
-        .expect("operation must succeed");
+        .context("tokmd_format::write_export_json_to failed")?;
 
-    let output = String::from_utf8(buffer.into_inner()).expect("output must be valid UTF-8");
-    let json: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    let output = String::from_utf8(buffer.into_inner()).context("output must be valid UTF-8")?;
+    let json: serde_json::Value = serde_json::from_str(&output).context("must parse valid JSON")?;
 
-    let generated_at_ms = json["generated_at_ms"]
-        .as_u64()
-        .expect("must be a JSON integer");
+    let generated_at_ms = json
+        .get("generated_at_ms")
+        .and_then(serde_json::Value::as_u64)
+        .context("must be a JSON integer")?;
 
     // Jan 1, 2020 00:00:00 UTC in milliseconds = 1577836800000
     const JAN_1_2020_MS: u64 = 1_577_836_800_000;
@@ -925,6 +940,7 @@ fn test_json_generated_at_ms_is_reasonable() {
         generated_at_ms,
         JAN_1_2020_MS
     );
+    Ok(())
 }
 
 /// Kills mutants: now_ms -> 0 and now_ms -> 1 via diff receipt
@@ -960,7 +976,7 @@ fn test_diff_receipt_generated_at_ms_is_reasonable() {
 /// Kills mutants: write_export -> Ok(()), write_export_to -> Ok(())
 /// By writing to a temp file and verifying file exists and has content.
 #[test]
-fn test_write_export_writes_to_file() {
+fn test_write_export_writes_to_file() -> anyhow::Result<()> {
     use tokmd_format::write_export;
 
     let export = ExportData {
@@ -982,7 +998,7 @@ fn test_write_export_writes_to_file() {
     };
 
     let global = ScanOptions::default();
-    let temp_file = tempfile::NamedTempFile::new().expect("create temp file");
+    let temp_file = tempfile::NamedTempFile::new().context("create temp file")?;
     let temp_path = temp_file.path().to_path_buf();
 
     let args = ExportArgs {
@@ -999,10 +1015,10 @@ fn test_write_export_writes_to_file() {
         strip_prefix: None,
     };
 
-    write_export(&export, &global, &args).expect("write_export should succeed");
+    write_export(&export, &global, &args).context("write_export should succeed")?;
 
     // Verify file was written and has content
-    let content = std::fs::read_to_string(&temp_path).expect("read temp file");
+    let content = std::fs::read_to_string(&temp_path).context("read temp file")?;
     assert!(
         !content.trim().is_empty(),
         "exported file must not be empty"
@@ -1013,6 +1029,7 @@ fn test_write_export_writes_to_file() {
     assert!(lines.len() >= 2, "should have meta and row lines");
     assert!(lines[0].contains("\"type\":\"meta\""));
     assert!(lines[1].contains("\"type\":\"row\""));
+    Ok(())
 }
 
 // ============================================================================
@@ -1024,7 +1041,7 @@ fn test_write_export_writes_to_file() {
 /// and strip_prefix_redacted (should_redact && strip_prefix.is_some()) → ||
 /// by testing JSONL with Paths redaction mode.
 #[test]
-fn test_jsonl_strip_prefix_redacted_with_paths_mode() {
+fn test_jsonl_strip_prefix_redacted_with_paths_mode() -> anyhow::Result<()> {
     use std::io::Cursor;
 
     let export = ExportData {
@@ -1062,14 +1079,15 @@ fn test_jsonl_strip_prefix_redacted_with_paths_mode() {
 
     let mut buffer = Cursor::new(Vec::new());
     tokmd_format::write_export_jsonl_to(&mut buffer, &export, &global, &args)
-        .expect("operation must succeed");
+        .context("tokmd_format::write_export_jsonl_to failed")?;
 
-    let output = String::from_utf8(buffer.into_inner()).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buffer.into_inner()).context("output must be valid UTF-8")?;
     let meta_line = output
         .lines()
         .next()
-        .expect("output must have at least one line");
-    let meta: serde_json::Value = serde_json::from_str(meta_line).expect("operation must succeed");
+        .context("output must have at least one line")?;
+    let meta: serde_json::Value =
+        serde_json::from_str(meta_line).context("serde_json::from_str failed")?;
 
     // strip_prefix_redacted must be true (kills && → || mutant)
     assert_eq!(
@@ -1078,17 +1096,19 @@ fn test_jsonl_strip_prefix_redacted_with_paths_mode() {
     );
 
     // strip_prefix must be redacted (16 char hash, not "src")
-    let sp = meta["args"]["strip_prefix"]
-        .as_str()
-        .expect("must be a JSON string");
+    let sp = meta
+        .pointer("/args/strip_prefix")
+        .and_then(serde_json::Value::as_str)
+        .context("must be a JSON string")?;
     assert_ne!(sp, "src", "strip_prefix should be redacted, not literal");
     assert_eq!(sp.len(), 16, "redacted strip_prefix should be 16 chars");
+    Ok(())
 }
 
 /// Kills mutant: should_redact (Paths || All) → (Paths && All)
 /// by testing JSONL with All redaction mode.
 #[test]
-fn test_jsonl_strip_prefix_redacted_with_all_mode() {
+fn test_jsonl_strip_prefix_redacted_with_all_mode() -> anyhow::Result<()> {
     use std::io::Cursor;
 
     let export = ExportData {
@@ -1126,14 +1146,15 @@ fn test_jsonl_strip_prefix_redacted_with_all_mode() {
 
     let mut buffer = Cursor::new(Vec::new());
     tokmd_format::write_export_jsonl_to(&mut buffer, &export, &global, &args)
-        .expect("operation must succeed");
+        .context("tokmd_format::write_export_jsonl_to failed")?;
 
-    let output = String::from_utf8(buffer.into_inner()).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buffer.into_inner()).context("output must be valid UTF-8")?;
     let meta_line = output
         .lines()
         .next()
-        .expect("output must have at least one line");
-    let meta: serde_json::Value = serde_json::from_str(meta_line).expect("operation must succeed");
+        .context("output must have at least one line")?;
+    let meta: serde_json::Value =
+        serde_json::from_str(meta_line).context("serde_json::from_str failed")?;
 
     // strip_prefix_redacted must be true
     assert_eq!(
@@ -1142,17 +1163,19 @@ fn test_jsonl_strip_prefix_redacted_with_all_mode() {
     );
 
     // strip_prefix must be redacted
-    let sp = meta["args"]["strip_prefix"]
-        .as_str()
-        .expect("must be a JSON string");
+    let sp = meta
+        .pointer("/args/strip_prefix")
+        .and_then(serde_json::Value::as_str)
+        .context("must be a JSON string")?;
     assert_ne!(sp, "prefix", "strip_prefix should be redacted");
     assert_eq!(sp.len(), 16, "redacted strip_prefix should be 16 chars");
+    Ok(())
 }
 
 /// Kills mutant: strip_prefix_redacted = should_redact && strip_prefix.is_some() → ||
 /// by testing with no strip_prefix (should be false).
 #[test]
-fn test_jsonl_strip_prefix_redacted_false_when_no_strip_prefix() {
+fn test_jsonl_strip_prefix_redacted_false_when_no_strip_prefix() -> anyhow::Result<()> {
     use std::io::Cursor;
 
     let export = ExportData {
@@ -1190,14 +1213,15 @@ fn test_jsonl_strip_prefix_redacted_false_when_no_strip_prefix() {
 
     let mut buffer = Cursor::new(Vec::new());
     tokmd_format::write_export_jsonl_to(&mut buffer, &export, &global, &args)
-        .expect("operation must succeed");
+        .context("tokmd_format::write_export_jsonl_to failed")?;
 
-    let output = String::from_utf8(buffer.into_inner()).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buffer.into_inner()).context("output must be valid UTF-8")?;
     let meta_line = output
         .lines()
         .next()
-        .expect("output must have at least one line");
-    let meta: serde_json::Value = serde_json::from_str(meta_line).expect("operation must succeed");
+        .context("output must have at least one line")?;
+    let meta: serde_json::Value =
+        serde_json::from_str(meta_line).context("serde_json::from_str failed")?;
 
     // strip_prefix_redacted must be false/omitted (kills || mutant - would be true with ||)
     // The field is skipped during serialization when false, so it will be null in the JSON
@@ -1213,12 +1237,13 @@ fn test_jsonl_strip_prefix_redacted_false_when_no_strip_prefix() {
         meta["args"]["strip_prefix"].is_null(),
         "strip_prefix should be null when not set"
     );
+    Ok(())
 }
 
 /// Kills mutant: should_redact == RedactMode::Paths → !=
 /// by testing with None redaction mode (should NOT redact).
 #[test]
-fn test_jsonl_no_redaction_with_none_mode() {
+fn test_jsonl_no_redaction_with_none_mode() -> anyhow::Result<()> {
     use std::io::Cursor;
 
     let export = ExportData {
@@ -1256,14 +1281,15 @@ fn test_jsonl_no_redaction_with_none_mode() {
 
     let mut buffer = Cursor::new(Vec::new());
     tokmd_format::write_export_jsonl_to(&mut buffer, &export, &global, &args)
-        .expect("operation must succeed");
+        .context("tokmd_format::write_export_jsonl_to failed")?;
 
-    let output = String::from_utf8(buffer.into_inner()).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buffer.into_inner()).context("output must be valid UTF-8")?;
     let meta_line = output
         .lines()
         .next()
-        .expect("output must have at least one line");
-    let meta: serde_json::Value = serde_json::from_str(meta_line).expect("operation must succeed");
+        .context("output must have at least one line")?;
+    let meta: serde_json::Value =
+        serde_json::from_str(meta_line).context("serde_json::from_str failed")?;
 
     // strip_prefix_redacted must be false/omitted
     // The field is skipped during serialization when false, so it will be null in the JSON
@@ -1282,11 +1308,12 @@ fn test_jsonl_no_redaction_with_none_mode() {
         "src",
         "strip_prefix should be literal when redact=None"
     );
+    Ok(())
 }
 
 /// Same tests for JSON export to kill mutants in write_export_json
 #[test]
-fn test_json_strip_prefix_redacted_with_paths_mode() {
+fn test_json_strip_prefix_redacted_with_paths_mode() -> anyhow::Result<()> {
     use std::io::Cursor;
 
     let export = ExportData {
@@ -1324,26 +1351,28 @@ fn test_json_strip_prefix_redacted_with_paths_mode() {
 
     let mut buffer = Cursor::new(Vec::new());
     tokmd_format::write_export_json_to(&mut buffer, &export, &global, &args)
-        .expect("operation must succeed");
+        .context("tokmd_format::write_export_json_to failed")?;
 
-    let output = String::from_utf8(buffer.into_inner()).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buffer.into_inner()).context("output must be valid UTF-8")?;
     let json: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
 
     assert_eq!(
         json["args"]["strip_prefix_redacted"], true,
         "strip_prefix_redacted must be true when redact=Paths and strip_prefix is set"
     );
 
-    let sp = json["args"]["strip_prefix"]
-        .as_str()
-        .expect("must be a JSON string");
+    let sp = json
+        .pointer("/args/strip_prefix")
+        .and_then(serde_json::Value::as_str)
+        .context("must be a JSON string")?;
     assert_ne!(sp, "src");
     assert_eq!(sp.len(), 16);
+    Ok(())
 }
 
 #[test]
-fn test_json_no_redaction_with_none_mode() {
+fn test_json_no_redaction_with_none_mode() -> anyhow::Result<()> {
     use std::io::Cursor;
 
     let export = ExportData {
@@ -1381,11 +1410,11 @@ fn test_json_no_redaction_with_none_mode() {
 
     let mut buffer = Cursor::new(Vec::new());
     tokmd_format::write_export_json_to(&mut buffer, &export, &global, &args)
-        .expect("operation must succeed");
+        .context("tokmd_format::write_export_json_to failed")?;
 
-    let output = String::from_utf8(buffer.into_inner()).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buffer.into_inner()).context("output must be valid UTF-8")?;
     let json: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
 
     // strip_prefix_redacted must be false/omitted
     // The field is skipped during serialization when false, so it will be null in the JSON
@@ -1403,6 +1432,7 @@ fn test_json_no_redaction_with_none_mode() {
         "myprefix",
         "strip_prefix should be literal when redact=None"
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -1414,7 +1444,7 @@ fn test_json_no_redaction_with_none_mode() {
 /// Kills mutant: write_lang_json_to_file -> Ok(())
 /// By writing to a temp file and verifying valid JSON was written.
 #[test]
-fn test_write_lang_json_to_file_writes_valid_json() {
+fn test_write_lang_json_to_file_writes_valid_json() -> anyhow::Result<()> {
     use tokmd_format::write_lang_json_to_file;
 
     let report = LangReport {
@@ -1460,28 +1490,29 @@ fn test_write_lang_json_to_file_writes_valid_json() {
         children: ChildrenMode::Collapse,
     };
 
-    let temp_dir = tempfile::tempdir().expect("create temp dir");
+    let temp_dir = tempfile::tempdir().context("create temp dir")?;
     let file_path = temp_dir.path().join("lang.json");
 
     write_lang_json_to_file(&file_path, &report, &scan, &args_meta)
-        .expect("write_lang_json_to_file should succeed");
+        .context("write_lang_json_to_file should succeed")?;
 
     // Verify file exists and contains valid JSON
-    let content = std::fs::read_to_string(&file_path).expect("read file");
+    let content = std::fs::read_to_string(&file_path).context("read file")?;
     assert!(!content.trim().is_empty(), "file must not be empty");
 
-    let json: serde_json::Value = serde_json::from_str(&content).expect("valid JSON");
+    let json: serde_json::Value = serde_json::from_str(&content).context("valid JSON")?;
     assert_eq!(json["mode"], "lang");
     // Note: LangReceipt uses #[serde(flatten)] on report, so rows are at top level
     assert!(json["rows"].is_array());
     assert_eq!(json["rows"][0]["lang"], "Rust");
     assert_eq!(json["rows"][0]["code"], 100);
+    Ok(())
 }
 
 /// Kills mutant: write_module_json_to_file -> Ok(())
 /// By writing to a temp file and verifying valid JSON was written.
 #[test]
-fn test_write_module_json_to_file_writes_valid_json() {
+fn test_write_module_json_to_file_writes_valid_json() -> anyhow::Result<()> {
     use tokmd_format::write_module_json_to_file;
 
     let report = ModuleReport {
@@ -1529,28 +1560,29 @@ fn test_write_module_json_to_file_writes_valid_json() {
         children: ChildIncludeMode::Separate,
     };
 
-    let temp_dir = tempfile::tempdir().expect("create temp dir");
+    let temp_dir = tempfile::tempdir().context("create temp dir")?;
     let file_path = temp_dir.path().join("module.json");
 
     write_module_json_to_file(&file_path, &report, &scan, &args_meta, RedactMode::None)
-        .expect("write_module_json_to_file should succeed");
+        .context("write_module_json_to_file should succeed")?;
 
     // Verify file exists and contains valid JSON
-    let content = std::fs::read_to_string(&file_path).expect("read file");
+    let content = std::fs::read_to_string(&file_path).context("read file")?;
     assert!(!content.trim().is_empty(), "file must not be empty");
 
-    let json: serde_json::Value = serde_json::from_str(&content).expect("valid JSON");
+    let json: serde_json::Value = serde_json::from_str(&content).context("valid JSON")?;
     assert_eq!(json["mode"], "module");
     // Note: ModuleReceipt uses #[serde(flatten)] on report, so rows are at top level
     assert!(json["rows"].is_array());
     assert_eq!(json["rows"][0]["module"], "src");
     assert_eq!(json["rows"][0]["code"], 200);
+    Ok(())
 }
 
 /// Kills mutant: write_export_jsonl_to_file -> Ok(())
 /// By writing to a temp file and verifying valid JSONL was written.
 #[test]
-fn test_write_export_jsonl_to_file_writes_valid_jsonl() {
+fn test_write_export_jsonl_to_file_writes_valid_jsonl() -> anyhow::Result<()> {
     use tokmd_format::write_export_jsonl_to_file;
 
     let export = ExportData {
@@ -1596,28 +1628,33 @@ fn test_write_export_jsonl_to_file_writes_valid_jsonl() {
         strip_prefix_redacted: false,
     };
 
-    let temp_dir = tempfile::tempdir().expect("create temp dir");
+    let temp_dir = tempfile::tempdir().context("create temp dir")?;
     let file_path = temp_dir.path().join("export.jsonl");
 
     write_export_jsonl_to_file(&file_path, &export, &scan, &args_meta)
-        .expect("write_export_jsonl_to_file should succeed");
+        .context("write_export_jsonl_to_file should succeed")?;
 
     // Verify file exists and contains valid JSONL
-    let content = std::fs::read_to_string(&file_path).expect("read file");
+    let content = std::fs::read_to_string(&file_path).context("read file")?;
     assert!(!content.trim().is_empty(), "file must not be empty");
 
     let lines: Vec<&str> = content.lines().collect();
     assert!(lines.len() >= 2, "should have meta and row lines");
 
     // Verify each line is valid JSON
-    let meta: serde_json::Value = serde_json::from_str(lines[0]).expect("meta is valid JSON");
+    let meta: serde_json::Value =
+        serde_json::from_str(lines.first().context("missing output line 0")?)
+            .context("meta is valid JSON")?;
     assert_eq!(meta["type"], "meta");
     assert_eq!(meta["mode"], "export");
 
-    let row: serde_json::Value = serde_json::from_str(lines[1]).expect("row is valid JSON");
+    let row: serde_json::Value =
+        serde_json::from_str(lines.get(1).context("missing output line 1")?)
+            .context("row is valid JSON")?;
     assert_eq!(row["type"], "row");
     assert_eq!(row["path"], "src/main.rs");
     assert_eq!(row["code"], 50);
+    Ok(())
 }
 
 // ============================================================================
@@ -1628,7 +1665,7 @@ fn test_write_export_jsonl_to_file_writes_valid_jsonl() {
 /// Kills mutant: row.kind == FileKind::Child → !=
 /// By testing that Parent rows do NOT have tokmd:kind property.
 #[test]
-fn test_cyclonedx_parent_has_no_kind_property() {
+fn test_cyclonedx_parent_has_no_kind_property() -> anyhow::Result<()> {
     use std::io::Cursor;
 
     let export = ExportData {
@@ -1651,30 +1688,42 @@ fn test_cyclonedx_parent_has_no_kind_property() {
 
     let mut buffer = Cursor::new(Vec::new());
     tokmd_format::write_export_cyclonedx_to(&mut buffer, &export, RedactMode::None)
-        .expect("operation must succeed");
+        .context("tokmd_format::write_export_cyclonedx_to failed")?;
 
-    let output = String::from_utf8(buffer.into_inner()).expect("output must be valid UTF-8");
-    let json: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    let output = String::from_utf8(buffer.into_inner()).context("output must be valid UTF-8")?;
+    let json: serde_json::Value = serde_json::from_str(&output).context("must parse valid JSON")?;
 
-    let components = json["components"].as_array().expect("must be a JSON array");
+    let components = json
+        .get("components")
+        .and_then(serde_json::Value::as_array)
+        .context("must be a JSON array")?;
     assert_eq!(components.len(), 1);
 
     // Parent should NOT have tokmd:kind property
-    let properties = components[0]["properties"]
-        .as_array()
-        .expect("must be a JSON array");
+    let properties = components
+        .first()
+        .and_then(|item| item.get("properties"))
+        .and_then(serde_json::Value::as_array)
+        .context("must be a JSON array")?;
+    assert!(
+        properties.iter().all(|property| property
+            .get("name")
+            .is_some_and(serde_json::Value::is_string)),
+        "every CycloneDX property needs a name"
+    );
     let has_kind = properties
         .iter()
-        .any(|p| p["name"].as_str() == Some("tokmd:kind"));
+        .any(|p| p.get("name").and_then(serde_json::Value::as_str) == Some("tokmd:kind"));
     assert!(
         !has_kind,
         "Parent files should NOT have tokmd:kind property"
     );
+    Ok(())
 }
 
 /// Complementary test: Child rows SHOULD have tokmd:kind property
 #[test]
-fn test_cyclonedx_child_has_kind_property() {
+fn test_cyclonedx_child_has_kind_property() -> anyhow::Result<()> {
     use std::io::Cursor;
 
     let export = ExportData {
@@ -1697,26 +1746,38 @@ fn test_cyclonedx_child_has_kind_property() {
 
     let mut buffer = Cursor::new(Vec::new());
     tokmd_format::write_export_cyclonedx_to(&mut buffer, &export, RedactMode::None)
-        .expect("operation must succeed");
+        .context("tokmd_format::write_export_cyclonedx_to failed")?;
 
-    let output = String::from_utf8(buffer.into_inner()).expect("output must be valid UTF-8");
-    let json: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    let output = String::from_utf8(buffer.into_inner()).context("output must be valid UTF-8")?;
+    let json: serde_json::Value = serde_json::from_str(&output).context("must parse valid JSON")?;
 
-    let components = json["components"].as_array().expect("must be a JSON array");
+    let components = json
+        .get("components")
+        .and_then(serde_json::Value::as_array)
+        .context("must be a JSON array")?;
     assert_eq!(components.len(), 1);
 
     // Child should have tokmd:kind = "child" property
-    let properties = components[0]["properties"]
-        .as_array()
-        .expect("must be a JSON array");
+    let properties = components
+        .first()
+        .and_then(|item| item.get("properties"))
+        .and_then(serde_json::Value::as_array)
+        .context("must be a JSON array")?;
+    assert!(
+        properties.iter().all(|property| property
+            .get("name")
+            .is_some_and(serde_json::Value::is_string)),
+        "every CycloneDX property needs a name"
+    );
     let kind_prop = properties
         .iter()
-        .find(|p| p["name"].as_str() == Some("tokmd:kind"));
+        .find(|p| p.get("name").and_then(serde_json::Value::as_str) == Some("tokmd:kind"));
     assert!(
         kind_prop.is_some(),
         "Child files should have tokmd:kind property"
     );
     assert_eq!(kind_prop.expect("operation must succeed")["value"], "child");
+    Ok(())
 }
 
 // ============================================================================

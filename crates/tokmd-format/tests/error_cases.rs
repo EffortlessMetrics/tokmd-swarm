@@ -1,5 +1,6 @@
 //! Error handling and edge case tests for tokmd-format.
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 use tokmd_format::{
     compute_diff_rows, compute_diff_totals, create_diff_receipt, render_diff_md,
@@ -59,7 +60,7 @@ fn zero_totals() -> Totals {
 // ── Empty receipt formatting ───────────────────────────────────────
 
 #[test]
-fn format_empty_lang_report_md() {
+fn format_empty_lang_report_md() -> anyhow::Result<()> {
     let report = LangReport {
         rows: vec![],
         total: zero_totals(),
@@ -75,9 +76,10 @@ fn format_empty_lang_report_md() {
         &default_lang_args(),
     );
     assert!(result.is_ok());
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     // Should produce a valid table with header + totals even with no rows
     assert!(output.contains("Total"));
+    Ok(())
 }
 
 #[test]
@@ -99,7 +101,7 @@ fn format_empty_lang_report_tsv() {
 }
 
 #[test]
-fn format_empty_lang_report_json() {
+fn format_empty_lang_report_json() -> anyhow::Result<()> {
     let report = LangReport {
         rows: vec![],
         total: zero_totals(),
@@ -114,10 +116,12 @@ fn format_empty_lang_report_json() {
     let mut buf = Vec::new();
     let result = write_lang_report_to(&mut buf, &report, &default_scan_options(), &args);
     assert!(result.is_ok());
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     // Should be valid JSON
-    let parsed: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    let parsed: serde_json::Value =
+        serde_json::from_str(&output).context("must parse valid JSON")?;
     assert!(parsed.is_object());
+    Ok(())
 }
 
 #[test]
@@ -175,7 +179,7 @@ fn render_diff_md_with_no_changes() {
 // ── Receipt with very long language names ──────────────────────────
 
 #[test]
-fn format_lang_report_with_very_long_name() {
+fn format_lang_report_with_very_long_name() -> anyhow::Result<()> {
     let long_name = "A".repeat(500);
     let report = LangReport {
         rows: vec![LangRow {
@@ -207,8 +211,9 @@ fn format_lang_report_with_very_long_name() {
         &default_lang_args(),
     );
     assert!(result.is_ok());
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     assert!(output.contains(&long_name));
+    Ok(())
 }
 
 #[test]
@@ -250,7 +255,7 @@ fn format_module_report_with_very_long_module_name() {
 // ── Receipt with unicode in names ──────────────────────────────────
 
 #[test]
-fn format_lang_report_with_unicode_name() {
+fn format_lang_report_with_unicode_name() -> anyhow::Result<()> {
     let report = LangReport {
         rows: vec![LangRow {
             lang: "日本語コード".to_string(),
@@ -281,12 +286,13 @@ fn format_lang_report_with_unicode_name() {
         &default_lang_args(),
     );
     assert!(result.is_ok());
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     assert!(output.contains("日本語コード"));
+    Ok(())
 }
 
 #[test]
-fn format_lang_report_with_emoji_name() {
+fn format_lang_report_with_emoji_name() -> anyhow::Result<()> {
     let report = LangReport {
         rows: vec![LangRow {
             lang: "🦀 Rust".to_string(),
@@ -317,8 +323,9 @@ fn format_lang_report_with_emoji_name() {
         &default_lang_args(),
     );
     assert!(result.is_ok());
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     assert!(output.contains("🦀 Rust"));
+    Ok(())
 }
 
 #[test]
@@ -411,7 +418,7 @@ fn format_lang_report_with_large_values() {
 }
 
 #[test]
-fn format_lang_report_json_with_large_values() {
+fn format_lang_report_json_with_large_values() -> anyhow::Result<()> {
     let big = usize::MAX / 2;
     let report = LangReport {
         rows: vec![LangRow {
@@ -442,9 +449,11 @@ fn format_lang_report_json_with_large_values() {
     let mut buf = Vec::new();
     let result = write_lang_report_to(&mut buf, &report, &default_scan_options(), &args);
     assert!(result.is_ok());
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let parsed: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let parsed: serde_json::Value =
+        serde_json::from_str(&output).context("must parse valid JSON")?;
     assert!(parsed.is_object());
+    Ok(())
 }
 
 // ── Diff edge cases ────────────────────────────────────────────────
@@ -567,7 +576,7 @@ fn create_diff_receipt_has_correct_sources() {
 // ── Single row edge cases ──────────────────────────────────────────
 
 #[test]
-fn format_single_language_report() {
+fn format_single_language_report() -> anyhow::Result<()> {
     let report = LangReport {
         rows: vec![LangRow {
             lang: "Rust".to_string(),
@@ -598,12 +607,13 @@ fn format_single_language_report() {
         &default_lang_args(),
     );
     assert!(result.is_ok());
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     assert!(output.contains("Rust"));
+    Ok(())
 }
 
 #[test]
-fn format_multiple_languages_report() {
+fn format_multiple_languages_report() -> anyhow::Result<()> {
     let report = LangReport {
         rows: vec![
             LangRow {
@@ -654,16 +664,17 @@ fn format_multiple_languages_report() {
         &default_lang_args(),
     );
     assert!(result.is_ok());
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     assert!(output.contains("Rust"));
     assert!(output.contains("Python"));
     assert!(output.contains("TOML"));
+    Ok(())
 }
 
 // ── Special characters in names ────────────────────────────────────
 
 #[test]
-fn format_lang_report_with_special_chars() {
+fn format_lang_report_with_special_chars() -> anyhow::Result<()> {
     let report = LangReport {
         rows: vec![
             LangRow {
@@ -705,9 +716,10 @@ fn format_lang_report_with_special_chars() {
         &default_lang_args(),
     );
     assert!(result.is_ok());
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     assert!(output.contains("C#"));
     assert!(output.contains("Objective-C++"));
+    Ok(())
 }
 
 #[test]

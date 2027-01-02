@@ -3,6 +3,7 @@
 //! Additional coverage for HTML output, JSON with git section, markdown
 //! consistency, and format dispatch edge cases.
 
+use anyhow::Context as _;
 use tokmd_analysis_types::*;
 use tokmd_format::analysis::{RenderedOutput, render};
 use tokmd_types::{AnalysisFormat, ScanStatus, ToolInfo};
@@ -64,46 +65,48 @@ fn minimal_receipt() -> AnalysisReceipt {
     }
 }
 
-fn extract_text(output: RenderedOutput) -> String {
-    match output {
+fn extract_text(output: RenderedOutput) -> anyhow::Result<String> {
+    Ok(match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text output"),
-    }
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text output"),
+    })
 }
 
 // ===========================================================================
 // Scenario: HTML format produces valid HTML structure
 // ===========================================================================
 #[test]
-fn given_minimal_receipt_when_rendering_html_then_produces_html_tags() {
+fn given_minimal_receipt_when_rendering_html_then_produces_html_tags() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let output = render(&receipt, AnalysisFormat::Html).unwrap();
-    let text = extract_text(output);
+    let output = render(&receipt, AnalysisFormat::Html)?;
+    let text = extract_text(output)?;
 
     assert!(text.contains("<html"), "should contain opening html tag");
     assert!(text.contains("</html>"), "should contain closing html tag");
     assert!(text.contains("tokmd"), "should reference tokmd");
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: HTML with derived data includes totals
 // ===========================================================================
 #[test]
-fn given_receipt_with_derived_when_rendering_html_then_includes_totals() {
+fn given_receipt_with_derived_when_rendering_html_then_includes_totals() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let output = render(&receipt, AnalysisFormat::Html).unwrap();
-    let text = extract_text(output);
+    let output = render(&receipt, AnalysisFormat::Html)?;
+    let text = extract_text(output)?;
 
     assert!(text.contains("500"), "should include code line count");
     assert!(text.contains("html"), "should be HTML format");
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: JSON with git section roundtrips correctly
 // ===========================================================================
 #[test]
-fn given_receipt_with_git_section_when_json_roundtrip_then_data_preserved() {
+fn given_receipt_with_git_section_when_json_roundtrip_then_data_preserved() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.git = Some(GitReport {
         commits_scanned: 42,
@@ -130,23 +133,24 @@ fn given_receipt_with_git_section_when_json_roundtrip_then_data_preserved() {
         intent: None,
     });
 
-    let output = render(&receipt, AnalysisFormat::Json).unwrap();
-    let text = extract_text(output);
-    let parsed: AnalysisReceipt = serde_json::from_str(&text).unwrap();
+    let output = render(&receipt, AnalysisFormat::Json)?;
+    let text = extract_text(output)?;
+    let parsed: AnalysisReceipt = serde_json::from_str(&text)?;
 
-    let git = parsed.git.expect("git section should be present");
+    let git = parsed.git.context("git section should be present")?;
     assert_eq!(git.commits_scanned, 42);
     assert_eq!(git.files_seen, 10);
     assert_eq!(git.hotspots.len(), 1);
     assert_eq!(git.hotspots[0].score, 3000);
     assert_eq!(git.bus_factor[0].authors, 3);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: JSON with imports section preserved in roundtrip
 // ===========================================================================
 #[test]
-fn given_receipt_with_imports_when_json_roundtrip_then_edges_preserved() {
+fn given_receipt_with_imports_when_json_roundtrip_then_edges_preserved() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.imports = Some(ImportReport {
         granularity: "file".into(),
@@ -164,21 +168,22 @@ fn given_receipt_with_imports_when_json_roundtrip_then_edges_preserved() {
         ],
     });
 
-    let output = render(&receipt, AnalysisFormat::Json).unwrap();
-    let text = extract_text(output);
-    let parsed: AnalysisReceipt = serde_json::from_str(&text).unwrap();
+    let output = render(&receipt, AnalysisFormat::Json)?;
+    let text = extract_text(output)?;
+    let parsed: AnalysisReceipt = serde_json::from_str(&text)?;
 
-    let imports = parsed.imports.expect("imports section present");
+    let imports = parsed.imports.context("imports section present")?;
     assert_eq!(imports.granularity, "file");
     assert_eq!(imports.edges.len(), 2);
     assert_eq!(imports.edges[0].count, 5);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Markdown with git section renders hotspots table
 // ===========================================================================
 #[test]
-fn given_receipt_with_git_when_rendering_md_then_hotspot_table_present() {
+fn given_receipt_with_git_when_rendering_md_then_hotspot_table_present() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.git = Some(GitReport {
         commits_scanned: 10,
@@ -221,20 +226,22 @@ fn given_receipt_with_git_when_rendering_md_then_hotspot_table_present() {
         intent: None,
     });
 
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
-    let text = extract_text(output);
+    let output = render(&receipt, AnalysisFormat::Md)?;
+    let text = extract_text(output)?;
 
     assert!(text.contains("## Git"), "should have Git section header");
     assert!(text.contains("src/main.rs"), "should list hotspot path");
     assert!(text.contains("|src|2|"), "should render bus factor row");
     assert!(text.contains("|api|db|5|"), "should render coupling row");
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Markdown renders dup density by_module table
 // ===========================================================================
 #[test]
-fn given_receipt_with_dup_density_when_rendering_md_then_module_table_present() {
+fn given_receipt_with_dup_density_when_rendering_md_then_module_table_present() -> anyhow::Result<()>
+{
     let mut receipt = minimal_receipt();
     receipt.dup = Some(DuplicateReport {
         groups: vec![DuplicateGroup {
@@ -263,8 +270,8 @@ fn given_receipt_with_dup_density_when_rendering_md_then_module_table_present() 
         near: None,
     });
 
-    let output = render(&receipt, AnalysisFormat::Md).unwrap();
-    let text = extract_text(output);
+    let output = render(&receipt, AnalysisFormat::Md)?;
+    let text = extract_text(output)?;
 
     assert!(
         text.contains("## Duplicates"),
@@ -276,29 +283,32 @@ fn given_receipt_with_dup_density_when_rendering_md_then_module_table_present() 
     );
     assert!(text.contains("|core|"), "should render module row");
     assert!(text.contains("exact-blake3"), "should show strategy");
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Mermaid without imports shows no graph edges
 // ===========================================================================
 #[test]
-fn given_receipt_without_imports_when_rendering_mermaid_then_no_edge_arrows() {
+fn given_receipt_without_imports_when_rendering_mermaid_then_no_edge_arrows() -> anyhow::Result<()>
+{
     let receipt = minimal_receipt();
-    let output = render(&receipt, AnalysisFormat::Mermaid).unwrap();
-    let text = extract_text(output);
+    let output = render(&receipt, AnalysisFormat::Mermaid)?;
+    let text = extract_text(output)?;
 
     assert!(text.contains("graph"), "mermaid should produce a graph");
     assert!(
         !text.contains("-->"),
         "should not have edge arrows without imports"
     );
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Mermaid with imports includes edge arrows
 // ===========================================================================
 #[test]
-fn given_receipt_with_imports_when_rendering_mermaid_then_edges_shown() {
+fn given_receipt_with_imports_when_rendering_mermaid_then_edges_shown() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.imports = Some(ImportReport {
         granularity: "module".into(),
@@ -309,23 +319,24 @@ fn given_receipt_with_imports_when_rendering_mermaid_then_edges_shown() {
         }],
     });
 
-    let output = render(&receipt, AnalysisFormat::Mermaid).unwrap();
-    let text = extract_text(output);
+    let output = render(&receipt, AnalysisFormat::Mermaid)?;
+    let text = extract_text(output)?;
 
     assert!(text.contains("graph"), "should produce mermaid graph");
     assert!(text.contains("-->"), "should have edge arrow");
     assert!(text.contains("api"), "should reference source module");
     assert!(text.contains("utils"), "should reference target module");
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: XML format renders analysis tags even without derived
 // ===========================================================================
 #[test]
-fn given_minimal_receipt_when_rendering_xml_then_has_analysis_tags() {
+fn given_minimal_receipt_when_rendering_xml_then_has_analysis_tags() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let output = render(&receipt, AnalysisFormat::Xml).unwrap();
-    let text = extract_text(output);
+    let output = render(&receipt, AnalysisFormat::Xml)?;
+    let text = extract_text(output)?;
 
     assert!(
         text.contains("<analysis>"),
@@ -335,27 +346,29 @@ fn given_minimal_receipt_when_rendering_xml_then_has_analysis_tags() {
         text.contains("</analysis>"),
         "should have closing analysis tag"
     );
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: XML with derived data includes totals attributes
 // ===========================================================================
 #[test]
-fn given_receipt_with_derived_when_rendering_xml_then_totals_present() {
+fn given_receipt_with_derived_when_rendering_xml_then_totals_present() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let output = render(&receipt, AnalysisFormat::Xml).unwrap();
-    let text = extract_text(output);
+    let output = render(&receipt, AnalysisFormat::Xml)?;
+    let text = extract_text(output)?;
 
     assert!(text.contains("files=\"5\""), "should include file count");
     assert!(text.contains("code=\"500\""), "should include code count");
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: JSON output is valid JSON for all optional section combos
 // ===========================================================================
 #[test]
-fn given_receipt_with_multiple_sections_when_json_then_valid_json() {
+fn given_receipt_with_multiple_sections_when_json_then_valid_json() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.archetype = Some(Archetype {
         kind: "monorepo".into(),
@@ -373,14 +386,15 @@ fn given_receipt_with_multiple_sections_when_json_then_valid_json() {
         edges: vec![],
     });
 
-    let output = render(&receipt, AnalysisFormat::Json).unwrap();
-    let text = extract_text(output);
+    let output = render(&receipt, AnalysisFormat::Json)?;
+    let text = extract_text(output)?;
 
     // Verify it's valid JSON by parsing it
-    let val: serde_json::Value = serde_json::from_str(&text).expect("should be valid JSON");
+    let val: serde_json::Value = serde_json::from_str(&text).context("should be valid JSON")?;
     assert_eq!(val["archetype"]["kind"], "monorepo");
     assert_eq!(val["dup"]["strategy"], "exact-blake3");
     assert_eq!(val["imports"]["granularity"], "module");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

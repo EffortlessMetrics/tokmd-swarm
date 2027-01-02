@@ -6,11 +6,20 @@
 #![cfg(feature = "git")]
 mod common;
 
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
+#[path = "support/sensor_bundle.rs"]
+mod sensor_bundle;
+use anyhow::Context as _;
 use assert_cmd::Command;
 use serde_json::Value;
 
 fn tokmd() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
+    let mut command = receipt_cmd::command(std::path::Path::new(env!("CARGO_MANIFEST_DIR")));
+    command
+        .env_remove("TOKMD_GIT_BASE_REF")
+        .env_remove("GITHUB_BASE_REF");
+    Command::from_std(command)
 }
 
 fn run_sensor_json(dir: &std::path::Path) -> anyhow::Result<Value> {
@@ -23,7 +32,7 @@ fn run_sensor_json(dir: &std::path::Path) -> anyhow::Result<Value> {
         .arg("--format")
         .arg("json")
         .output()
-        .expect("run tokmd sensor");
+        .context("run tokmd sensor")?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
@@ -37,6 +46,7 @@ fn run_sensor_json(dir: &std::path::Path) -> anyhow::Result<Value> {
 #[test]
 fn sensor_json_schema_is_report_v1() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -54,6 +64,7 @@ fn sensor_json_schema_is_report_v1() -> anyhow::Result<()> {
 #[test]
 fn sensor_json_has_tool_metadata() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -72,6 +83,7 @@ fn sensor_json_has_tool_metadata() -> anyhow::Result<()> {
 #[test]
 fn sensor_json_has_verdict() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -82,7 +94,11 @@ fn sensor_json_has_verdict() -> anyhow::Result<()> {
 
     let json = run_sensor_json(dir.path())?;
 
-    let verdict = json["verdict"].as_str().unwrap_or("");
+    let verdict = json
+        .get("verdict")
+        .context("missing verdict")?
+        .as_str()
+        .unwrap_or("");
     let valid = ["pass", "fail", "warn", "skip", "pending"];
     assert!(
         valid.contains(&verdict),
@@ -94,6 +110,7 @@ fn sensor_json_has_verdict() -> anyhow::Result<()> {
 #[test]
 fn sensor_json_has_summary_string() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -106,7 +123,9 @@ fn sensor_json_has_summary_string() -> anyhow::Result<()> {
 
     assert!(json["summary"].is_string(), "summary should be a string");
     assert!(
-        !json["summary"].as_str().unwrap().is_empty(),
+        json.get("summary")
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.is_empty()),
         "summary should not be empty"
     );
     Ok(())
@@ -115,6 +134,7 @@ fn sensor_json_has_summary_string() -> anyhow::Result<()> {
 #[test]
 fn sensor_json_has_findings_array() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -132,6 +152,7 @@ fn sensor_json_has_findings_array() -> anyhow::Result<()> {
 #[test]
 fn sensor_json_has_generated_at_timestamp() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -156,6 +177,7 @@ fn sensor_json_has_generated_at_timestamp() -> anyhow::Result<()> {
 #[test]
 fn sensor_creates_report_and_sidecar_files() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -176,19 +198,21 @@ fn sensor_creates_report_and_sidecar_files() -> anyhow::Result<()> {
         .arg(&report_path)
         .arg("--format")
         .arg("json")
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
     assert!(report_path.exists(), "report.json should be created");
 
-    let comment_path = report_path.parent().unwrap().join("comment.md");
+    let comment_path = report_path
+        .parent()
+        .context("missing parent directory")?
+        .join("comment.md");
     assert!(comment_path.exists(), "comment.md should be created");
 
     let sidecar = report_path
         .parent()
-        .unwrap()
+        .context("missing parent directory")?
         .join("extras")
         .join("cockpit_receipt.json");
     assert!(
@@ -201,6 +225,7 @@ fn sensor_creates_report_and_sidecar_files() -> anyhow::Result<()> {
 #[test]
 fn sensor_json_artifacts_list_has_expected_ids() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -211,8 +236,15 @@ fn sensor_json_artifacts_list_has_expected_ids() -> anyhow::Result<()> {
 
     let json = run_sensor_json(dir.path())?;
 
-    let artifacts = json["artifacts"].as_array().expect("artifacts array");
-    let ids: Vec<&str> = artifacts.iter().filter_map(|a| a["id"].as_str()).collect();
+    let artifacts = json
+        .get("artifacts")
+        .context("missing artifacts")?
+        .as_array()
+        .context("artifacts array")?;
+    let ids: Vec<&str> = artifacts
+        .iter()
+        .filter_map(|a| a.get("id").and_then(serde_json::Value::as_str))
+        .collect();
 
     for expected in ["receipt", "cockpit", "comment"] {
         assert!(
@@ -230,6 +262,7 @@ fn sensor_json_artifacts_list_has_expected_ids() -> anyhow::Result<()> {
 #[test]
 fn sensor_md_produces_markdown_report() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -250,12 +283,11 @@ fn sensor_md_produces_markdown_report() -> anyhow::Result<()> {
         .arg(&report_path)
         .arg("--format")
         .arg("md")
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(
         stdout.contains("## Sensor Report: tokmd"),
         "markdown should contain Sensor Report header"
@@ -270,6 +302,7 @@ fn sensor_md_produces_markdown_report() -> anyhow::Result<()> {
 #[test]
 fn sensor_data_section_has_gates() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -295,6 +328,7 @@ fn sensor_data_section_has_gates() -> anyhow::Result<()> {
 #[test]
 fn sensor_gates_contain_mutation_gate() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -305,10 +339,18 @@ fn sensor_gates_contain_mutation_gate() -> anyhow::Result<()> {
 
     let json = run_sensor_json(dir.path())?;
 
-    let items = json["data"]["gates"]["items"]
+    let items = json
+        .get("data")
+        .context("missing data")?
+        .get("gates")
+        .context("missing gates")?
+        .get("items")
+        .context("missing items")?
         .as_array()
-        .expect("gate items");
-    let mutation = items.iter().find(|g| g["id"] == "mutation");
+        .context("gate items")?;
+    let mutation = items
+        .iter()
+        .find(|g| g.get("id").and_then(serde_json::Value::as_str) == Some("mutation"));
     assert!(mutation.is_some(), "mutation gate should always be present");
     Ok(())
 }
@@ -320,6 +362,7 @@ fn sensor_gates_contain_mutation_gate() -> anyhow::Result<()> {
 #[test]
 fn sensor_on_disk_report_matches_stdout() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -340,15 +383,14 @@ fn sensor_on_disk_report_matches_stdout() -> anyhow::Result<()> {
         .arg(&report_path)
         .arg("--format")
         .arg("json")
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
     let stdout_json: Value =
-        serde_json::from_slice(&output.stdout).expect("valid JSON from stdout");
-    let disk_json: Value = serde_json::from_str(&std::fs::read_to_string(&report_path).unwrap())
-        .expect("valid JSON on disk");
+        serde_json::from_slice(&output.stdout).context("valid JSON from stdout")?;
+    let disk_json: Value = serde_json::from_str(&std::fs::read_to_string(&report_path)?)
+        .context("valid JSON on disk")?;
 
     assert_eq!(
         stdout_json["schema"], disk_json["schema"],
@@ -358,6 +400,8 @@ fn sensor_on_disk_report_matches_stdout() -> anyhow::Result<()> {
         stdout_json["verdict"], disk_json["verdict"],
         "verdict should match between stdout and disk"
     );
+
+    sensor_bundle::verify(dir.path(), &stdout_json)?;
     Ok(())
 }
 
@@ -368,6 +412,7 @@ fn sensor_on_disk_report_matches_stdout() -> anyhow::Result<()> {
 #[test]
 fn sensor_docs_only_change_produces_skip_verdict() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -387,7 +432,11 @@ fn sensor_docs_only_change_produces_skip_verdict() -> anyhow::Result<()> {
         json["verdict"]
     );
 
-    let findings = json["findings"].as_array().expect("findings array");
+    let findings = json
+        .get("findings")
+        .context("missing findings")?
+        .as_array()
+        .context("findings array")?;
     assert!(
         findings.is_empty(),
         "docs-only change should have no findings"
@@ -402,6 +451,7 @@ fn sensor_docs_only_change_produces_skip_verdict() -> anyhow::Result<()> {
 #[test]
 fn sensor_json_has_capabilities_or_null() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -412,11 +462,12 @@ fn sensor_json_has_capabilities_or_null() -> anyhow::Result<()> {
 
     let json = run_sensor_json(dir.path())?;
 
-    // capabilities may be null or an object – both are valid
-    let cap = &json["capabilities"];
-    assert!(
-        cap.is_null() || cap.is_object(),
-        "capabilities should be null or object, got: {cap}"
+    // A missing or null optional map decodes as None. Validate every
+    // reported value against the same envelope type used by consumers.
+    let report: tokmd_envelope::SensorReport = serde_json::from_value(json.clone())?;
+    assert_eq!(
+        report.capabilities.is_some(),
+        json.get("capabilities").is_some_and(Value::is_object)
     );
     Ok(())
 }

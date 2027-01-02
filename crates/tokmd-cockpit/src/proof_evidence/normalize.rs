@@ -310,7 +310,7 @@ mod tests {
         artifact: &ProofEvidenceArtifact,
         source_path: &str,
         cockpit_head: Option<&str>,
-    ) -> NormalizedProofEvidence {
+    ) -> anyhow::Result<NormalizedProofEvidence> {
         let mut evidence = normalize_proof_evidence(
             artifact,
             PathBuf::from(source_path),
@@ -318,13 +318,13 @@ mod tests {
             cockpit_head,
         );
         assert_eq!(evidence.len(), 1);
-        evidence.pop().expect("normalized evidence")
+        evidence.pop().context("normalized evidence")
     }
 
     #[test]
-    fn normalizes_proof_run_summary_as_required_exact_evidence() {
-        let artifact = proof_run_summary_artifact("abc123");
-        let evidence = single_evidence(&artifact, "proof-run-summary.json", Some("abc123"));
+    fn normalizes_proof_run_summary_as_required_exact_evidence() -> anyhow::Result<()> {
+        let artifact = proof_run_summary_artifact("abc123")?;
+        let evidence = single_evidence(&artifact, "proof-run-summary.json", Some("abc123"))?;
 
         assert_eq!(evidence.kind, ProofEvidenceKind::ProofRunSummary);
         assert_eq!(evidence.profile.as_deref(), Some("fast"));
@@ -341,25 +341,26 @@ mod tests {
         );
         assert_eq!(evidence.availability, ProofEvidenceAvailability::Available);
         assert_eq!(evidence.commit_match, CommitMatch::Exact);
+        Ok(())
     }
 
     #[test]
     fn nonzero_exit_code_preserves_failure_and_policy_across_proof_inputs() -> anyhow::Result<()> {
         for (mut artifact, source, required, reference) in [
             (
-                proof_run_summary_artifact("abc123"),
+                proof_run_summary_artifact("abc123")?,
                 "proof-run-summary.json",
                 true,
                 "proof-run-summary.json#/entries/0",
             ),
             (
-                proof_run_observation_artifact("abc123"),
+                proof_run_observation_artifact("abc123")?,
                 "proof-run-observation.json",
                 true,
                 "proof-run-observation.json#/scopes/0",
             ),
             (
-                proof_executor_observation_artifact("abc123"),
+                proof_executor_observation_artifact("abc123")?,
                 "proof-executor-observation.json",
                 false,
                 "proof-executor-observation.json#/scopes/0",
@@ -386,7 +387,7 @@ mod tests {
                 _ => anyhow::bail!("expected a proof command fixture"),
             }
 
-            let evidence = single_evidence(&artifact, source, Some("abc123"));
+            let evidence = single_evidence(&artifact, source, Some("abc123"))?;
             assert_eq!(
                 evidence.execution_status,
                 ProofExecutionStatus::ExecutedFailed,
@@ -419,7 +420,7 @@ mod tests {
                     ProofEvidenceAvailability::Missing,
                 ),
             ] {
-                let mut artifact = proof_run_summary_artifact("abc123");
+                let mut artifact = proof_run_summary_artifact("abc123")?;
                 let ProofEvidenceArtifact::ProofRunSummary(summary) = &mut artifact else {
                     anyhow::bail!("expected a proof-run summary");
                 };
@@ -429,7 +430,8 @@ mod tests {
                 entry.exit_code = None;
                 entry.required = required;
 
-                let evidence = single_evidence(&artifact, "proof-run-summary.json", Some("abc123"));
+                let evidence =
+                    single_evidence(&artifact, "proof-run-summary.json", Some("abc123"))?;
                 assert_eq!(evidence.execution_status, expected, "status={status}");
                 assert_eq!(evidence.availability, availability);
                 assert_eq!(evidence.required, required);
@@ -441,9 +443,9 @@ mod tests {
     }
 
     #[test]
-    fn normalizes_proof_run_observation_scope_as_required_evidence() {
-        let artifact = proof_run_observation_artifact("abc123");
-        let evidence = single_evidence(&artifact, "proof-run-observation.json", Some("abc123"));
+    fn normalizes_proof_run_observation_scope_as_required_evidence() -> anyhow::Result<()> {
+        let artifact = proof_run_observation_artifact("abc123")?;
+        let evidence = single_evidence(&artifact, "proof-run-observation.json", Some("abc123"))?;
 
         assert_eq!(evidence.kind, ProofEvidenceKind::ProofRunObservation);
         assert_eq!(evidence.scope.as_deref(), Some("tokmd_cockpit"));
@@ -453,12 +455,13 @@ mod tests {
             ProofExecutionStatus::ExecutedPassed
         );
         assert_eq!(evidence.availability, ProofEvidenceAvailability::Available);
+        Ok(())
     }
 
     #[test]
-    fn symbolic_proof_observation_head_is_partial_not_exact() {
-        let artifact = proof_run_observation_artifact("HEAD");
-        let evidence = single_evidence(&artifact, "proof-run-observation.json", Some("HEAD"));
+    fn symbolic_proof_observation_head_is_partial_not_exact() -> anyhow::Result<()> {
+        let artifact = proof_run_observation_artifact("HEAD")?;
+        let evidence = single_evidence(&artifact, "proof-run-observation.json", Some("HEAD"))?;
 
         assert_eq!(evidence.kind, ProofEvidenceKind::ProofRunObservation);
         assert_eq!(
@@ -467,16 +470,17 @@ mod tests {
         );
         assert_eq!(evidence.commit_match, CommitMatch::Partial);
         assert_eq!(evidence.availability, ProofEvidenceAvailability::Degraded);
+        Ok(())
     }
 
     #[test]
-    fn normalizes_executor_dry_run_as_advisory_skipped_evidence() {
-        let artifact = proof_executor_observation_artifact("abc123");
+    fn normalizes_executor_dry_run_as_advisory_skipped_evidence() -> anyhow::Result<()> {
+        let artifact = proof_executor_observation_artifact("abc123")?;
         let evidence = single_evidence(
             &artifact,
             "proof/proof-executor-observation.json",
             Some("abc123"),
-        );
+        )?;
 
         assert_eq!(evidence.kind, ProofEvidenceKind::ProofExecutorObservation);
         assert_eq!(evidence.profile.as_deref(), Some("affected"));
@@ -489,12 +493,13 @@ mod tests {
             evidence.artifact_refs,
             vec!["proof/proof-executor-observation.json#/scopes/0"]
         );
+        Ok(())
     }
 
     #[test]
-    fn normalizes_coverage_receipt_as_advisory_artifact_evidence() {
-        let artifact = coverage_receipt_artifact("abc123", true, true);
-        let evidence = single_evidence(&artifact, "proof/coverage-receipt.json", Some("abc123"));
+    fn normalizes_coverage_receipt_as_advisory_artifact_evidence() -> anyhow::Result<()> {
+        let artifact = coverage_receipt_artifact("abc123", true, true)?;
+        let evidence = single_evidence(&artifact, "proof/coverage-receipt.json", Some("abc123"))?;
 
         assert_eq!(evidence.kind, ProofEvidenceKind::CoverageReceipt);
         assert_eq!(evidence.scope.as_deref(), Some("tokmd_cockpit"));
@@ -518,12 +523,13 @@ mod tests {
         assert_eq!(evidence.workflow.as_deref(), Some("Coverage"));
         assert_eq!(evidence.event_name.as_deref(), Some("pull_request"));
         assert_eq!(evidence.ref_name.as_deref(), Some("feature"));
+        Ok(())
     }
 
     #[test]
-    fn normalizes_proof_pack_route_as_advisory_planned_routing_evidence() {
-        let artifact = proof_pack_route_artifact("abc1234");
-        let evidence = single_evidence(&artifact, "proof/proof-pack-route.json", Some("abc1234"));
+    fn normalizes_proof_pack_route_as_advisory_planned_routing_evidence() -> anyhow::Result<()> {
+        let artifact = proof_pack_route_artifact("abc1234")?;
+        let evidence = single_evidence(&artifact, "proof/proof-pack-route.json", Some("abc1234"))?;
 
         assert_eq!(evidence.kind, ProofEvidenceKind::ProofPackRoute);
         assert_eq!(evidence.scope.as_deref(), Some("proof_pack_route"));
@@ -540,31 +546,48 @@ mod tests {
             evidence.artifact_refs,
             vec!["proof/proof-pack-route.json#/summary"]
         );
+        Ok(())
     }
 
     #[test]
-    fn symbolic_proof_pack_route_head_is_partial_not_exact() {
-        let artifact = proof_pack_route_artifact("HEAD");
-        let evidence = single_evidence(&artifact, "proof/proof-pack-route.json", Some("HEAD"));
+    fn symbolic_proof_pack_route_head_is_partial_not_exact() -> anyhow::Result<()> {
+        let artifact = proof_pack_route_artifact("HEAD")?;
+        let evidence = single_evidence(&artifact, "proof/proof-pack-route.json", Some("HEAD"))?;
 
         assert_eq!(evidence.kind, ProofEvidenceKind::ProofPackRoute);
         assert_eq!(evidence.execution_status, ProofExecutionStatus::Planned);
         assert_eq!(evidence.commit_match, CommitMatch::Partial);
         assert_eq!(evidence.availability, ProofEvidenceAvailability::Degraded);
+        Ok(())
     }
 
     #[test]
-    fn stale_commit_marks_otherwise_available_evidence_stale() {
-        let artifact = coverage_receipt_artifact("abc123", true, true);
-        let evidence = single_evidence(&artifact, "coverage-receipt.json", Some("def456"));
+    fn stale_commit_marks_otherwise_available_evidence_stale() -> anyhow::Result<()> {
+        let artifact = coverage_receipt_artifact("abc123", true, true)?;
+        let ProofEvidenceArtifact::CoverageReceipt(receipt) = &artifact else {
+            anyhow::bail!("expected coverage receipt before commit matching");
+        };
+        assert_eq!(
+            coverage_availability(receipt),
+            ProofEvidenceAvailability::Available
+        );
+        let evidence = single_evidence(&artifact, "coverage-receipt.json", Some("def456"))?;
 
         assert_eq!(evidence.commit_match, CommitMatch::Stale);
         assert_eq!(evidence.availability, ProofEvidenceAvailability::Stale);
+        Ok(())
     }
 
     #[test]
-    fn unknown_commit_does_not_become_available_evidence() {
-        let artifact = coverage_receipt_artifact("", true, true);
+    fn unknown_commit_does_not_become_available_evidence() -> anyhow::Result<()> {
+        let artifact = coverage_receipt_artifact("", true, true)?;
+        let ProofEvidenceArtifact::CoverageReceipt(receipt) = &artifact else {
+            anyhow::bail!("expected coverage receipt before commit matching");
+        };
+        assert_eq!(
+            coverage_availability(receipt),
+            ProofEvidenceAvailability::Available
+        );
         let mut evidence = normalize_proof_evidence(
             &artifact,
             PathBuf::from("proof/coverage-receipt.json"),
@@ -572,10 +595,11 @@ mod tests {
             None,
         );
         assert_eq!(evidence.len(), 1);
-        let evidence = evidence.pop().expect("normalized evidence");
+        let evidence = evidence.pop().context("normalized evidence")?;
 
         assert_eq!(evidence.commit_match, CommitMatch::Unknown);
         assert_eq!(evidence.availability, ProofEvidenceAvailability::Degraded);
+        Ok(())
     }
 
     #[test]

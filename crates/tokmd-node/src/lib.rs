@@ -525,10 +525,19 @@ mod tests {
     #[test]
     fn run_blocking_maps_join_error() -> TestResult {
         // Only the worker should fail. Propagate runtime setup errors separately.
-        check_error(
-            runtime()?.block_on(run_blocking(|| panic!("boom"))),
-            "Task join error",
-        )
+        let error = runtime()?
+            .block_on(run_blocking(|| std::panic::resume_unwind(Box::new("boom"))))
+            .err()
+            .ok_or("expected the worker to fail")?;
+        let detail = error
+            .reason
+            .strip_prefix("Task join error: ")
+            .ok_or("missing task join error prefix")?;
+        assert!(
+            detail.contains("boom"),
+            "missing worker payload in {detail:?}"
+        );
+        Ok(())
     }
 
     #[test]

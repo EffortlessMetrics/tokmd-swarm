@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use tempfile::TempDir;
 use tokmd_scan::scan;
 use tokmd_settings::ScanOptions;
@@ -16,6 +16,13 @@ use tokmd_types::ConfigMode;
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+fn inventory_opts() -> ScanOptions {
+    ScanOptions {
+        no_ignore: true,
+        ..default_opts()
+    }
+}
 
 fn default_opts() -> ScanOptions {
     ScanOptions {
@@ -134,7 +141,9 @@ fn treat_doc_strings_as_comments_flag() -> Result<()> {
     let mut opts = default_opts();
     opts.treat_doc_strings_as_comments = true;
     let langs = scan(&[dir.path().to_path_buf()], &opts)?;
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     // With treat_doc_strings_as_comments, the `/// doc` line is counted differently.
     // Verify the flag doesn't crash and metrics are consistent.
     assert!(rust.lines() > 0, "should have some lines");
@@ -238,7 +247,9 @@ fn detects_markdown() -> Result<()> {
 fn single_file_counts_one_report() -> Result<()> {
     let dir = temp_rust_file("fn f() {}\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert_eq!(rust.reports.len(), 1, "exactly one Rust report expected");
     Ok(())
 }
@@ -249,7 +260,9 @@ fn two_rust_files_count_two_reports() -> Result<()> {
     fs::write(dir.path().join("a.rs"), "fn a() {}\n")?;
     fs::write(dir.path().join("b.rs"), "fn b() {}\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert_eq!(rust.reports.len(), 2);
     Ok(())
 }
@@ -258,7 +271,9 @@ fn two_rust_files_count_two_reports() -> Result<()> {
 fn nested_files_are_found() -> Result<()> {
     let dir = temp_nested()?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert_eq!(rust.reports.len(), 2, "lib.rs and util.rs");
     Ok(())
 }
@@ -267,7 +282,9 @@ fn nested_files_are_found() -> Result<()> {
 fn code_lines_are_positive_for_nonempty_file() -> Result<()> {
     let dir = temp_rust_file("fn main() {\n    let x = 1;\n}\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert!(rust.code > 0);
     Ok(())
 }
@@ -276,7 +293,9 @@ fn code_lines_are_positive_for_nonempty_file() -> Result<()> {
 fn blank_lines_counted() -> Result<()> {
     let dir = temp_rust_file("fn f() {}\n\n\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert!(rust.blanks > 0, "should count blank lines");
     Ok(())
 }
@@ -285,7 +304,9 @@ fn blank_lines_counted() -> Result<()> {
 fn comment_lines_counted() -> Result<()> {
     let dir = temp_rust_file("// comment\nfn f() {}\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert!(rust.comments > 0, "should count comment lines");
     Ok(())
 }
@@ -294,7 +315,9 @@ fn comment_lines_counted() -> Result<()> {
 fn total_lines_equals_sum() -> Result<()> {
     let dir = temp_rust_file("// comment\nfn f() {}\n\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     let computed = rust.code + rust.comments + rust.blanks;
     assert_eq!(
         rust.lines(),
@@ -358,13 +381,17 @@ fn scan_result_children_map_exists() -> Result<()> {
 fn languages_iterator_is_deterministic() -> Result<()> {
     let dir = temp_multi_lang()?;
     let path = dir.path().to_path_buf();
-    let opts = default_opts();
+    let opts = inventory_opts();
 
     let langs1 = scan(std::slice::from_ref(&path), &opts)?;
     let langs2 = scan(&[path], &opts)?;
 
     let keys1: Vec<_> = langs1.keys().map(|lt| lt.name()).collect();
     let keys2: Vec<_> = langs2.keys().map(|lt| lt.name()).collect();
+    assert_eq!(langs1.len(), 3);
+    assert!(langs1.contains_key(&tokei::LanguageType::Rust));
+    assert!(langs1.contains_key(&tokei::LanguageType::Python));
+    assert!(langs1.contains_key(&tokei::LanguageType::JavaScript));
     assert_eq!(keys1, keys2, "language iteration order must be stable");
     Ok(())
 }
@@ -438,7 +465,9 @@ fn exclude_directory_pattern() -> Result<()> {
     let mut opts = default_opts();
     opts.excluded = vec!["vendor".into()];
     let langs = scan(&[dir.path().to_path_buf()], &opts)?;
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert_eq!(rust.reports.len(), 1, "vendor file should be excluded");
     Ok(())
 }
@@ -514,7 +543,7 @@ fn empty_directory_is_a_valid_scan_root() -> Result<()> {
 fn determinism_same_dir_same_result() -> Result<()> {
     let dir = temp_multi_lang()?;
     let path = dir.path().to_path_buf();
-    let opts = default_opts();
+    let opts = inventory_opts();
 
     let r1 = scan(std::slice::from_ref(&path), &opts)?;
     let r2 = scan(&[path], &opts)?;
@@ -522,11 +551,17 @@ fn determinism_same_dir_same_result() -> Result<()> {
     // Same set of languages detected
     let k1: Vec<_> = r1.keys().map(|lt| lt.name()).collect();
     let k2: Vec<_> = r2.keys().map(|lt| lt.name()).collect();
+    assert_eq!(r1.len(), 3);
+    assert!(r1.contains_key(&tokei::LanguageType::Rust));
+    assert!(r1.contains_key(&tokei::LanguageType::Python));
+    assert!(r1.contains_key(&tokei::LanguageType::JavaScript));
     assert_eq!(k1, k2);
 
     // Same code counts per language
     for (lt, lang1) in r1.iter() {
-        let lang2 = r2.get(lt).unwrap();
+        let lang2 = r2
+            .get(lt)
+            .with_context(|| format!("second scan missing {lt:?}"))?;
         assert_eq!(lang1.code, lang2.code, "code mismatch for {}", lt.name());
         assert_eq!(lang1.comments, lang2.comments);
         assert_eq!(lang1.blanks, lang2.blanks);
@@ -538,12 +573,14 @@ fn determinism_same_dir_same_result() -> Result<()> {
 fn determinism_repeated_three_times() -> Result<()> {
     let dir = temp_rust_file("fn f() { let x = 1; }\n// comment\n\n")?;
     let path = dir.path().to_path_buf();
-    let opts = default_opts();
+    let opts = inventory_opts();
 
     let mut codes = Vec::new();
     for _ in 0..3 {
         let langs = scan(std::slice::from_ref(&path), &opts)?;
-        let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+        let rust = langs
+            .get(&tokei::LanguageType::Rust)
+            .context("missing Rust scan result")?;
         codes.push((rust.code, rust.comments, rust.blanks));
     }
     assert!(codes.windows(2).all(|w| w[0] == w[1]), "must be identical");
@@ -561,8 +598,12 @@ fn determinism_config_mode_none_vs_none() -> Result<()> {
     let r1 = scan(&[dir.path().to_path_buf()], &opts1)?;
     let r2 = scan(&[dir.path().to_path_buf()], &opts2)?;
 
-    let rust1 = r1.get(&tokei::LanguageType::Rust).unwrap();
-    let rust2 = r2.get(&tokei::LanguageType::Rust).unwrap();
+    let rust1 = r1
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
+    let rust2 = r2
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert_eq!(rust1.code, rust2.code);
     Ok(())
 }
@@ -579,7 +620,9 @@ fn scan_multiple_paths() -> Result<()> {
         &[dir1.path().to_path_buf(), dir2.path().to_path_buf()],
         &default_opts(),
     )?;
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert_eq!(rust.reports.len(), 2, "one file from each directory");
     Ok(())
 }
@@ -592,7 +635,9 @@ fn scan_multiple_paths() -> Result<()> {
 fn file_with_only_comments() -> Result<()> {
     let dir = temp_rust_file("// line one\n// line two\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert_eq!(rust.code, 0);
     assert!(rust.comments >= 2);
     Ok(())
@@ -607,7 +652,9 @@ fn large_file_counts_correctly() -> Result<()> {
     }
     fs::write(dir.path().join("big.rs"), &code)?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert_eq!(rust.code, 200, "200 single-line functions");
     Ok(())
 }
@@ -619,7 +666,9 @@ fn deeply_nested_directory() -> Result<()> {
     fs::create_dir_all(&deep)?;
     fs::write(deep.join("deep.rs"), "fn deep() {}\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert_eq!(rust.reports.len(), 1);
     Ok(())
 }
@@ -638,7 +687,7 @@ mod properties {
             lines in 1usize..20,
             blanks in 0usize..5
         ) {
-            let dir = tempfile::tempdir().unwrap();
+            let dir = tempfile::tempdir()?;
             let mut code = String::new();
             for i in 0..lines {
                 code.push_str(&format!("fn f{i}() {{}}\n"));
@@ -646,31 +695,30 @@ mod properties {
             for _ in 0..blanks {
                 code.push('\n');
             }
-            fs::write(dir.path().join("gen.rs"), &code).unwrap();
-            let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
-            for lang in langs.values() {
-                // All metrics must be non-negative (they're usize, but verify > 0 logic)
-                let _ = lang.code;
-                let _ = lang.comments;
-                let _ = lang.blanks;
-                prop_assert!(lang.lines() == lang.code + lang.comments + lang.blanks);
-            }
+            fs::write(dir.path().join("gen.rs"), &code)?;
+            let langs = scan(&[dir.path().to_path_buf()], &inventory_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
+            let rust = langs.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected a Rust scan result"))?;
+            prop_assert_eq!(rust.code, lines);
+            prop_assert_eq!(rust.comments, 0);
+            prop_assert_eq!(rust.blanks, blanks);
+            prop_assert_eq!(rust.lines(), rust.code + rust.comments + rust.blanks);
         }
 
         #[test]
         fn scan_deterministic_for_any_line_count(n in 1usize..50) {
-            let dir = tempfile::tempdir().unwrap();
+            let dir = tempfile::tempdir()?;
             let mut code = String::new();
             for i in 0..n {
                 code.push_str(&format!("fn f{i}() {{}}\n"));
             }
-            fs::write(dir.path().join("gen.rs"), &code).unwrap();
-            let opts = default_opts();
-            let r1 = scan(&[dir.path().to_path_buf()], &opts).unwrap();
-            let r2 = scan(&[dir.path().to_path_buf()], &opts).unwrap();
+            fs::write(dir.path().join("gen.rs"), &code)?;
+            let opts = inventory_opts();
+            let r1 = scan(&[dir.path().to_path_buf()], &opts).map_err(|err| TestCaseError::fail(err.to_string()))?;
+            let r2 = scan(&[dir.path().to_path_buf()], &opts).map_err(|err| TestCaseError::fail(err.to_string()))?;
 
-            let rust1 = r1.get(&tokei::LanguageType::Rust).unwrap();
-            let rust2 = r2.get(&tokei::LanguageType::Rust).unwrap();
+            let rust1 = r1.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected a Rust scan result"))?;
+            let rust2 = r2.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected a Rust scan result"))?;
+            prop_assert_eq!(rust1.code, n);
             prop_assert_eq!(rust1.code, rust2.code);
             prop_assert_eq!(rust1.comments, rust2.comments);
             prop_assert_eq!(rust1.blanks, rust2.blanks);
@@ -678,14 +726,14 @@ mod properties {
 
         #[test]
         fn lines_equals_code_plus_comments_plus_blanks(n in 1usize..30) {
-            let dir = tempfile::tempdir().unwrap();
+            let dir = tempfile::tempdir()?;
             let mut src = String::new();
             for i in 0..n {
                 src.push_str(&format!("// comment {i}\nfn f{i}() {{}}\n\n"));
             }
-            fs::write(dir.path().join("gen.rs"), &src).unwrap();
-            let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
-            let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+            fs::write(dir.path().join("gen.rs"), &src)?;
+            let langs = scan(&[dir.path().to_path_buf()], &inventory_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
+            let rust = langs.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected a Rust scan result"))?;
             prop_assert_eq!(
                 rust.lines(),
                 rust.code + rust.comments + rust.blanks,
@@ -695,26 +743,26 @@ mod properties {
 
         #[test]
         fn scan_code_never_exceeds_lines(n in 1usize..30) {
-            let dir = tempfile::tempdir().unwrap();
+            let dir = tempfile::tempdir()?;
             let mut src = String::new();
             for i in 0..n {
                 src.push_str(&format!("fn f{i}() {{}}\n"));
             }
-            fs::write(dir.path().join("gen.rs"), &src).unwrap();
-            let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
-            for lang in langs.values() {
-                prop_assert!(lang.code <= lang.lines(), "code <= total lines");
-            }
+            fs::write(dir.path().join("gen.rs"), &src)?;
+            let langs = scan(&[dir.path().to_path_buf()], &inventory_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
+            let rust = langs.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected a Rust scan result"))?;
+            prop_assert_eq!(rust.code, n);
+            prop_assert!(rust.code <= rust.lines(), "code <= total lines");
         }
 
         #[test]
         fn report_count_matches_file_count(n in 1usize..10) {
-            let dir = tempfile::tempdir().unwrap();
+            let dir = tempfile::tempdir()?;
             for i in 0..n {
-                fs::write(dir.path().join(format!("f{i}.rs")), format!("fn f{i}() {{}}\n")).unwrap();
+                fs::write(dir.path().join(format!("f{i}.rs")), format!("fn f{i}() {{}}\n"))?;
             }
-            let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
-            let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+            let langs = scan(&[dir.path().to_path_buf()], &inventory_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
+            let rust = langs.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected a Rust scan result"))?;
             prop_assert_eq!(rust.reports.len(), n, "one report per file");
         }
     }

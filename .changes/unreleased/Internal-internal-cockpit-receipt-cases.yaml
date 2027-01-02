@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Require valid cockpit artifacts, timestamps, evidence and verdicts before comparing receipt content in tests."

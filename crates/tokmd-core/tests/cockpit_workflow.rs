@@ -1,5 +1,6 @@
 #![cfg(feature = "cockpit")]
 
+use anyhow::Context as _;
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -22,10 +23,10 @@ struct CurrentDirGuard {
 }
 
 impl CurrentDirGuard {
-    fn enter(path: &Path) -> Self {
-        let original = env::current_dir().expect("current dir");
-        env::set_current_dir(path).expect("set test current dir");
-        Self { original }
+    fn enter(path: &Path) -> anyhow::Result<Self> {
+        let original = env::current_dir().context("current dir")?;
+        env::set_current_dir(path).context("set test current dir")?;
+        Ok(Self { original })
     }
 }
 
@@ -35,11 +36,12 @@ impl Drop for CurrentDirGuard {
     }
 }
 
-fn write(path: &Path, contents: &str) {
+fn write(path: &Path, contents: &str) -> anyhow::Result<()> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("create parent dirs");
+        fs::create_dir_all(parent).context("create parent dirs")?;
     }
-    fs::write(path, contents).expect("write fixture file");
+    fs::write(path, contents).context("write fixture file")?;
+    Ok(())
 }
 
 #[test]
@@ -49,30 +51,32 @@ fn cockpit_workflow_computes_receipt_from_settings() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let repo = tempfile::tempdir().expect("temp repo");
+    let repo = tempfile::tempdir().context("temp repo")?;
     let git = |args: &[&str]| git_setup::run(repo.path(), args);
     git(&["init", "-b", "main"])?;
 
-    write(&repo.path().join("README.md"), "# Demo\n");
+    write(&repo.path().join("README.md"), "# Demo\n")?;
     git(&["add", "README.md"])?;
     git(&["commit", "-m", "base"])?;
 
     write(
         &repo.path().join("README.md"),
         "# Demo\n\nThis change gives cockpit a reviewable file.\n",
-    );
+    )?;
     git(&["add", "README.md"])?;
     git(&["commit", "-m", "head"])?;
 
-    let _lock = cwd_lock().lock().expect("cwd lock");
-    let _cwd = CurrentDirGuard::enter(repo.path());
+    let _lock = cwd_lock()
+        .lock()
+        .map_err(|_| anyhow::anyhow!("current directory lock poisoned"))?;
+    let _cwd = CurrentDirGuard::enter(repo.path())?;
     let receipt = cockpit_workflow(&CockpitSettings {
         base: "HEAD~1".to_string(),
         head: "HEAD".to_string(),
         range_mode: "2dot".to_string(),
         baseline: None,
     })
-    .expect("cockpit workflow should compute from settings");
+    .context("cockpit workflow should compute from settings")?;
 
     assert_eq!(receipt.mode, "cockpit");
     assert_eq!(receipt.base_ref, "HEAD~1");

@@ -179,9 +179,9 @@ mod tests {
     }
 
     #[test]
-    fn ignore_patterns_expand_relative_patterns_for_canonical_roots() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = ValidatedRoot::new(dir.path()).unwrap();
+    fn ignore_patterns_expand_relative_patterns_for_canonical_roots() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = ValidatedRoot::new(dir.path())?;
         let patterns = ignored_patterns(
             &scan_options(&["secret_folder/**"]),
             std::slice::from_ref(&root),
@@ -196,6 +196,7 @@ mod tests {
         assert!(patterns.contains(&"secret_folder/**".to_string()));
         assert!(patterns.contains(&"**/secret_folder/**".to_string()));
         assert!(patterns.contains(&format!("/{canonical}/secret_folder/**")));
+        Ok(())
     }
 
     #[cfg(unix)]
@@ -228,9 +229,9 @@ mod tests {
     }
 
     #[test]
-    fn ignore_patterns_keep_absolute_patterns_as_given() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = ValidatedRoot::new(dir.path()).unwrap();
+    fn ignore_patterns_keep_absolute_patterns_as_given() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = ValidatedRoot::new(dir.path())?;
         let absolute = normalize_slashes(&dir.path().join("target/**").to_string_lossy());
         let patterns = ignored_patterns(&scan_options(&[&absolute]), &[root]);
 
@@ -239,6 +240,7 @@ mod tests {
 
         let raw = r"C:\root\target/**";
         assert_eq!(ignored_patterns(&scan_options(&[raw]), &[]), [raw]);
+        Ok(())
     }
 
     #[test]

@@ -657,7 +657,7 @@ fn custom_message_not_shown_on_pass() {
 // =========================================================================
 
 #[test]
-fn toml_roundtrip_complex_policy() {
+fn toml_roundtrip_complex_policy() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 fail_fast = true
 allow_missing = false
@@ -683,7 +683,7 @@ pointer = "/license"
 op = "exists"
 level = "error"
 "#;
-    let policy = PolicyConfig::from_toml(toml).unwrap();
+    let policy = PolicyConfig::from_toml(toml)?;
     assert!(policy.fail_fast);
     assert!(!policy.allow_missing);
     assert_eq!(policy.rules.len(), 3);
@@ -691,10 +691,11 @@ level = "error"
     assert_eq!(policy.rules[1].op, RuleOperator::Gte);
     assert_eq!(policy.rules[1].level, RuleLevel::Warn);
     assert_eq!(policy.rules[2].op, RuleOperator::Exists);
+    Ok(())
 }
 
 #[test]
-fn toml_defaults_applied() {
+fn toml_defaults_applied() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 [[rules]]
 name = "check"
@@ -702,11 +703,12 @@ pointer = "/val"
 op = "eq"
 value = 1
 "#;
-    let policy = PolicyConfig::from_toml(toml).unwrap();
+    let policy = PolicyConfig::from_toml(toml)?;
     assert!(!policy.fail_fast);
     assert!(!policy.allow_missing);
     assert_eq!(policy.rules[0].level, RuleLevel::Error);
     assert!(!policy.rules[0].negate);
+    Ok(())
 }
 
 // =========================================================================

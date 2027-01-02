@@ -1,6 +1,7 @@
 #![cfg(feature = "fun")]
 //! Deep tests for tokmd-format::fun: OBJ rendering, MIDI generation, and edge cases.
 
+use anyhow::Context as _;
 use tokmd_format::fun::{MidiNote, ObjBuilding, render_midi, render_obj};
 
 // ── OBJ rendering ──────────────────────────────────────────────────────
@@ -142,14 +143,15 @@ fn obj_unicode_name_sanitized() {
 // ── MIDI rendering ─────────────────────────────────────────────────────
 
 #[test]
-fn midi_empty_notes_valid_header() {
-    let data = render_midi(&[], 120).unwrap();
+fn midi_empty_notes_valid_header() -> anyhow::Result<()> {
+    let data = render_midi(&[], 120)?;
     assert!(!data.is_empty());
     assert_eq!(&data[..4], b"MThd", "MIDI must start with MThd header");
+    Ok(())
 }
 
 #[test]
-fn midi_single_note_valid() {
+fn midi_single_note_valid() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 60,
         velocity: 100,
@@ -157,13 +159,14 @@ fn midi_single_note_valid() {
         duration: 480,
         channel: 0,
     }];
-    let data = render_midi(&notes, 120).unwrap();
+    let data = render_midi(&notes, 120)?;
     assert_eq!(&data[..4], b"MThd");
     assert!(data.len() > 14, "must have track data beyond header");
+    Ok(())
 }
 
 #[test]
-fn midi_deterministic_same_input_same_output() {
+fn midi_deterministic_same_input_same_output() -> anyhow::Result<()> {
     let notes = vec![
         MidiNote {
             key: 60,
@@ -180,13 +183,14 @@ fn midi_deterministic_same_input_same_output() {
             channel: 0,
         },
     ];
-    let data1 = render_midi(&notes, 120).unwrap();
-    let data2 = render_midi(&notes, 120).unwrap();
+    let data1 = render_midi(&notes, 120)?;
+    let data2 = render_midi(&notes, 120)?;
     assert_eq!(data1, data2, "MIDI output must be deterministic");
+    Ok(())
 }
 
 #[test]
-fn midi_multiple_channels() {
+fn midi_multiple_channels() -> anyhow::Result<()> {
     let notes: Vec<MidiNote> = (0..16)
         .map(|ch| MidiNote {
             key: 60 + ch,
@@ -196,12 +200,13 @@ fn midi_multiple_channels() {
             channel: ch,
         })
         .collect();
-    let data = render_midi(&notes, 120).unwrap();
+    let data = render_midi(&notes, 120)?;
     assert_eq!(&data[..4], b"MThd");
+    Ok(())
 }
 
 #[test]
-fn midi_channel_clamped_to_15() {
+fn midi_channel_clamped_to_15() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 60,
         velocity: 100,
@@ -210,12 +215,13 @@ fn midi_channel_clamped_to_15() {
         channel: 255,
     }];
     // Must not panic; channel is clamped to 15
-    let data = render_midi(&notes, 120).unwrap();
+    let data = render_midi(&notes, 120)?;
     assert!(!data.is_empty());
+    Ok(())
 }
 
 #[test]
-fn midi_zero_tempo_clamped() {
+fn midi_zero_tempo_clamped() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 60,
         velocity: 100,
@@ -223,12 +229,13 @@ fn midi_zero_tempo_clamped() {
         duration: 480,
         channel: 0,
     }];
-    let data = render_midi(&notes, 0).unwrap();
+    let data = render_midi(&notes, 0)?;
     assert!(!data.is_empty());
+    Ok(())
 }
 
 #[test]
-fn midi_high_tempo() {
+fn midi_high_tempo() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 60,
         velocity: 100,
@@ -236,12 +243,13 @@ fn midi_high_tempo() {
         duration: 480,
         channel: 0,
     }];
-    let data = render_midi(&notes, u16::MAX).unwrap();
+    let data = render_midi(&notes, u16::MAX)?;
     assert_eq!(&data[..4], b"MThd");
+    Ok(())
 }
 
 #[test]
-fn midi_simultaneous_notes() {
+fn midi_simultaneous_notes() -> anyhow::Result<()> {
     // All notes at the same start time (chord)
     let notes = vec![
         MidiNote {
@@ -266,12 +274,13 @@ fn midi_simultaneous_notes() {
             channel: 0,
         },
     ];
-    let data = render_midi(&notes, 120).unwrap();
+    let data = render_midi(&notes, 120)?;
     assert_eq!(&data[..4], b"MThd");
+    Ok(())
 }
 
 #[test]
-fn midi_zero_duration_note() {
+fn midi_zero_duration_note() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 60,
         velocity: 100,
@@ -279,12 +288,13 @@ fn midi_zero_duration_note() {
         duration: 0,
         channel: 0,
     }];
-    let data = render_midi(&notes, 120).unwrap();
+    let data = render_midi(&notes, 120)?;
     assert!(!data.is_empty());
+    Ok(())
 }
 
 #[test]
-fn midi_zero_velocity_note() {
+fn midi_zero_velocity_note() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 60,
         velocity: 0,
@@ -292,12 +302,13 @@ fn midi_zero_velocity_note() {
         duration: 480,
         channel: 0,
     }];
-    let data = render_midi(&notes, 120).unwrap();
+    let data = render_midi(&notes, 120)?;
     assert!(!data.is_empty());
+    Ok(())
 }
 
 #[test]
-fn midi_large_start_offset() {
+fn midi_large_start_offset() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 60,
         velocity: 100,
@@ -305,12 +316,13 @@ fn midi_large_start_offset() {
         duration: 480,
         channel: 0,
     }];
-    let data = render_midi(&notes, 120).unwrap();
+    let data = render_midi(&notes, 120)?;
     assert_eq!(&data[..4], b"MThd");
+    Ok(())
 }
 
 #[test]
-fn midi_many_notes() {
+fn midi_many_notes() -> anyhow::Result<()> {
     let notes: Vec<MidiNote> = (0..100)
         .map(|i| MidiNote {
             key: (60 + (i % 12)) as u8,
@@ -320,15 +332,16 @@ fn midi_many_notes() {
             channel: 0,
         })
         .collect();
-    let data = render_midi(&notes, 140).unwrap();
+    let data = render_midi(&notes, 140)?;
     assert_eq!(&data[..4], b"MThd");
     // More notes → more data
-    let single = render_midi(&notes[..1], 140).unwrap();
+    let single = render_midi(notes.get(..1).context("missing input note ..1")?, 140)?;
     assert!(data.len() > single.len());
+    Ok(())
 }
 
 #[test]
-fn midi_notes_out_of_order_still_valid() {
+fn midi_notes_out_of_order_still_valid() -> anyhow::Result<()> {
     // Notes given in reverse order; the function should sort them
     let notes = vec![
         MidiNote {
@@ -353,12 +366,13 @@ fn midi_notes_out_of_order_still_valid() {
             channel: 0,
         },
     ];
-    let data = render_midi(&notes, 120).unwrap();
+    let data = render_midi(&notes, 120)?;
     assert_eq!(&data[..4], b"MThd");
+    Ok(())
 }
 
 #[test]
-fn midi_different_tempos_produce_different_output() {
+fn midi_different_tempos_produce_different_output() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 60,
         velocity: 100,
@@ -366,20 +380,22 @@ fn midi_different_tempos_produce_different_output() {
         duration: 480,
         channel: 0,
     }];
-    let data_slow = render_midi(&notes, 60).unwrap();
-    let data_fast = render_midi(&notes, 240).unwrap();
+    let data_slow = render_midi(&notes, 60)?;
+    let data_fast = render_midi(&notes, 240)?;
     assert_ne!(
         data_slow, data_fast,
         "different tempos should produce different MIDI"
     );
+    Ok(())
 }
 
 // ── OBJ + MIDI integration ────────────────────────────────────────────
 
 #[test]
-fn obj_and_midi_both_handle_empty_input() {
+fn obj_and_midi_both_handle_empty_input() -> anyhow::Result<()> {
     let obj = render_obj(&[]);
-    let midi = render_midi(&[], 120).unwrap();
+    let midi = render_midi(&[], 120)?;
     assert!(!obj.is_empty());
     assert!(!midi.is_empty());
+    Ok(())
 }

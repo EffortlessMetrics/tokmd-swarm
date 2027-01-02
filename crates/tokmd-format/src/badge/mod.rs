@@ -103,16 +103,14 @@ mod tests {
     }
 
     fn extract_svg_width(svg: &str) -> Result<i32, String> {
-        let start = svg
-            .find("width=\"")
-            .ok_or_else(|| "missing SVG width attribute".to_string())?
-            + 7;
-        let end = svg[start..]
-            .find('"')
-            .map(|offset| offset + start)
-            .ok_or_else(|| "unterminated SVG width attribute".to_string())?;
-        svg[start..end]
+        let (_, attrs) = svg
+            .split_once("width=\"")
+            .ok_or("missing SVG width attribute")?;
+        let (width, _) = attrs
+            .split_once('"')
+            .ok_or("unterminated SVG width attribute")?;
+        width
             .parse()
-            .map_err(|error| format!("invalid SVG width `{}`: {error}", &svg[start..end]))
+            .map_err(|error| format!("invalid SVG width: {width:?}: {error}"))
     }
 }

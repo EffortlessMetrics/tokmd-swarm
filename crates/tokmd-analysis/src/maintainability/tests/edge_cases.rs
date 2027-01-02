@@ -35,13 +35,18 @@ fn nan_cc_produces_result() {
 }
 
 #[test]
-fn nan_halstead_volume_falls_back_to_simplified() {
+fn nan_halstead_volume_falls_back_to_simplified() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // NaN > 0.0 is false, so the match arm `Some(volume) if volume > 0.0`
     // won't match → falls back to simplified formula.
-    let simplified = compute_maintainability_index(10.0, 100.0, None).unwrap();
-    let with_nan = compute_maintainability_index(10.0, 100.0, Some(f64::NAN)).unwrap();
+    let simplified = compute_maintainability_index(10.0, 100.0, None)
+        .context("missing maintainability index")?;
+    let with_nan = compute_maintainability_index(10.0, 100.0, Some(f64::NAN))
+        .context("missing maintainability index")?;
     assert_eq!(simplified.score, with_nan.score);
     assert_eq!(with_nan.avg_halstead_volume, None);
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -49,11 +54,15 @@ fn nan_halstead_volume_falls_back_to_simplified() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn positive_infinity_loc_returns_score_zero() {
+fn positive_infinity_loc_returns_score_zero() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // ln(inf) = inf → 16.2 * inf = inf → 171 - inf = -inf → clamped to 0
-    let mi = compute_maintainability_index(10.0, f64::INFINITY, None).unwrap();
+    let mi = compute_maintainability_index(10.0, f64::INFINITY, None)
+        .context("missing maintainability index")?;
     assert_eq!(mi.score, 0.0);
     assert_eq!(mi.grade, "C");
+
+    Ok(())
 }
 
 #[test]
@@ -63,27 +72,40 @@ fn negative_infinity_loc_returns_none() {
 }
 
 #[test]
-fn positive_infinity_cc_returns_score_zero() {
+fn positive_infinity_cc_returns_score_zero() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // 0.23 * inf = inf → 171 - inf = -inf → clamped to 0
-    let mi = compute_maintainability_index(f64::INFINITY, 100.0, None).unwrap();
+    let mi = compute_maintainability_index(f64::INFINITY, 100.0, None)
+        .context("missing maintainability index")?;
     assert_eq!(mi.score, 0.0);
     assert_eq!(mi.grade, "C");
+
+    Ok(())
 }
 
 #[test]
-fn positive_infinity_halstead_volume_returns_score_zero() {
+fn positive_infinity_halstead_volume_returns_score_zero() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // 5.2 * ln(inf) = inf → clamped to 0
-    let mi = compute_maintainability_index(10.0, 100.0, Some(f64::INFINITY)).unwrap();
+    let mi = compute_maintainability_index(10.0, 100.0, Some(f64::INFINITY))
+        .context("missing maintainability index")?;
     assert_eq!(mi.score, 0.0);
     assert_eq!(mi.grade, "C");
+
+    Ok(())
 }
 
 #[test]
-fn negative_infinity_halstead_volume_falls_back_to_simplified() {
+fn negative_infinity_halstead_volume_falls_back_to_simplified() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // -inf > 0.0 is false → simplified formula
-    let simplified = compute_maintainability_index(10.0, 100.0, None).unwrap();
-    let with_neg_inf = compute_maintainability_index(10.0, 100.0, Some(f64::NEG_INFINITY)).unwrap();
+    let simplified = compute_maintainability_index(10.0, 100.0, None)
+        .context("missing maintainability index")?;
+    let with_neg_inf = compute_maintainability_index(10.0, 100.0, Some(f64::NEG_INFINITY))
+        .context("missing maintainability index")?;
     assert_eq!(simplified.score, with_neg_inf.score);
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -91,23 +113,32 @@ fn negative_infinity_halstead_volume_falls_back_to_simplified() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn subnormal_loc_produces_result() {
+fn subnormal_loc_produces_result() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Very small positive LOC (subnormal float) → ln produces large negative
     // → score could exceed 171
     let tiny = f64::MIN_POSITIVE; // smallest normal positive
-    let mi = compute_maintainability_index(0.0, tiny, None).unwrap();
+    let mi =
+        compute_maintainability_index(0.0, tiny, None).context("missing maintainability index")?;
     assert!(mi.score >= 0.0);
+
+    Ok(())
 }
 
 #[test]
-fn subnormal_halstead_volume_used_when_positive() {
+fn subnormal_halstead_volume_used_when_positive() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let tiny = f64::MIN_POSITIVE;
-    let mi = compute_maintainability_index(10.0, 100.0, Some(tiny)).unwrap();
+    let mi = compute_maintainability_index(10.0, 100.0, Some(tiny))
+        .context("missing maintainability index")?;
     // ln(MIN_POSITIVE) is very negative → -5.2 * large_negative = large positive
     // so full formula score > simplified
-    let simplified = compute_maintainability_index(10.0, 100.0, None).unwrap();
+    let simplified = compute_maintainability_index(10.0, 100.0, None)
+        .context("missing maintainability index")?;
     assert!(mi.score > simplified.score);
     assert_eq!(mi.avg_halstead_volume, Some(tiny));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -115,16 +146,24 @@ fn subnormal_halstead_volume_used_when_positive() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn loc_epsilon_above_zero() {
-    let mi = compute_maintainability_index(0.0, f64::EPSILON, None).unwrap();
+fn loc_epsilon_above_zero() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi = compute_maintainability_index(0.0, f64::EPSILON, None)
+        .context("missing maintainability index")?;
     assert!(mi.score >= 0.0);
+
+    Ok(())
 }
 
 #[test]
-fn loc_one_simplified() {
+fn loc_one_simplified() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // MI = 171 - 0 - 16.2*ln(1) = 171
-    let mi = compute_maintainability_index(0.0, 1.0, None).unwrap();
+    let mi =
+        compute_maintainability_index(0.0, 1.0, None).context("missing maintainability index")?;
     assert_eq!(mi.score, 171.0);
+
+    Ok(())
 }
 
 #[test]
@@ -137,23 +176,35 @@ fn loc_just_below_zero_returns_none() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn score_never_negative_with_extreme_cc_and_loc() {
+fn score_never_negative_with_extreme_cc_and_loc() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // CC=1_000_000, LOC=1e15 → raw score hugely negative
-    let mi = compute_maintainability_index(1_000_000.0, 1e15, None).unwrap();
+    let mi = compute_maintainability_index(1_000_000.0, 1e15, None)
+        .context("missing maintainability index")?;
     assert_eq!(mi.score, 0.0);
+
+    Ok(())
 }
 
 #[test]
-fn score_never_negative_with_extreme_halstead() {
-    let mi = compute_maintainability_index(0.0, 1.0, Some(1e300)).unwrap();
+fn score_never_negative_with_extreme_halstead() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi = compute_maintainability_index(0.0, 1.0, Some(1e300))
+        .context("missing maintainability index")?;
     assert_eq!(mi.score, 0.0);
+
+    Ok(())
 }
 
 #[test]
-fn score_clamped_at_zero_gets_grade_c() {
-    let mi = compute_maintainability_index(10000.0, 1e10, Some(1e10)).unwrap();
+fn score_clamped_at_zero_gets_grade_c() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi = compute_maintainability_index(10000.0, 1e10, Some(1e10))
+        .context("missing maintainability index")?;
     assert_eq!(mi.score, 0.0);
     assert_eq!(mi.grade, "C");
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -161,23 +212,33 @@ fn score_clamped_at_zero_gets_grade_c() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn loc_rounding_exact_half_rounds_up() {
+fn loc_rounding_exact_half_rounds_up() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // 50.005 * 100 = 5000.5 → rounds to 5001 → 50.01
-    let mi = compute_maintainability_index(10.0, 50.005, None).unwrap();
+    let mi = compute_maintainability_index(10.0, 50.005, None)
+        .context("missing maintainability index")?;
     assert_eq!(mi.avg_loc, 50.01);
+
+    Ok(())
 }
 
 #[test]
-fn loc_rounding_preserves_integer() {
-    let mi = compute_maintainability_index(10.0, 100.0, None).unwrap();
+fn loc_rounding_preserves_integer() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi = compute_maintainability_index(10.0, 100.0, None)
+        .context("missing maintainability index")?;
     assert_eq!(mi.avg_loc, 100.0);
+
+    Ok(())
 }
 
 #[test]
-fn score_rounding_preserves_two_decimals() {
+fn score_rounding_preserves_two_decimals() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Verify score is always rounded to exactly 2 decimal places
     for loc in [1.0, 7.3, 42.7, 99.99, 500.123] {
-        let mi = compute_maintainability_index(5.0, loc, None).unwrap();
+        let mi = compute_maintainability_index(5.0, loc, None)
+            .context("missing maintainability index")?;
         let scaled = mi.score * 100.0;
         let diff = (scaled - scaled.round()).abs();
         assert!(
@@ -186,6 +247,8 @@ fn score_rounding_preserves_two_decimals() {
             mi.score
         );
     }
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -244,36 +307,64 @@ fn sample_complexity() -> ComplexityReport {
 }
 
 #[test]
-fn attach_halstead_nan_volume_preserves_mi() {
+fn attach_halstead_nan_volume_preserves_mi() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let mut report = sample_complexity();
-    let before = report.maintainability_index.as_ref().unwrap().score;
+    let before = report
+        .maintainability_index
+        .as_ref()
+        .context("missing maintainability index")?
+        .score;
     attach_halstead_metrics(&mut report, make_halstead(f64::NAN));
-    let after = report.maintainability_index.as_ref().unwrap().score;
+    let after = report
+        .maintainability_index
+        .as_ref()
+        .context("missing maintainability index")?
+        .score;
     // NaN > 0.0 is false, so MI should be unchanged
     assert_eq!(before, after);
     assert!(report.halstead.is_some());
+
+    Ok(())
 }
 
 #[test]
-fn attach_halstead_infinity_volume_recomputes_to_zero() {
+fn attach_halstead_infinity_volume_recomputes_to_zero() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let mut report = sample_complexity();
     attach_halstead_metrics(&mut report, make_halstead(f64::INFINITY));
-    let mi = report.maintainability_index.as_ref().unwrap();
+    let mi = report
+        .maintainability_index
+        .as_ref()
+        .context("missing maintainability index")?;
     // inf > 0.0 is true, so recomputation happens with ln(inf)=inf → clamped to 0
     assert_eq!(mi.score, 0.0);
     assert_eq!(mi.grade, "C");
+
+    Ok(())
 }
 
 #[test]
-fn attach_halstead_multiple_times_idempotent_with_same_volume() {
+fn attach_halstead_multiple_times_idempotent_with_same_volume() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let mut report = sample_complexity();
     attach_halstead_metrics(&mut report, make_halstead(200.0));
-    let first_score = report.maintainability_index.as_ref().unwrap().score;
+    let first_score = report
+        .maintainability_index
+        .as_ref()
+        .context("missing maintainability index")?
+        .score;
 
     attach_halstead_metrics(&mut report, make_halstead(200.0));
-    let second_score = report.maintainability_index.as_ref().unwrap().score;
+    let second_score = report
+        .maintainability_index
+        .as_ref()
+        .context("missing maintainability index")?
+        .score;
 
     assert_eq!(first_score, second_score);
+
+    Ok(())
 }
 
 #[test]
@@ -290,17 +381,28 @@ fn attach_halstead_then_detach_mi_and_reattach() {
 }
 
 #[test]
-fn attach_halstead_decreasing_volumes_increase_mi() {
+fn attach_halstead_decreasing_volumes_increase_mi() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let mut report1 = sample_complexity();
     attach_halstead_metrics(&mut report1, make_halstead(1000.0));
-    let score_high_vol = report1.maintainability_index.as_ref().unwrap().score;
+    let score_high_vol = report1
+        .maintainability_index
+        .as_ref()
+        .context("missing maintainability index")?
+        .score;
 
     let mut report2 = sample_complexity();
     attach_halstead_metrics(&mut report2, make_halstead(100.0));
-    let score_low_vol = report2.maintainability_index.as_ref().unwrap().score;
+    let score_low_vol = report2
+        .maintainability_index
+        .as_ref()
+        .context("missing maintainability index")?
+        .score;
 
     assert!(
         score_low_vol > score_high_vol,
         "lower volume should yield higher MI"
     );
+
+    Ok(())
 }

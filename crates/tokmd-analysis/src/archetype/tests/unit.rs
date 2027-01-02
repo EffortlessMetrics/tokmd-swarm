@@ -4,6 +4,7 @@
 //! archetype detection nuances not exercised by the BDD or property suites.
 
 use crate::archetype::detect_archetype;
+use anyhow::Context as _;
 use tokmd_analysis_types::Archetype;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
@@ -84,39 +85,42 @@ fn archetype_clone_impl() {
 }
 
 #[test]
-fn archetype_serde_round_trip() {
+fn archetype_serde_round_trip() -> anyhow::Result<()> {
     let a = Archetype {
         kind: "Python package".to_string(),
         evidence: vec!["pyproject.toml".to_string()],
     };
-    let json = serde_json::to_string(&a).expect("serialize");
-    let b: Archetype = serde_json::from_str(&json).expect("deserialize");
+    let json = serde_json::to_string(&a)?;
+    let b: Archetype = serde_json::from_str(&json)?;
     assert_eq!(a.kind, b.kind);
     assert_eq!(a.evidence, b.evidence);
+    Ok(())
 }
 
 #[test]
-fn archetype_serde_preserves_empty_evidence() {
+fn archetype_serde_preserves_empty_evidence() -> anyhow::Result<()> {
     let a = Archetype {
         kind: "Custom".to_string(),
         evidence: vec![],
     };
-    let json = serde_json::to_string(&a).unwrap();
-    let b: Archetype = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&a)?;
+    let b: Archetype = serde_json::from_str(&json)?;
     assert!(b.evidence.is_empty());
+    Ok(())
 }
 
 #[test]
-fn archetype_serde_json_shape() {
+fn archetype_serde_json_shape() -> anyhow::Result<()> {
     let a = Archetype {
         kind: "Node package".to_string(),
         evidence: vec!["package.json".to_string()],
     };
-    let v: serde_json::Value = serde_json::to_value(a).unwrap();
+    let v: serde_json::Value = serde_json::to_value(a)?;
     assert!(v.is_object());
     assert_eq!(v["kind"], "Node package");
     assert!(v["evidence"].is_array());
     assert_eq!(v["evidence"][0], "package.json");
+    Ok(())
 }
 
 // ===========================================================================
@@ -124,24 +128,27 @@ fn archetype_serde_json_shape() {
 // ===========================================================================
 
 #[test]
-fn single_tf_file_detects_iac() {
+fn single_tf_file_detects_iac() -> anyhow::Result<()> {
     let export = export_with_paths(&["main.tf"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Infrastructure as code");
+    Ok(())
 }
 
 #[test]
-fn single_pyproject_detects_python() {
+fn single_pyproject_detects_python() -> anyhow::Result<()> {
     let export = export_with_paths(&["pyproject.toml"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Python package");
+    Ok(())
 }
 
 #[test]
-fn single_package_json_detects_node() {
+fn single_package_json_detects_node() -> anyhow::Result<()> {
     let export = export_with_paths(&["package.json"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Node package");
+    Ok(())
 }
 
 // ===========================================================================
@@ -149,7 +156,7 @@ fn single_package_json_detects_node() {
 // ===========================================================================
 
 #[test]
-fn duplicate_paths_do_not_affect_detection() {
+fn duplicate_paths_do_not_affect_detection() -> anyhow::Result<()> {
     let rows = vec![
         parent_row("Cargo.toml"),
         parent_row("Cargo.toml"),
@@ -157,8 +164,9 @@ fn duplicate_paths_do_not_affect_detection() {
         parent_row("crates/a/src/lib.rs"),
     ];
     let export = export_from_rows(rows);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Rust workspace");
+    Ok(())
 }
 
 #[test]
@@ -224,34 +232,37 @@ fn parent_marker_with_child_workspace_dir_no_rust_workspace() {
 // ===========================================================================
 
 #[test]
-fn deeply_nested_backslash_paths_normalized() {
+fn deeply_nested_backslash_paths_normalized() -> anyhow::Result<()> {
     let rows = vec![
         parent_row("Cargo.toml"),
         parent_row("crates\\deep\\nested\\src\\lib.rs"),
     ];
     let export = export_from_rows(rows);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert!(a.kind.starts_with("Rust workspace"));
+    Ok(())
 }
 
 #[test]
-fn backslash_main_rs_detected_as_cli() {
+fn backslash_main_rs_detected_as_cli() -> anyhow::Result<()> {
     let rows = vec![
         parent_row("Cargo.toml"),
         parent_row("crates\\foo\\src\\lib.rs"),
         parent_row("src\\main.rs"),
     ];
     let export = export_from_rows(rows);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Rust workspace (CLI)");
+    Ok(())
 }
 
 #[test]
-fn backslash_k8s_path_detected() {
+fn backslash_k8s_path_detected() -> anyhow::Result<()> {
     let rows = vec![parent_row("Dockerfile"), parent_row("k8s\\deployment.yaml")];
     let export = export_from_rows(rows);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Containerized service");
+    Ok(())
 }
 
 // ===========================================================================
@@ -259,13 +270,14 @@ fn backslash_k8s_path_detected() {
 // ===========================================================================
 
 #[test]
-fn next_config_dot_prefix_at_root_detected() {
+fn next_config_dot_prefix_at_root_detected() -> anyhow::Result<()> {
     // "next.config." as prefix matches `starts_with("next.config.")`
     let export = export_with_paths(&["package.json", "next.config.cjs"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     // "next.config.cjs" matches starts_with("next.config.") but not the
     // evidence finder's ends_with checks, so evidence only has package.json
     assert_eq!(a.kind, "Next.js app");
+    Ok(())
 }
 
 // ===========================================================================
@@ -273,28 +285,31 @@ fn next_config_dot_prefix_at_root_detected() {
 // ===========================================================================
 
 #[test]
-fn rust_workspace_evidence_always_includes_cargo_toml() {
+fn rust_workspace_evidence_always_includes_cargo_toml() -> anyhow::Result<()> {
     let export = export_with_paths(&["Cargo.toml", "crates/x/src/lib.rs"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert!(
         a.evidence.contains(&"Cargo.toml".to_string()),
         "evidence: {:?}",
         a.evidence
     );
+    Ok(())
 }
 
 #[test]
-fn node_package_evidence_includes_package_json() {
+fn node_package_evidence_includes_package_json() -> anyhow::Result<()> {
     let export = export_with_paths(&["package.json"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.evidence, vec!["package.json".to_string()]);
+    Ok(())
 }
 
 #[test]
-fn containerized_service_evidence_includes_dockerfile() {
+fn containerized_service_evidence_includes_dockerfile() -> anyhow::Result<()> {
     let export = export_with_paths(&["Dockerfile", "k8s/pod.yaml"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert!(a.evidence.contains(&"Dockerfile".to_string()));
+    Ok(())
 }
 
 // ===========================================================================
@@ -302,7 +317,7 @@ fn containerized_service_evidence_includes_dockerfile() {
 // ===========================================================================
 
 #[test]
-fn module_depth_does_not_affect_detection() {
+fn module_depth_does_not_affect_detection() -> anyhow::Result<()> {
     for depth in [0, 1, 5, 100] {
         let export = ExportData {
             rows: vec![parent_row("pyproject.toml")],
@@ -310,13 +325,14 @@ fn module_depth_does_not_affect_detection() {
             module_depth: depth,
             children: ChildIncludeMode::Separate,
         };
-        let a = detect_archetype(&export).unwrap();
+        let a = detect_archetype(&export).context("expected an archetype")?;
         assert_eq!(a.kind, "Python package", "depth={depth}");
     }
+    Ok(())
 }
 
 #[test]
-fn children_mode_does_not_affect_detection() {
+fn children_mode_does_not_affect_detection() -> anyhow::Result<()> {
     for mode in [ChildIncludeMode::Separate, ChildIncludeMode::ParentsOnly] {
         let export = ExportData {
             rows: vec![parent_row("package.json")],
@@ -324,7 +340,8 @@ fn children_mode_does_not_affect_detection() {
             module_depth: 2,
             children: mode,
         };
-        let a = detect_archetype(&export).unwrap();
+        let a = detect_archetype(&export).context("expected an archetype")?;
         assert_eq!(a.kind, "Node package", "mode={mode:?}");
     }
+    Ok(())
 }

@@ -4,6 +4,7 @@
 //! review plan, trend computation, determinism hashing, rendering pipeline,
 //! utility helpers, end-to-end workflows, and edge cases.
 
+use anyhow::Context;
 use tokmd_cockpit::*;
 
 // ---------------------------------------------------------------------------
@@ -534,7 +535,7 @@ fn review_plan_priority_p3() {
 }
 
 #[test]
-fn review_plan_complexity_scores() {
+fn review_plan_complexity_scores() -> anyhow::Result<()> {
     let stats = vec![
         make_file_stat("huge.rs", 200, 150),
         make_file_stat("mid.rs", 80, 40),
@@ -542,12 +543,22 @@ fn review_plan_complexity_scores() {
     ];
     let plan = generate_review_plan(&stats, &make_no_contract());
     assert_eq!(plan.len(), 3);
-    let huge = plan.iter().find(|i| i.path == "huge.rs").unwrap();
-    let mid = plan.iter().find(|i| i.path == "mid.rs").unwrap();
-    let small = plan.iter().find(|i| i.path == "small.rs").unwrap();
+    let huge = plan
+        .iter()
+        .find(|i| i.path == "huge.rs")
+        .context("missing huge.rs review item")?;
+    let mid = plan
+        .iter()
+        .find(|i| i.path == "mid.rs")
+        .context("missing mid.rs review item")?;
+    let small = plan
+        .iter()
+        .find(|i| i.path == "small.rs")
+        .context("missing small.rs review item")?;
     assert_eq!(huge.complexity, Some(5));
     assert_eq!(mid.complexity, Some(3));
     assert_eq!(small.complexity, Some(1));
+    Ok(())
 }
 
 #[test]
@@ -721,47 +732,49 @@ fn complexity_trend_with_complexity_gate() {
 // ===========================================================================
 
 #[test]
-fn trend_load_missing_baseline() {
+fn trend_load_missing_baseline() -> anyhow::Result<()> {
     let current = make_receipt(&[]);
     let result =
-        load_and_compute_trend(std::path::Path::new("/nonexistent/baseline.json"), &current)
-            .unwrap();
+        load_and_compute_trend(std::path::Path::new("/nonexistent/baseline.json"), &current)?;
     assert!(!result.baseline_available);
     assert!(result.baseline_path.is_some());
+    Ok(())
 }
 
 #[test]
-fn trend_load_invalid_json() {
-    let dir = tempfile::tempdir().unwrap();
+fn trend_load_invalid_json() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("bad.json");
-    std::fs::write(&path, "not valid json").unwrap();
+    std::fs::write(&path, "not valid json")?;
     let current = make_receipt(&[]);
-    let result = load_and_compute_trend(&path, &current).unwrap();
+    let result = load_and_compute_trend(&path, &current)?;
     assert!(!result.baseline_available);
+    Ok(())
 }
 
 #[test]
-fn trend_load_valid_baseline() {
-    let dir = tempfile::tempdir().unwrap();
+fn trend_load_valid_baseline() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let baseline_path = dir.path().join("baseline.json");
     let mut baseline = make_receipt(&[]);
     baseline.code_health.score = 75;
     baseline.risk.score = 40;
-    let json = serde_json::to_string_pretty(&baseline).unwrap();
-    std::fs::write(&baseline_path, &json).unwrap();
+    let json = serde_json::to_string_pretty(&baseline)?;
+    std::fs::write(&baseline_path, &json)?;
 
     let mut current = make_receipt(&[]);
     current.code_health.score = 95;
     current.risk.score = 10;
-    let result = load_and_compute_trend(&baseline_path, &current).unwrap();
+    let result = load_and_compute_trend(&baseline_path, &current)?;
     assert!(result.baseline_available);
-    let health = result.health.unwrap();
+    let health = result.health.context("missing health")?;
     assert_eq!(health.direction, TrendDirection::Improving);
     assert_eq!(health.current, 95.0);
     assert_eq!(health.previous, 75.0);
-    let risk = result.risk.unwrap();
+    let risk = result.risk.context("missing risk")?;
     assert_eq!(risk.direction, TrendDirection::Improving);
     assert!(result.complexity.is_some());
+    Ok(())
 }
 
 // ===========================================================================
@@ -769,88 +782,91 @@ fn trend_load_valid_baseline() {
 // ===========================================================================
 
 #[test]
-fn hash_order_independent() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.rs"), "fn a() {}").unwrap();
-    std::fs::write(dir.path().join("b.rs"), "fn b() {}").unwrap();
-    let h1 =
-        tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs", "b.rs"]).unwrap();
-    let h2 =
-        tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["b.rs", "a.rs"]).unwrap();
+fn hash_order_independent() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.rs"), "fn a() {}")?;
+    std::fs::write(dir.path().join("b.rs"), "fn b() {}")?;
+    let h1 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs", "b.rs"])?;
+    let h2 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["b.rs", "a.rs"])?;
     assert_eq!(h1, h2);
+    Ok(())
 }
 
 #[test]
-fn hash_dedup() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.rs"), "fn a() {}").unwrap();
-    let h1 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs"]).unwrap();
-    let h2 =
-        tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs", "a.rs"]).unwrap();
+fn hash_dedup() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.rs"), "fn a() {}")?;
+    let h1 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs"])?;
+    let h2 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs", "a.rs"])?;
     assert_eq!(h1, h2);
+    Ok(())
 }
 
 #[test]
-fn hash_changes_on_modification() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.rs"), "fn a() {}").unwrap();
-    let h1 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs"]).unwrap();
-    std::fs::write(dir.path().join("a.rs"), "fn a() { panic!() }").unwrap();
-    let h2 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs"]).unwrap();
+fn hash_changes_on_modification() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.rs"), "fn a() {}")?;
+    let h1 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs"])?;
+    std::fs::write(dir.path().join("a.rs"), "fn a() { panic!() }")?;
+    let h2 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs"])?;
     assert_ne!(h1, h2);
+    Ok(())
 }
 
 #[test]
-fn hash_missing_file_skipped() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.rs"), "fn a() {}").unwrap();
-    let h1 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs"]).unwrap();
-    let h2 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs", "missing.rs"])
-        .unwrap();
+fn hash_missing_file_skipped() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.rs"), "fn a() {}")?;
+    let h1 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs"])?;
+    let h2 =
+        tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs", "missing.rs"])?;
     assert_eq!(h1, h2);
+    Ok(())
 }
 
 #[test]
-fn hash_cargo_lock_present() {
-    let dir = tempfile::tempdir().unwrap();
+fn hash_cargo_lock_present() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     std::fs::write(
         dir.path().join("Cargo.lock"),
         "[[package]]\nname = \"test\"",
-    )
-    .unwrap();
-    let result = tokmd_cockpit::determinism::hash_cargo_lock(dir.path()).unwrap();
+    )?;
+    let result = tokmd_cockpit::determinism::hash_cargo_lock(dir.path())?;
     assert!(result.is_some());
-    assert_eq!(result.unwrap().len(), 64);
+    assert_eq!(result.context("missing lockfile hash")?.len(), 64);
+    Ok(())
 }
 
 #[test]
-fn hash_cargo_lock_absent() {
-    let dir = tempfile::tempdir().unwrap();
-    let result = tokmd_cockpit::determinism::hash_cargo_lock(dir.path()).unwrap();
+fn hash_cargo_lock_absent() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let result = tokmd_cockpit::determinism::hash_cargo_lock(dir.path())?;
     assert!(result.is_none());
+    Ok(())
 }
 
 #[test]
-fn hash_hex_length_64() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("x.rs"), "fn x() {}").unwrap();
-    let h = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["x.rs"]).unwrap();
+fn hash_hex_length_64() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("x.rs"), "fn x() {}")?;
+    let h = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["x.rs"])?;
     assert_eq!(h.len(), 64);
+    Ok(())
 }
 
 #[test]
-fn hash_skips_tokmd_dir() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join(".tokmd")).unwrap();
-    std::fs::write(dir.path().join(".tokmd/baseline.json"), "{}").unwrap();
-    std::fs::write(dir.path().join("a.rs"), "fn a() {}").unwrap();
-    let h1 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs"]).unwrap();
+fn hash_skips_tokmd_dir() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::create_dir_all(dir.path().join(".tokmd"))?;
+    std::fs::write(dir.path().join(".tokmd/baseline.json"), "{}")?;
+    std::fs::write(dir.path().join("a.rs"), "fn a() {}")?;
+    let h1 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs"])?;
     let h2 = tokmd_cockpit::determinism::hash_files_from_paths(
         dir.path(),
         &["a.rs", ".tokmd/baseline.json"],
-    )
-    .unwrap();
+    )?;
     assert_eq!(h1, h2);
+    Ok(())
 }
 
 // ===========================================================================
@@ -858,12 +874,13 @@ fn hash_skips_tokmd_dir() {
 // ===========================================================================
 
 #[test]
-fn render_json_roundtrip() {
+fn render_json_roundtrip() -> anyhow::Result<()> {
     let receipt = make_receipt(&[make_file_stat("src/main.rs", 50, 10)]);
-    let json = tokmd_cockpit::render::render_json(&receipt).unwrap();
-    let parsed: CockpitReceipt = serde_json::from_str(&json).unwrap();
+    let json = tokmd_cockpit::render::render_json(&receipt)?;
+    let parsed: CockpitReceipt = serde_json::from_str(&json)?;
     assert_eq!(parsed.schema_version, COCKPIT_SCHEMA_VERSION);
     assert_eq!(parsed.change_surface.files_changed, 1);
+    Ok(())
 }
 
 #[test]
@@ -911,23 +928,25 @@ fn render_comment_no_contracts() {
 }
 
 #[test]
-fn render_write_artifacts() {
-    let dir = tempfile::tempdir().unwrap();
+fn render_write_artifacts() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let receipt = make_receipt(&[make_file_stat("src/lib.rs", 20, 5)]);
     let out = dir.path().join("cockpit-output");
-    tokmd_cockpit::render::write_artifacts(&out, &receipt).unwrap();
+    tokmd_cockpit::render::write_artifacts(&out, &receipt)?;
     assert!(out.join("cockpit.json").exists());
     assert!(out.join("report.json").exists());
     assert!(out.join("comment.md").exists());
+    Ok(())
 }
 
 #[test]
-fn render_write_artifacts_nested() {
-    let dir = tempfile::tempdir().unwrap();
+fn render_write_artifacts_nested() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let deep = dir.path().join("a").join("b").join("c");
     let receipt = make_receipt(&[]);
-    tokmd_cockpit::render::write_artifacts(&deep, &receipt).unwrap();
+    tokmd_cockpit::render::write_artifacts(&deep, &receipt)?;
     assert!(deep.join("cockpit.json").exists());
+    Ok(())
 }
 
 #[test]
@@ -989,15 +1008,17 @@ fn render_evidence_gates_in_markdown() {
 }
 
 #[test]
-fn render_report_json_envelope() {
-    let dir = tempfile::tempdir().unwrap();
+fn render_report_json_envelope() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let receipt = make_receipt(&[make_file_stat("src/lib.rs", 20, 5)]);
     let out = dir.path().join("out");
-    tokmd_cockpit::render::write_artifacts(&out, &receipt).unwrap();
-    let report_json = std::fs::read_to_string(out.join("report.json")).unwrap();
-    let report: serde_json::Value = serde_json::from_str(&report_json).unwrap();
-    assert!(report.get("tool").is_some());
-    assert!(report.get("verdict").is_some());
+    tokmd_cockpit::render::write_artifacts(&out, &receipt)?;
+    let report_json = std::fs::read_to_string(out.join("report.json"))?;
+    let report: serde_json::Value = serde_json::from_str(&report_json)?;
+    assert_eq!(report["tool"]["name"], "tokmd");
+    assert_eq!(report["tool"]["mode"], "cockpit");
+    assert_eq!(report["verdict"], "pass");
+    Ok(())
 }
 
 // ===========================================================================
@@ -1010,12 +1031,8 @@ fn format_signed_positive() {
 }
 
 #[test]
-#[expect(
-    clippy::approx_constant,
-    reason = "policy:clippy-0021 cockpit deep test uses literal float thresholds"
-)]
 fn format_signed_negative() {
-    assert_eq!(format_signed_f64(-3.14), "-3.14");
+    assert_eq!(format_signed_f64(-3.24), "-3.24");
 }
 
 #[test]
@@ -1045,12 +1062,8 @@ fn trend_label_degrading() {
 }
 
 #[test]
-#[expect(
-    clippy::approx_constant,
-    reason = "policy:clippy-0021 cockpit deep test uses literal float thresholds"
-)]
 fn round_pct_basic() {
-    assert!((round_pct(3.14159) - 3.14).abs() < 0.01);
+    assert!((round_pct(3.24159) - 3.24).abs() < 0.01);
 }
 
 #[test]
@@ -1104,19 +1117,20 @@ fn now_iso8601_format() {
 // ===========================================================================
 
 #[test]
-fn e2e_empty_pr() {
+fn e2e_empty_pr() -> anyhow::Result<()> {
     let receipt = make_receipt(&[]);
     assert_eq!(receipt.change_surface.files_changed, 0);
     assert_eq!(receipt.code_health.score, 100);
     assert_eq!(receipt.risk.level, RiskLevel::Low);
     assert!(receipt.review_plan.is_empty());
-    let json = tokmd_cockpit::render::render_json(&receipt).unwrap();
-    let roundtrip: CockpitReceipt = serde_json::from_str(&json).unwrap();
+    let json = tokmd_cockpit::render::render_json(&receipt)?;
+    let roundtrip: CockpitReceipt = serde_json::from_str(&json)?;
     assert_eq!(roundtrip.schema_version, COCKPIT_SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn e2e_large_mixed_pr() {
+fn e2e_large_mixed_pr() -> anyhow::Result<()> {
     let stats = vec![
         make_file_stat("src/lib.rs", 100, 30),
         make_file_stat("crates/tokmd/src/commands/new.rs", 200, 50),
@@ -1133,24 +1147,30 @@ fn e2e_large_mixed_pr() {
     assert!(receipt.code_health.score < 100);
     assert_eq!(receipt.code_health.large_files_touched, 1);
     assert!(!receipt.risk.hotspots_touched.is_empty());
+    assert_eq!(receipt.review_plan.len(), stats.len());
     for window in receipt.review_plan.windows(2) {
         assert!(window[0].priority <= window[1].priority);
     }
-    let json = tokmd_cockpit::render::render_json(&receipt).unwrap();
-    let _: CockpitReceipt = serde_json::from_str(&json).unwrap();
+    let json = tokmd_cockpit::render::render_json(&receipt)?;
+    let _: CockpitReceipt = serde_json::from_str(&json)?;
     let md = tokmd_cockpit::render::render_markdown(&receipt);
     assert!(md.contains("## Glass Cockpit"));
+    Ok(())
 }
 
 #[test]
-fn e2e_schema_version_in_json() {
+fn e2e_schema_version_in_json() -> anyhow::Result<()> {
     let receipt = make_receipt(&[]);
-    let json = tokmd_cockpit::render::render_json(&receipt).unwrap();
-    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let json = tokmd_cockpit::render::render_json(&receipt)?;
+    let value: serde_json::Value = serde_json::from_str(&json)?;
     assert_eq!(
-        value["schema_version"].as_u64().unwrap(),
+        value
+            .pointer("/schema_version")
+            .and_then(|v| v.as_u64())
+            .context("invalid /schema_version")?,
         COCKPIT_SCHEMA_VERSION as u64
     );
+    Ok(())
 }
 
 #[test]

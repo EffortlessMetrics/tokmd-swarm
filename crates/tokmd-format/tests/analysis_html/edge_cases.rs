@@ -3,6 +3,7 @@
 //! Covers boundary conditions, unusual inputs, and structural invariants
 //! not exercised by the existing test suites.
 
+use anyhow::Context as _;
 use tokmd_analysis_types::*;
 use tokmd_format::analysis::html::render;
 
@@ -202,11 +203,13 @@ fn redact_timestamp(html: &str) -> String {
     let mut result = html.to_string();
     while let Some(pos) = result.find(" UTC") {
         if pos >= 19 {
-            let candidate = &result[pos - 19..pos + 4];
+            let Some(candidate) = result.get(pos - 19..pos + 4) else {
+                break;
+            };
             if candidate.len() == 23
-                && candidate.as_bytes()[4] == b'-'
-                && candidate.as_bytes()[7] == b'-'
-                && candidate.as_bytes()[10] == b' '
+                && candidate.as_bytes().get(4) == Some(&b'-')
+                && candidate.as_bytes().get(7) == Some(&b'-')
+                && candidate.as_bytes().get(10) == Some(&b' ')
             {
                 result.replace_range(pos - 19..pos + 4, "[TIMESTAMP]");
                 continue;
@@ -483,7 +486,7 @@ fn given_file_with_zero_code_when_rendered_then_shows_zero_in_table() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn snapshot_metrics_with_context_window() {
+fn snapshot_metrics_with_context_window() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut derived = derived_with_files(vec![make_file_row("src/main.rs", "src", "Rust", 500)]);
     derived.context_window = Some(ContextWindowReport {
@@ -496,13 +499,36 @@ fn snapshot_metrics_with_context_window() {
     let html = render(&receipt);
     let html = redact_timestamp(&html);
 
-    let metrics_start = html.find("metrics-grid").unwrap_or(0);
-    let search_region = &html[metrics_start..];
-    // Find the end of the metrics-grid div (after all metric-card divs)
-    let end_marker = search_region.find("</div>\n").unwrap_or(200) + 6;
-    let section = &search_region[..end_marker.min(search_region.len())];
+    crate::check_metrics(
+        &html,
+        &[
+            ("Files", "1"),
+            ("Lines", "650"),
+            ("Code", "500"),
+            ("Tokens", "1.5K"),
+            ("Doc%", "20.0%"),
+            ("Context Fit", "1.2%"),
+        ],
+    )?;
+
+    // Retain the existing snapshot of the stylesheet and redacted header.
+    let metrics_start = html
+        .find(".metrics-grid")
+        .map(|p| p + 1)
+        .context("missing metrics grid")?;
+    let search_region = html
+        .get(metrics_start..)
+        .context("invalid metrics offset")?;
+    let end = search_region
+        .find("</div>\n")
+        .context("missing end of metric card")?
+        + "</div>".len();
+    let section = search_region
+        .get(..end)
+        .context("invalid metric card boundary")?;
 
     insta::assert_snapshot!("metrics_with_context_window", section);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -510,18 +536,14 @@ fn snapshot_metrics_with_context_window() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn snapshot_derived_empty_files_json() {
+fn snapshot_derived_empty_files_json() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(derived_with_files(vec![]));
     let html = render(&receipt);
 
-    if let Some(start) = html.find("const REPORT_DATA =") {
-        let json_start = start + "const REPORT_DATA =".len();
-        if let Some(end) = html[json_start..].find(';') {
-            let json_str = html[json_start..json_start + end].trim();
-            insta::assert_snapshot!("derived_empty_files_json", json_str);
-        }
-    }
+    let json_str = crate::report_json(&html)?;
+    insta::assert_snapshot!("derived_empty_files_json", json_str);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -529,7 +551,7 @@ fn snapshot_derived_empty_files_json() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn snapshot_unicode_paths_json() {
+fn snapshot_unicode_paths_json() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let files = vec![
         make_file_row("src/日本語/ファイル.rs", "src/日本語", "Rust", 100),
@@ -538,16 +560,10 @@ fn snapshot_unicode_paths_json() {
     receipt.derived = Some(derived_with_files(files));
     let html = render(&receipt);
 
-    if let Some(start) = html.find("const REPORT_DATA =") {
-        let json_start = start + "const REPORT_DATA =".len();
-        if let Some(end) = html[json_start..].find(';') {
-            let json_str = html[json_start..json_start + end].trim();
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(json_str) {
-                let pretty = serde_json::to_string_pretty(&val).unwrap();
-                insta::assert_snapshot!("unicode_paths_json", pretty);
-            }
-        }
-    }
+    let val: serde_json::Value = serde_json::from_str(crate::report_json(&html)?)?;
+    let pretty = serde_json::to_string_pretty(&val)?;
+    insta::assert_snapshot!("unicode_paths_json", pretty);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -666,7 +682,7 @@ fn given_101_files_when_rendered_then_exactly_100_rows() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn given_files_when_rendered_then_report_json_is_valid() {
+fn given_files_when_rendered_then_report_json_is_valid() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let files = vec![
         make_file_row("src/lib.rs", "src", "Rust", 500),
@@ -675,42 +691,23 @@ fn given_files_when_rendered_then_report_json_is_valid() {
     receipt.derived = Some(derived_with_files(files));
     let html = render(&receipt);
 
-    if let Some(start) = html.find("const REPORT_DATA =") {
-        let json_start = start + "const REPORT_DATA =".len();
-        if let Some(end) = html[json_start..].find(';') {
-            let json_str = html[json_start..json_start + end].trim();
-            let parsed: Result<serde_json::Value, _> = serde_json::from_str(json_str);
-            assert!(
-                parsed.is_ok(),
-                "REPORT_DATA must be valid JSON: {:?}",
-                parsed.err()
-            );
-
-            let val = parsed.unwrap();
-            assert!(val.get("files").is_some(), "JSON must have 'files' key");
-            assert!(val["files"].is_array(), "'files' must be an array");
-            assert_eq!(
-                val["files"].as_array().unwrap().len(),
-                2,
-                "should have 2 file entries"
-            );
-        }
-    }
+    let val: serde_json::Value = serde_json::from_str(crate::report_json(&html)?)?;
+    let files = val
+        .get("files")
+        .and_then(serde_json::Value::as_array)
+        .context("missing files array")?;
+    assert_eq!(files.len(), 2, "should have 2 file entries");
+    Ok(())
 }
 
 #[test]
-fn given_empty_receipt_when_rendered_then_report_json_is_valid() {
+fn given_empty_receipt_when_rendered_then_report_json_is_valid() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
     let html = render(&receipt);
 
-    if let Some(start) = html.find("const REPORT_DATA =") {
-        let json_start = start + "const REPORT_DATA =".len();
-        if let Some(end) = html[json_start..].find(';') {
-            let json_str = html[json_start..json_start + end].trim();
-            let parsed: Result<serde_json::Value, _> = serde_json::from_str(json_str);
-            assert!(parsed.is_ok(), "empty REPORT_DATA must still be valid JSON");
-        }
-    }
+    let val: serde_json::Value = serde_json::from_str(crate::report_json(&html)?)?;
+    assert_eq!(val.get("files"), Some(&serde_json::json!([])));
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -718,25 +715,23 @@ fn given_empty_receipt_when_rendered_then_report_json_is_valid() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn given_file_when_rendered_then_json_entries_have_required_fields() {
+fn given_file_when_rendered_then_json_entries_have_required_fields() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let files = vec![make_file_row("src/lib.rs", "src", "Rust", 42)];
     receipt.derived = Some(derived_with_files(files));
     let html = render(&receipt);
 
-    if let Some(start) = html.find("const REPORT_DATA =") {
-        let json_start = start + "const REPORT_DATA =".len();
-        if let Some(end) = html[json_start..].find(';') {
-            let json_str = html[json_start..json_start + end].trim();
-            let val: serde_json::Value = serde_json::from_str(json_str).unwrap();
-            let entry = &val["files"][0];
-
-            assert!(entry.get("path").is_some(), "must have path");
-            assert!(entry.get("module").is_some(), "must have module");
-            assert!(entry.get("lang").is_some(), "must have lang");
-            assert!(entry.get("code").is_some(), "must have code");
-            assert!(entry.get("lines").is_some(), "must have lines");
-            assert!(entry.get("tokens").is_some(), "must have tokens");
-        }
-    }
+    let val: serde_json::Value = serde_json::from_str(crate::report_json(&html)?)?;
+    let entry = val
+        .get("files")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|files| files.first())
+        .context("missing file entry")?;
+    assert!(entry.get("path").is_some(), "must have path");
+    assert!(entry.get("module").is_some(), "must have module");
+    assert!(entry.get("lang").is_some(), "must have lang");
+    assert!(entry.get("code").is_some(), "must have code");
+    assert!(entry.get("lines").is_some(), "must have lines");
+    assert!(entry.get("tokens").is_some(), "must have tokens");
+    Ok(())
 }

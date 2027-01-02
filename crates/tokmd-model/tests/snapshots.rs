@@ -27,11 +27,10 @@ fn crate_src() -> String {
 /// Windows, Linux, and macOS. Finds the `crates/` marker and returns
 /// everything from that point onward.
 fn portable(val: &str) -> String {
-    if let Some(pos) = val.find("crates/") {
-        val[pos..].to_string()
-    } else {
-        "<root>".to_string()
-    }
+    val.find("crates/")
+        .and_then(|pos| val.get(pos..))
+        .unwrap_or("<root>")
+        .to_string()
 }
 
 /// Strip volatile values (bytes, tokens, absolute counts) and keep only

@@ -1,3 +1,4 @@
+use anyhow::Context as _;
 use tokmd_analysis::{
     AnalysisContext, AnalysisLimits, AnalysisPreset, AnalysisRequest, ImportGranularity,
     NearDupScope, analyze,
@@ -66,7 +67,7 @@ fn sample_export() -> ExportData {
 }
 
 #[test]
-fn derived_metrics_basic() {
+fn derived_metrics_basic() -> anyhow::Result<()> {
     let export = sample_export();
     let ctx = AnalysisContext {
         export,
@@ -112,8 +113,8 @@ fn derived_metrics_basic() {
         near_dup_exclude: Vec::new(),
     };
 
-    let receipt = analyze(ctx, request).expect("analysis");
-    let derived = receipt.derived.expect("derived report");
+    let receipt = analyze(ctx, request)?;
+    let derived = receipt.derived.context("derived report")?;
 
     assert_eq!(derived.totals.files, 3);
     assert_eq!(derived.totals.code, 170);
@@ -160,4 +161,5 @@ fn derived_metrics_basic() {
     assert_eq!(derived.top.largest_lines.len(), 3);
     assert_eq!(derived.top.largest_lines[0].path, "src/lib.rs");
     assert_eq!(derived.top.largest_lines[2].path, "Cargo.toml");
+    Ok(())
 }

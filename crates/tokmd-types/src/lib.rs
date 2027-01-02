@@ -127,74 +127,81 @@ mod tests {
 
     // ── Serde roundtrips for enums ────────────────────────────────────
     #[test]
-    fn table_format_serde_roundtrip() {
+    fn table_format_serde_roundtrip() -> serde_json::Result<()> {
         for variant in [TableFormat::Md, TableFormat::Tsv, TableFormat::Json] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: TableFormat = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: TableFormat = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     #[test]
-    fn export_format_serde_roundtrip() {
+    fn export_format_serde_roundtrip() -> serde_json::Result<()> {
         for variant in [
             ExportFormat::Csv,
             ExportFormat::Jsonl,
             ExportFormat::Json,
             ExportFormat::Cyclonedx,
         ] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: ExportFormat = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: ExportFormat = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     #[test]
-    fn config_mode_serde_roundtrip() {
+    fn config_mode_serde_roundtrip() -> serde_json::Result<()> {
         for variant in [ConfigMode::Auto, ConfigMode::None] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: ConfigMode = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: ConfigMode = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     #[test]
-    fn children_mode_serde_roundtrip() {
+    fn children_mode_serde_roundtrip() -> serde_json::Result<()> {
         for variant in [ChildrenMode::Collapse, ChildrenMode::Separate] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: ChildrenMode = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: ChildrenMode = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     #[test]
-    fn redact_mode_serde_roundtrip() {
+    fn redact_mode_serde_roundtrip() -> serde_json::Result<()> {
         for variant in [RedactMode::None, RedactMode::Paths, RedactMode::All] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: RedactMode = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: RedactMode = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     #[test]
-    fn file_kind_serde_roundtrip() {
+    fn file_kind_serde_roundtrip() -> serde_json::Result<()> {
         for variant in [FileKind::Parent, FileKind::Child] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: FileKind = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: FileKind = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     #[test]
-    fn scan_status_serde_roundtrip() {
-        let json = serde_json::to_string(&ScanStatus::Complete).unwrap();
+    fn scan_status_serde_roundtrip() -> serde_json::Result<()> {
+        let json = serde_json::to_string(&ScanStatus::Complete)?;
         assert_eq!(json, "\"complete\"");
-        let back: ScanStatus = serde_json::from_str(&json).unwrap();
+        let back: ScanStatus = serde_json::from_str(&json)?;
         assert!(matches!(back, ScanStatus::Complete));
+        Ok(())
     }
 
     #[test]
-    fn file_classification_serde_roundtrip() {
+    fn file_classification_serde_roundtrip() -> serde_json::Result<()> {
         for variant in [
             FileClassification::Generated,
             FileClassification::Fixture,
@@ -204,55 +211,59 @@ mod tests {
             FileClassification::DataBlob,
             FileClassification::Sourcemap,
         ] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: FileClassification = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: FileClassification = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     #[test]
-    fn inclusion_policy_serde_roundtrip() {
+    fn inclusion_policy_serde_roundtrip() -> serde_json::Result<()> {
         for variant in [
             InclusionPolicy::Full,
             InclusionPolicy::HeadTail,
             InclusionPolicy::Summary,
             InclusionPolicy::Skip,
         ] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: InclusionPolicy = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: InclusionPolicy = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     #[test]
-    fn capability_state_serde_roundtrip() {
+    fn capability_state_serde_roundtrip() -> serde_json::Result<()> {
         for variant in [
             CapabilityState::Available,
             CapabilityState::Skipped,
             CapabilityState::Unavailable,
         ] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: CapabilityState = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: CapabilityState = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     #[test]
-    fn capability_status_omits_reason_when_none() {
+    fn capability_status_omits_reason_when_none() -> serde_json::Result<()> {
         let status = CapabilityStatus {
             name: "git".into(),
             status: CapabilityState::Available,
             reason: None,
         };
 
-        let value = serde_json::to_value(&status).unwrap();
+        let value = serde_json::to_value(&status)?;
         assert_eq!(value["name"], "git");
         assert_eq!(value["status"], "available");
         assert!(value.get("reason").is_none());
+        Ok(())
     }
 
     #[test]
-    fn artifact_entry_omits_hash_when_none() {
+    fn artifact_entry_omits_hash_when_none() -> serde_json::Result<()> {
         let artifact = ArtifactEntry {
             name: "summary.md".into(),
             path: "out/summary.md".into(),
@@ -261,14 +272,15 @@ mod tests {
             hash: None,
         };
 
-        let value = serde_json::to_value(&artifact).unwrap();
+        let value = serde_json::to_value(&artifact)?;
         assert_eq!(value["name"], "summary.md");
         assert_eq!(value["bytes"], 128);
         assert!(value.get("hash").is_none());
+        Ok(())
     }
 
     #[test]
-    fn analysis_format_serde_roundtrip() {
+    fn analysis_format_serde_roundtrip() -> serde_json::Result<()> {
         for variant in [
             AnalysisFormat::Md,
             AnalysisFormat::Json,
@@ -281,14 +293,15 @@ mod tests {
             AnalysisFormat::Tree,
             AnalysisFormat::Html,
         ] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: AnalysisFormat = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: AnalysisFormat = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     #[test]
-    fn commit_intent_kind_serde_roundtrip() {
+    fn commit_intent_kind_serde_roundtrip() -> serde_json::Result<()> {
         for variant in [
             CommitIntentKind::Feat,
             CommitIntentKind::Fix,
@@ -299,10 +312,11 @@ mod tests {
             CommitIntentKind::Ci,
             CommitIntentKind::Other,
         ] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: CommitIntentKind = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: CommitIntentKind = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     // ── is_default_policy helper ──────────────────────────────────────
@@ -316,7 +330,7 @@ mod tests {
 
     // ── Struct serde roundtrips ───────────────────────────────────────
     #[test]
-    fn totals_serde_roundtrip() {
+    fn totals_serde_roundtrip() -> serde_json::Result<()> {
         let t = Totals {
             code: 100,
             lines: 200,
@@ -325,13 +339,14 @@ mod tests {
             tokens: 250,
             avg_lines: 20,
         };
-        let json = serde_json::to_string(&t).unwrap();
-        let back: Totals = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&t)?;
+        let back: Totals = serde_json::from_str(&json)?;
         assert_eq!(back, t);
+        Ok(())
     }
 
     #[test]
-    fn lang_row_serde_roundtrip() {
+    fn lang_row_serde_roundtrip() -> serde_json::Result<()> {
         let r = LangRow {
             lang: "Rust".into(),
             code: 100,
@@ -341,13 +356,14 @@ mod tests {
             tokens: 200,
             avg_lines: 30,
         };
-        let json = serde_json::to_string(&r).unwrap();
-        let back: LangRow = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&r)?;
+        let back: LangRow = serde_json::from_str(&json)?;
         assert_eq!(back, r);
+        Ok(())
     }
 
     #[test]
-    fn diff_row_serde_roundtrip() {
+    fn diff_row_serde_roundtrip() -> serde_json::Result<()> {
         let r = DiffRow {
             lang: "Rust".into(),
             old_code: 100,
@@ -366,22 +382,24 @@ mod tests {
             new_tokens: 300,
             delta_tokens: 50,
         };
-        let json = serde_json::to_string(&r).unwrap();
-        let back: DiffRow = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&r)?;
+        let back: DiffRow = serde_json::from_str(&json)?;
         assert_eq!(back, r);
+        Ok(())
     }
 
     #[test]
-    fn diff_totals_serde_roundtrip() {
+    fn diff_totals_serde_roundtrip() -> serde_json::Result<()> {
         let t = DiffTotals {
             old_code: 100,
             new_code: 120,
             delta_code: 20,
             ..DiffTotals::default()
         };
-        let json = serde_json::to_string(&t).unwrap();
-        let back: DiffTotals = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&t)?;
+        let back: DiffTotals = serde_json::from_str(&json)?;
         assert_eq!(back, t);
+        Ok(())
     }
 
     // ── TokenEstimationMeta ───────────────────────────────────────────
@@ -459,40 +477,41 @@ mod tests {
     }
 
     #[test]
-    fn token_audit_serde_roundtrip() {
+    fn token_audit_serde_roundtrip() -> serde_json::Result<()> {
         let audit = TokenAudit::from_output(5000, 4500);
-        let json = serde_json::to_string(&audit).unwrap();
-        let back: TokenAudit = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&audit)?;
+        let back: TokenAudit = serde_json::from_str(&json)?;
         assert_eq!(back.output_bytes, 5000);
         assert_eq!(back.overhead_bytes, 500);
+        Ok(())
     }
 
     // ── Kebab-case serde naming ───────────────────────────────────────
     #[test]
-    fn table_format_uses_kebab_case() {
-        assert_eq!(serde_json::to_string(&TableFormat::Md).unwrap(), "\"md\"");
-        assert_eq!(serde_json::to_string(&TableFormat::Tsv).unwrap(), "\"tsv\"");
+    fn table_format_uses_kebab_case() -> serde_json::Result<()> {
+        assert_eq!(serde_json::to_string(&TableFormat::Md)?, "\"md\"");
+        assert_eq!(serde_json::to_string(&TableFormat::Tsv)?, "\"tsv\"");
+        Ok(())
     }
 
     #[test]
-    fn export_format_uses_kebab_case() {
+    fn export_format_uses_kebab_case() -> serde_json::Result<()> {
         assert_eq!(
-            serde_json::to_string(&ExportFormat::Cyclonedx).unwrap(),
+            serde_json::to_string(&ExportFormat::Cyclonedx)?,
             "\"cyclonedx\""
         );
+        Ok(())
     }
 
     #[test]
-    fn redact_mode_uses_kebab_case() {
-        assert_eq!(
-            serde_json::to_string(&RedactMode::Paths).unwrap(),
-            "\"paths\""
-        );
+    fn redact_mode_uses_kebab_case() -> serde_json::Result<()> {
+        assert_eq!(serde_json::to_string(&RedactMode::Paths)?, "\"paths\"");
+        Ok(())
     }
 
     // ── FileRow serde roundtrip ───────────────────────────────────────
     #[test]
-    fn file_row_serde_roundtrip() {
+    fn file_row_serde_roundtrip() -> serde_json::Result<()> {
         let r = FileRow {
             path: "src/main.rs".into(),
             module: "src".into(),
@@ -505,9 +524,10 @@ mod tests {
             bytes: 2000,
             tokens: 100,
         };
-        let json = serde_json::to_string(&r).unwrap();
-        let back: FileRow = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&r)?;
+        let back: FileRow = serde_json::from_str(&json)?;
         assert_eq!(back, r);
+        Ok(())
     }
 }
 

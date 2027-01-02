@@ -65,9 +65,12 @@ mod tests {
     use crate::cli::parser::{Cli, Commands};
 
     #[test]
-    fn evidence_packet_defaults_to_bun_ub_manifest_path() {
-        let cli = Cli::try_parse_from(["tokmd", "evidence-packet", "src/runtime/api"]).unwrap();
-        match cli.command.unwrap() {
+    fn evidence_packet_defaults_to_bun_ub_manifest_path() -> anyhow::Result<()> {
+        let cli = Cli::try_parse_from(["tokmd", "evidence-packet", "src/runtime/api"])?;
+        match cli
+            .command
+            .ok_or_else(|| anyhow::anyhow!("expected a parsed subcommand"))?
+        {
             Commands::EvidencePacket(args) => {
                 assert_eq!(args.preset, AnalysisPreset::BunUb);
                 assert_eq!(args.base, "origin/main");
@@ -75,7 +78,8 @@ mod tests {
                 assert_eq!(args.output, PathBuf::from("sensors/tokmd/manifest.json"));
                 assert_eq!(args.paths, vec![PathBuf::from("src/runtime/api")]);
             }
-            other => panic!("unexpected command: {other:?}"),
+            other => anyhow::bail!("unexpected command: {other:?}"),
         }
+        Ok(())
     }
 }

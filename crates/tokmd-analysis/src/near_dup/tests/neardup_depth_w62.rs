@@ -4,9 +4,9 @@
 //! empty/single-file handling, performance with many files, property tests,
 //! and determinism of duplicate grouping.
 
-use std::io::Write;
-
+use super::write_file;
 use crate::near_dup::{NearDupLimits, build_near_dup_report};
+use anyhow::Context as _;
 use proptest::prelude::*;
 use tempfile::TempDir;
 use tokmd_analysis_types::NearDupScope;
@@ -38,15 +38,6 @@ fn make_export(rows: Vec<FileRow>) -> ExportData {
     }
 }
 
-fn write_file(dir: &TempDir, path: &str, content: &str) {
-    let full = dir.path().join(path);
-    if let Some(parent) = full.parent() {
-        std::fs::create_dir_all(parent).unwrap();
-    }
-    let mut f = std::fs::File::create(&full).unwrap();
-    f.write_all(content.as_bytes()).unwrap();
-}
-
 /// Generate deterministic source with `n` lines and `seed`-based variation.
 fn gen_source(n: usize, seed: usize) -> String {
     (0..n)
@@ -74,11 +65,11 @@ fn default_limits() -> NearDupLimits {
 // ═══════════════════════════════════════════════════════════════
 
 #[test]
-fn exact_duplicates_two_files() {
-    let dir = TempDir::new().unwrap();
+fn exact_duplicates_two_files() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
-    write_file(&dir, "a.rs", &content);
-    write_file(&dir, "b.rs", &content);
+    write_file(&dir, "a.rs", &content)?;
+    write_file(&dir, "b.rs", &content)?;
     let sz = content.len();
 
     let report = build_near_dup_report(
@@ -93,19 +84,19 @@ fn exact_duplicates_two_files() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(report.pairs.len(), 1);
     assert!((report.pairs[0].similarity - 1.0).abs() < 1e-4);
+    Ok(())
 }
 
 #[test]
-fn exact_duplicates_three_files_form_one_cluster() {
-    let dir = TempDir::new().unwrap();
+fn exact_duplicates_three_files_form_one_cluster() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
     for name in ["x.rs", "y.rs", "z.rs"] {
-        write_file(&dir, name, &content);
+        write_file(&dir, name, &content)?;
     }
     let sz = content.len();
 
@@ -122,21 +113,21 @@ fn exact_duplicates_three_files_form_one_cluster() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(report.pairs.len(), 3); // 3 choose 2
-    let clusters = report.clusters.as_ref().unwrap();
+    let clusters = report.clusters.as_ref().context("missing clusters")?;
     assert_eq!(clusters.len(), 1);
     assert_eq!(clusters[0].files.len(), 3);
+    Ok(())
 }
 
 #[test]
-fn exact_duplicates_similarity_is_one() {
-    let dir = TempDir::new().unwrap();
+fn exact_duplicates_similarity_is_one() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(80, 42);
-    write_file(&dir, "left.rs", &content);
-    write_file(&dir, "right.rs", &content);
+    write_file(&dir, "left.rs", &content)?;
+    write_file(&dir, "right.rs", &content)?;
     let sz = content.len();
 
     let report = build_near_dup_report(
@@ -151,19 +142,19 @@ fn exact_duplicates_similarity_is_one() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert!(!report.pairs.is_empty());
     assert!((report.pairs[0].similarity - 1.0).abs() < 1e-4);
+    Ok(())
 }
 
 #[test]
-fn exact_dup_shared_fingerprints_equal_total() {
-    let dir = TempDir::new().unwrap();
+fn exact_dup_shared_fingerprints_equal_total() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 7);
-    write_file(&dir, "a.rs", &content);
-    write_file(&dir, "b.rs", &content);
+    write_file(&dir, "a.rs", &content)?;
+    write_file(&dir, "b.rs", &content)?;
     let sz = content.len();
 
     let report = build_near_dup_report(
@@ -178,12 +169,12 @@ fn exact_dup_shared_fingerprints_equal_total() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
-    let p = &report.pairs[0];
+    let p = report.pairs.first().context("expected a pair")?;
     assert_eq!(p.shared_fingerprints, p.left_fingerprints);
     assert_eq!(p.shared_fingerprints, p.right_fingerprints);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -191,12 +182,12 @@ fn exact_dup_shared_fingerprints_equal_total() {
 // ═══════════════════════════════════════════════════════════════
 
 #[test]
-fn threshold_0_catches_all_pairs() {
-    let dir = TempDir::new().unwrap();
+fn threshold_0_catches_all_pairs() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let c1 = gen_source(60, 1);
     let c2 = gen_source(60, 2);
-    write_file(&dir, "a.rs", &c1);
-    write_file(&dir, "b.rs", &c2);
+    write_file(&dir, "a.rs", &c1)?;
+    write_file(&dir, "b.rs", &c2)?;
 
     let report = build_near_dup_report(
         dir.path(),
@@ -210,24 +201,24 @@ fn threshold_0_catches_all_pairs() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     // With threshold 0, any files with shared fingerprints are pairs
     // (may or may not produce pairs depending on content overlap)
     assert!(report.files_analyzed == 2);
+    Ok(())
 }
 
 #[test]
-fn threshold_1_only_exact_matches() {
-    let dir = TempDir::new().unwrap();
+fn threshold_1_only_exact_matches() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let base = gen_source(60, 1);
     let variant = format!(
         "{}\nfn extra_variant_function() {{ let z = 123456; }}",
         base
     );
-    write_file(&dir, "a.rs", &base);
-    write_file(&dir, "b.rs", &variant);
+    write_file(&dir, "a.rs", &base)?;
+    write_file(&dir, "b.rs", &variant)?;
 
     let report = build_near_dup_report(
         dir.path(),
@@ -241,22 +232,22 @@ fn threshold_1_only_exact_matches() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     // Non-identical files should not match at threshold 1.0
     assert!(report.pairs.is_empty());
+    Ok(())
 }
 
 #[test]
-fn higher_threshold_fewer_or_equal_pairs() {
-    let dir = TempDir::new().unwrap();
+fn higher_threshold_fewer_or_equal_pairs() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let c1 = gen_source(60, 1);
     let c2 = gen_source(60, 1); // identical
     let c3 = gen_source(60, 3);
-    write_file(&dir, "a.rs", &c1);
-    write_file(&dir, "b.rs", &c2);
-    write_file(&dir, "c.rs", &c3);
+    write_file(&dir, "a.rs", &c1)?;
+    write_file(&dir, "b.rs", &c2)?;
+    write_file(&dir, "c.rs", &c3)?;
 
     let rows = vec![
         frow("a.rs", "m", "Rust", 60, c1.len()),
@@ -273,8 +264,7 @@ fn higher_threshold_fewer_or_equal_pairs() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     let r_high = build_near_dup_report(
         dir.path(),
@@ -285,21 +275,21 @@ fn higher_threshold_fewer_or_equal_pairs() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert!(r_high.pairs.len() <= r_low.pairs.len());
+    Ok(())
 }
 
 #[test]
-fn moderate_similarity_detected_at_low_threshold() {
-    let dir = TempDir::new().unwrap();
+fn moderate_similarity_detected_at_low_threshold() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let base = gen_source(60, 1);
     // Keep first 40 lines identical, change last 20
     let lines: Vec<&str> = base.lines().collect();
     let modified = format!("{}\n{}", lines[..40].join("\n"), gen_source(20, 999));
-    write_file(&dir, "a.rs", &base);
-    write_file(&dir, "b.rs", &modified);
+    write_file(&dir, "a.rs", &base)?;
+    write_file(&dir, "b.rs", &modified)?;
 
     let report = build_near_dup_report(
         dir.path(),
@@ -313,13 +303,13 @@ fn moderate_similarity_detected_at_low_threshold() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     if !report.pairs.is_empty() {
         assert!(report.pairs[0].similarity >= 0.2);
         assert!(report.pairs[0].similarity < 1.0);
     }
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -327,11 +317,11 @@ fn moderate_similarity_detected_at_low_threshold() {
 // ═══════════════════════════════════════════════════════════════
 
 #[test]
-fn global_scope_finds_cross_module_dups() {
-    let dir = TempDir::new().unwrap();
+fn global_scope_finds_cross_module_dups() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
-    write_file(&dir, "a.rs", &content);
-    write_file(&dir, "b.rs", &content);
+    write_file(&dir, "a.rs", &content)?;
+    write_file(&dir, "b.rs", &content)?;
     let sz = content.len();
 
     let report = build_near_dup_report(
@@ -346,18 +336,18 @@ fn global_scope_finds_cross_module_dups() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert!(!report.pairs.is_empty());
+    Ok(())
 }
 
 #[test]
-fn module_scope_isolates_modules() {
-    let dir = TempDir::new().unwrap();
+fn module_scope_isolates_modules() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
-    write_file(&dir, "a.rs", &content);
-    write_file(&dir, "b.rs", &content);
+    write_file(&dir, "a.rs", &content)?;
+    write_file(&dir, "b.rs", &content)?;
     let sz = content.len();
 
     let report = build_near_dup_report(
@@ -372,18 +362,18 @@ fn module_scope_isolates_modules() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert!(report.pairs.is_empty());
+    Ok(())
 }
 
 #[test]
-fn module_scope_finds_dups_within_same_module() {
-    let dir = TempDir::new().unwrap();
+fn module_scope_finds_dups_within_same_module() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
-    write_file(&dir, "a.rs", &content);
-    write_file(&dir, "b.rs", &content);
+    write_file(&dir, "a.rs", &content)?;
+    write_file(&dir, "b.rs", &content)?;
     let sz = content.len();
 
     let report = build_near_dup_report(
@@ -398,18 +388,18 @@ fn module_scope_finds_dups_within_same_module() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert!(!report.pairs.is_empty());
+    Ok(())
 }
 
 #[test]
-fn lang_scope_isolates_languages() {
-    let dir = TempDir::new().unwrap();
+fn lang_scope_isolates_languages() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
-    write_file(&dir, "a.rs", &content);
-    write_file(&dir, "b.py", &content);
+    write_file(&dir, "a.rs", &content)?;
+    write_file(&dir, "b.py", &content)?;
     let sz = content.len();
 
     let report = build_near_dup_report(
@@ -424,18 +414,18 @@ fn lang_scope_isolates_languages() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert!(report.pairs.is_empty());
+    Ok(())
 }
 
 #[test]
-fn lang_scope_finds_dups_within_same_lang() {
-    let dir = TempDir::new().unwrap();
+fn lang_scope_finds_dups_within_same_lang() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
-    write_file(&dir, "a.rs", &content);
-    write_file(&dir, "b.rs", &content);
+    write_file(&dir, "a.rs", &content)?;
+    write_file(&dir, "b.rs", &content)?;
     let sz = content.len();
 
     let report = build_near_dup_report(
@@ -450,10 +440,10 @@ fn lang_scope_finds_dups_within_same_lang() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert!(!report.pairs.is_empty());
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -461,8 +451,8 @@ fn lang_scope_finds_dups_within_same_lang() {
 // ═══════════════════════════════════════════════════════════════
 
 #[test]
-fn empty_export_no_pairs() {
-    let dir = TempDir::new().unwrap();
+fn empty_export_no_pairs() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let report = build_near_dup_report(
         dir.path(),
         &make_export(vec![]),
@@ -472,19 +462,19 @@ fn empty_export_no_pairs() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert!(report.pairs.is_empty());
     assert_eq!(report.files_analyzed, 0);
     assert!(report.clusters.is_none());
+    Ok(())
 }
 
 #[test]
-fn empty_files_no_fingerprints() {
-    let dir = TempDir::new().unwrap();
-    write_file(&dir, "a.rs", "");
-    write_file(&dir, "b.rs", "");
+fn empty_files_no_fingerprints() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    write_file(&dir, "a.rs", "")?;
+    write_file(&dir, "b.rs", "")?;
 
     let report = build_near_dup_report(
         dir.path(),
@@ -498,17 +488,17 @@ fn empty_files_no_fingerprints() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert!(report.pairs.is_empty());
+    Ok(())
 }
 
 #[test]
-fn whitespace_only_files_no_pairs() {
-    let dir = TempDir::new().unwrap();
-    write_file(&dir, "a.rs", "   \n\n  \t  \n");
-    write_file(&dir, "b.rs", "   \n\n  \t  \n");
+fn whitespace_only_files_no_pairs() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    write_file(&dir, "a.rs", "   \n\n  \t  \n")?;
+    write_file(&dir, "b.rs", "   \n\n  \t  \n")?;
 
     let report = build_near_dup_report(
         dir.path(),
@@ -522,17 +512,17 @@ fn whitespace_only_files_no_pairs() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert!(report.pairs.is_empty());
+    Ok(())
 }
 
 #[test]
-fn very_short_files_below_kgram() {
-    let dir = TempDir::new().unwrap();
-    write_file(&dir, "a.rs", "fn f() { 1 }");
-    write_file(&dir, "b.rs", "fn f() { 1 }");
+fn very_short_files_below_kgram() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    write_file(&dir, "a.rs", "fn f() { 1 }")?;
+    write_file(&dir, "b.rs", "fn f() { 1 }")?;
 
     let report = build_near_dup_report(
         dir.path(),
@@ -546,11 +536,11 @@ fn very_short_files_below_kgram() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     // < 25 tokens, so no k-grams → no fingerprints → no pairs
     assert!(report.pairs.is_empty());
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -558,10 +548,10 @@ fn very_short_files_below_kgram() {
 // ═══════════════════════════════════════════════════════════════
 
 #[test]
-fn single_file_no_pairs() {
-    let dir = TempDir::new().unwrap();
+fn single_file_no_pairs() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
-    write_file(&dir, "only.rs", &content);
+    write_file(&dir, "only.rs", &content)?;
 
     let report = build_near_dup_report(
         dir.path(),
@@ -572,19 +562,19 @@ fn single_file_no_pairs() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert!(report.pairs.is_empty());
     assert_eq!(report.files_analyzed, 1);
     assert!(report.clusters.is_none());
+    Ok(())
 }
 
 #[test]
-fn single_file_with_module_scope() {
-    let dir = TempDir::new().unwrap();
+fn single_file_with_module_scope() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
-    write_file(&dir, "only.rs", &content);
+    write_file(&dir, "only.rs", &content)?;
 
     let report = build_near_dup_report(
         dir.path(),
@@ -595,10 +585,10 @@ fn single_file_with_module_scope() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert!(report.pairs.is_empty());
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -606,12 +596,12 @@ fn single_file_with_module_scope() {
 // ═══════════════════════════════════════════════════════════════
 
 #[test]
-fn twenty_identical_files() {
-    let dir = TempDir::new().unwrap();
+fn twenty_identical_files() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
     let n = 20;
     for i in 0..n {
-        write_file(&dir, &format!("f{i}.rs"), &content);
+        write_file(&dir, &format!("f{i}.rs"), &content)?;
     }
 
     let rows: Vec<FileRow> = (0..n)
@@ -627,22 +617,22 @@ fn twenty_identical_files() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     // 20 choose 2 = 190 pairs
     assert_eq!(report.pairs.len(), 190);
-    let clusters = report.clusters.as_ref().unwrap();
+    let clusters = report.clusters.as_ref().context("missing clusters")?;
     assert_eq!(clusters.len(), 1);
     assert_eq!(clusters[0].files.len(), 20);
+    Ok(())
 }
 
 #[test]
-fn max_files_limits_analysis() {
-    let dir = TempDir::new().unwrap();
+fn max_files_limits_analysis() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
     for i in 0..15 {
-        write_file(&dir, &format!("f{i}.rs"), &content);
+        write_file(&dir, &format!("f{i}.rs"), &content)?;
     }
 
     let rows: Vec<FileRow> = (0..15)
@@ -658,19 +648,19 @@ fn max_files_limits_analysis() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(report.files_analyzed, 5);
     assert_eq!(report.files_skipped, 10);
+    Ok(())
 }
 
 #[test]
-fn max_pairs_truncation() {
-    let dir = TempDir::new().unwrap();
+fn max_pairs_truncation() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
     for i in 0..6 {
-        write_file(&dir, &format!("f{i}.rs"), &content);
+        write_file(&dir, &format!("f{i}.rs"), &content)?;
     }
 
     let rows: Vec<FileRow> = (0..6)
@@ -686,19 +676,19 @@ fn max_pairs_truncation() {
         Some(3),
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert!(report.pairs.len() <= 3);
     assert!(report.truncated);
+    Ok(())
 }
 
 #[test]
-fn many_unique_files_no_pairs() {
-    let dir = TempDir::new().unwrap();
+fn many_unique_files_no_pairs() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     for i in 0..30 {
         let content = gen_source(60, i + 1000); // all different seeds
-        write_file(&dir, &format!("f{i}.rs"), &content);
+        write_file(&dir, &format!("f{i}.rs"), &content)?;
     }
 
     let rows: Vec<FileRow> = (0..30)
@@ -717,20 +707,20 @@ fn many_unique_files_no_pairs() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     // Unique content should produce few or no pairs at high threshold
     assert_eq!(report.files_analyzed, 30);
+    Ok(())
 }
 
 #[test]
-fn exclude_patterns_reduce_analyzed() {
-    let dir = TempDir::new().unwrap();
+fn exclude_patterns_reduce_analyzed() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
-    write_file(&dir, "a.rs", &content);
-    write_file(&dir, "b.rs", &content);
-    write_file(&dir, "gen_output.rs", &content);
+    write_file(&dir, "a.rs", &content)?;
+    write_file(&dir, "b.rs", &content)?;
+    write_file(&dir, "gen_output.rs", &content)?;
 
     let report = build_near_dup_report(
         dir.path(),
@@ -745,11 +735,11 @@ fn exclude_patterns_reduce_analyzed() {
         None,
         &default_limits(),
         &["gen_*".to_string()],
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(report.excluded_by_pattern, Some(1));
     assert_eq!(report.files_analyzed, 2);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -761,17 +751,17 @@ proptest! {
 
     #[test]
     fn prop_similarity_in_0_1(seed1 in 1..100usize, seed2 in 1..100usize) {
-        let dir = TempDir::new().unwrap();
+        let dir = TempDir::new()?;
         let c1 = gen_source(60, seed1);
         let c2 = gen_source(60, seed2);
-        write_file(&dir, "a.rs", &c1);
-        write_file(&dir, "b.rs", &c2);
+        write_file(&dir, "a.rs", &c1)?;
+        write_file(&dir, "b.rs", &c2)?;
 
         let report = build_near_dup_report(
             dir.path(),
             &make_export(vec![frow("a.rs", "m", "Rust", 60, c1.len()), frow("b.rs", "m", "Rust", 60, c2.len())]),
             NearDupScope::Global, 0.0, 100, None, &default_limits(), &[],
-        ).unwrap();
+        ).map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         for pair in &report.pairs {
             prop_assert!(pair.similarity >= 0.0 && pair.similarity <= 1.0,
@@ -781,17 +771,17 @@ proptest! {
 
     #[test]
     fn prop_similarity_symmetric(seed in 1..50usize) {
-        let dir = TempDir::new().unwrap();
+        let dir = TempDir::new()?;
         let c1 = gen_source(60, seed);
         let c2 = gen_source(60, seed + 500);
-        write_file(&dir, "a.rs", &c1);
-        write_file(&dir, "b.rs", &c2);
+        write_file(&dir, "a.rs", &c1)?;
+        write_file(&dir, "b.rs", &c2)?;
 
         let report = build_near_dup_report(
             dir.path(),
             &make_export(vec![frow("a.rs", "m", "Rust", 60, c1.len()), frow("b.rs", "m", "Rust", 60, c2.len())]),
             NearDupScope::Global, 0.0, 100, None, &default_limits(), &[],
-        ).unwrap();
+        ).map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         // Jaccard is inherently symmetric: J(A,B) = J(B,A)
         // The report always puts left < right alphabetically, so just check it exists once
@@ -803,17 +793,17 @@ proptest! {
 
     #[test]
     fn prop_identical_similarity_is_one(seed in 1..200usize) {
-        let dir = TempDir::new().unwrap();
+        let dir = TempDir::new()?;
         let content = gen_source(60, seed);
-        write_file(&dir, "a.rs", &content);
-        write_file(&dir, "b.rs", &content);
+        write_file(&dir, "a.rs", &content)?;
+        write_file(&dir, "b.rs", &content)?;
         let sz = content.len();
 
         let report = build_near_dup_report(
             dir.path(),
             &make_export(vec![frow("a.rs", "m", "Rust", 60, sz), frow("b.rs", "m", "Rust", 60, sz)]),
             NearDupScope::Global, 0.5, 100, None, &default_limits(), &[],
-        ).unwrap();
+        ).map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         prop_assert_eq!(report.pairs.len(), 1);
         prop_assert!((report.pairs[0].similarity - 1.0).abs() < 1e-4,
@@ -822,11 +812,11 @@ proptest! {
 
     #[test]
     fn prop_cluster_file_count_ge_pair_files(seed in 1..100usize) {
-        let dir = TempDir::new().unwrap();
+        let dir = TempDir::new()?;
         let content = gen_source(60, seed);
-        write_file(&dir, "a.rs", &content);
-        write_file(&dir, "b.rs", &content);
-        write_file(&dir, "c.rs", &content);
+        write_file(&dir, "a.rs", &content)?;
+        write_file(&dir, "b.rs", &content)?;
+        write_file(&dir, "c.rs", &content)?;
         let sz = content.len();
 
         let report = build_near_dup_report(
@@ -837,7 +827,7 @@ proptest! {
                 frow("c.rs", "m", "Rust", 60, sz),
             ]),
             NearDupScope::Global, 0.5, 100, None, &default_limits(), &[],
-        ).unwrap();
+        ).map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         if let Some(clusters) = &report.clusters {
             let total_clustered: usize = clusters.iter().map(|c| c.files.len()).sum();
@@ -848,13 +838,13 @@ proptest! {
 
     #[test]
     fn prop_pairs_sorted_by_similarity_desc(seed in 1..50usize) {
-        let dir = TempDir::new().unwrap();
+        let dir = TempDir::new()?;
         let c1 = gen_source(60, seed);
         let c2 = gen_source(60, seed);       // identical to c1
         let c3 = gen_source(60, seed + 500); // different
-        write_file(&dir, "a.rs", &c1);
-        write_file(&dir, "b.rs", &c2);
-        write_file(&dir, "c.rs", &c3);
+        write_file(&dir, "a.rs", &c1)?;
+        write_file(&dir, "b.rs", &c2)?;
+        write_file(&dir, "c.rs", &c3)?;
 
         let report = build_near_dup_report(
             dir.path(),
@@ -864,7 +854,7 @@ proptest! {
                 frow("c.rs", "m", "Rust", 60, c3.len()),
             ]),
             NearDupScope::Global, 0.0, 100, None, &default_limits(), &[],
-        ).unwrap();
+        ).map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         for window in report.pairs.windows(2) {
             prop_assert!(window[0].similarity >= window[1].similarity,
@@ -878,14 +868,14 @@ proptest! {
 // ═══════════════════════════════════════════════════════════════
 
 #[test]
-fn determinism_same_pairs() {
-    let dir = TempDir::new().unwrap();
+fn determinism_same_pairs() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let c1 = gen_source(60, 1);
     let c2 = gen_source(60, 1); // identical
     let c3 = gen_source(60, 3);
-    write_file(&dir, "a.rs", &c1);
-    write_file(&dir, "b.rs", &c2);
-    write_file(&dir, "c.rs", &c3);
+    write_file(&dir, "a.rs", &c1)?;
+    write_file(&dir, "b.rs", &c2)?;
+    write_file(&dir, "c.rs", &c3)?;
 
     let exp = make_export(vec![
         frow("a.rs", "m", "Rust", 60, c1.len()),
@@ -902,8 +892,7 @@ fn determinism_same_pairs() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
     let r2 = build_near_dup_report(
         dir.path(),
         &exp,
@@ -913,8 +902,7 @@ fn determinism_same_pairs() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(r1.pairs.len(), r2.pairs.len());
     for (a, b) in r1.pairs.iter().zip(r2.pairs.iter()) {
@@ -922,14 +910,15 @@ fn determinism_same_pairs() {
         assert_eq!(a.right, b.right);
         assert!((a.similarity - b.similarity).abs() < 1e-10);
     }
+    Ok(())
 }
 
 #[test]
-fn determinism_same_clusters() {
-    let dir = TempDir::new().unwrap();
+fn determinism_same_clusters() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
     for name in ["a.rs", "b.rs", "c.rs"] {
-        write_file(&dir, name, &content);
+        write_file(&dir, name, &content)?;
     }
     let sz = content.len();
 
@@ -948,8 +937,7 @@ fn determinism_same_clusters() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
     let r2 = build_near_dup_report(
         dir.path(),
         &exp,
@@ -959,24 +947,24 @@ fn determinism_same_clusters() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
-    let c1 = r1.clusters.unwrap();
-    let c2 = r2.clusters.unwrap();
+    let c1 = r1.clusters.context("missing clusters")?;
+    let c2 = r2.clusters.context("missing clusters")?;
     assert_eq!(c1.len(), c2.len());
     for (a, b) in c1.iter().zip(c2.iter()) {
         assert_eq!(a.files, b.files);
         assert_eq!(a.representative, b.representative);
     }
+    Ok(())
 }
 
 #[test]
-fn determinism_serialization_stable() {
-    let dir = TempDir::new().unwrap();
+fn determinism_serialization_stable() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
-    write_file(&dir, "a.rs", &content);
-    write_file(&dir, "b.rs", &content);
+    write_file(&dir, "a.rs", &content)?;
+    write_file(&dir, "b.rs", &content)?;
     let sz = content.len();
 
     let exp = make_export(vec![
@@ -993,8 +981,7 @@ fn determinism_serialization_stable() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
     let r2 = build_near_dup_report(
         dir.path(),
         &exp,
@@ -1004,23 +991,23 @@ fn determinism_serialization_stable() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
-    let _j1 = serde_json::to_string(&r1).unwrap();
-    let _j2 = serde_json::to_string(&r2).unwrap();
+    let _j1 = serde_json::to_string(&r1)?;
+    let _j2 = serde_json::to_string(&r2)?;
     // Ignore timing stats which may differ
     // Compare pairs section only
     assert_eq!(r1.pairs.len(), r2.pairs.len());
     assert_eq!(
-        serde_json::to_string(&r1.pairs).unwrap(),
-        serde_json::to_string(&r2.pairs).unwrap()
+        serde_json::to_string(&r1.pairs)?,
+        serde_json::to_string(&r2.pairs)?
     );
     // Clusters should also be identical
     assert_eq!(
-        serde_json::to_string(&r1.clusters).unwrap(),
-        serde_json::to_string(&r2.clusters).unwrap()
+        serde_json::to_string(&r1.clusters)?,
+        serde_json::to_string(&r2.clusters)?
     );
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1028,11 +1015,11 @@ fn determinism_serialization_stable() {
 // ═══════════════════════════════════════════════════════════════
 
 #[test]
-fn child_rows_filtered_out() {
-    let dir = TempDir::new().unwrap();
+fn child_rows_filtered_out() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
-    write_file(&dir, "a.rs", &content);
-    write_file(&dir, "b.rs", &content);
+    write_file(&dir, "a.rs", &content)?;
+    write_file(&dir, "b.rs", &content)?;
 
     let mut child = frow("b.rs", "m", "Rust", 60, content.len());
     child.kind = FileKind::Child;
@@ -1046,19 +1033,19 @@ fn child_rows_filtered_out() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(report.files_analyzed, 1);
     assert!(report.pairs.is_empty());
+    Ok(())
 }
 
 #[test]
-fn max_file_bytes_excludes_large_files() {
-    let dir = TempDir::new().unwrap();
+fn max_file_bytes_excludes_large_files() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
-    write_file(&dir, "a.rs", &content);
-    write_file(&dir, "b.rs", &content);
+    write_file(&dir, "a.rs", &content)?;
+    write_file(&dir, "b.rs", &content)?;
 
     let limits = NearDupLimits {
         max_bytes: None,
@@ -1077,17 +1064,17 @@ fn max_file_bytes_excludes_large_files() {
         None,
         &limits,
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(report.files_analyzed, 0);
+    Ok(())
 }
 
 #[test]
-fn missing_file_on_disk_graceful() {
-    let dir = TempDir::new().unwrap();
+fn missing_file_on_disk_graceful() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
-    write_file(&dir, "a.rs", &content);
+    write_file(&dir, "a.rs", &content)?;
     // b.rs does NOT exist
 
     let report = build_near_dup_report(
@@ -1102,15 +1089,15 @@ fn missing_file_on_disk_graceful() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert!(report.pairs.is_empty());
+    Ok(())
 }
 
 #[test]
-fn params_recorded_in_report() {
-    let dir = TempDir::new().unwrap();
+fn params_recorded_in_report() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let report = build_near_dup_report(
         dir.path(),
         &make_export(vec![]),
@@ -1120,18 +1107,18 @@ fn params_recorded_in_report() {
         Some(10),
         &default_limits(),
         &["*.gen".to_string()],
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(report.params.threshold, 0.75);
     assert_eq!(report.params.max_files, 50);
     assert_eq!(report.params.max_pairs, Some(10));
     assert_eq!(report.params.exclude_patterns, vec!["*.gen".to_string()]);
+    Ok(())
 }
 
 #[test]
-fn algorithm_params_recorded() {
-    let dir = TempDir::new().unwrap();
+fn algorithm_params_recorded() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let report = build_near_dup_report(
         dir.path(),
         &make_export(vec![]),
@@ -1141,21 +1128,25 @@ fn algorithm_params_recorded() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
-    let algo = report.params.algorithm.as_ref().unwrap();
+    let algo = report
+        .params
+        .algorithm
+        .as_ref()
+        .context("missing algorithm")?;
     assert_eq!(algo.k_gram_size, 25);
     assert_eq!(algo.window_size, 4);
     assert_eq!(algo.max_postings, 50);
+    Ok(())
 }
 
 #[test]
-fn stats_timing_populated() {
-    let dir = TempDir::new().unwrap();
+fn stats_timing_populated() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
-    write_file(&dir, "a.rs", &content);
-    write_file(&dir, "b.rs", &content);
+    write_file(&dir, "a.rs", &content)?;
+    write_file(&dir, "b.rs", &content)?;
     let sz = content.len();
 
     let report = build_near_dup_report(
@@ -1170,21 +1161,21 @@ fn stats_timing_populated() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
-    let stats = report.stats.unwrap();
+    let stats = report.stats.context("missing stats")?;
     assert!(stats.bytes_processed > 0);
     // Timing may be 0ms for fast operations, that's ok
+    Ok(())
 }
 
 #[test]
-fn cluster_representative_most_connected() {
-    let dir = TempDir::new().unwrap();
+fn cluster_representative_most_connected() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
     // a, b, c all identical → all connected equally
     for name in ["a.rs", "b.rs", "c.rs"] {
-        write_file(&dir, name, &content);
+        write_file(&dir, name, &content)?;
     }
     let sz = content.len();
 
@@ -1201,21 +1192,21 @@ fn cluster_representative_most_connected() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
-    let clusters = report.clusters.as_ref().unwrap();
+    let clusters = report.clusters.as_ref().context("missing clusters")?;
     assert_eq!(clusters.len(), 1);
     // Representative should be one of the files
     assert!(["a.rs", "b.rs", "c.rs"].contains(&clusters[0].representative.as_str()));
+    Ok(())
 }
 
 #[test]
-fn cluster_files_sorted() {
-    let dir = TempDir::new().unwrap();
+fn cluster_files_sorted() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
     for name in ["z.rs", "a.rs", "m.rs"] {
-        write_file(&dir, name, &content);
+        write_file(&dir, name, &content)?;
     }
     let sz = content.len();
 
@@ -1232,8 +1223,7 @@ fn cluster_files_sorted() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     if let Some(clusters) = &report.clusters {
         for c in clusters {
@@ -1242,14 +1232,15 @@ fn cluster_files_sorted() {
             assert_eq!(c.files, sorted, "cluster files should be sorted");
         }
     }
+    Ok(())
 }
 
 #[test]
-fn eligible_files_reflects_pre_cap_count() {
-    let dir = TempDir::new().unwrap();
+fn eligible_files_reflects_pre_cap_count() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let content = gen_source(60, 1);
     for i in 0..8 {
-        write_file(&dir, &format!("f{i}.rs"), &content);
+        write_file(&dir, &format!("f{i}.rs"), &content)?;
     }
 
     let rows: Vec<FileRow> = (0..8)
@@ -1265,10 +1256,10 @@ fn eligible_files_reflects_pre_cap_count() {
         None,
         &default_limits(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(report.eligible_files, Some(8));
     assert_eq!(report.files_analyzed, 3);
     assert_eq!(report.files_skipped, 5);
+    Ok(())
 }

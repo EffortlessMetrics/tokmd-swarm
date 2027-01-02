@@ -9,6 +9,7 @@
 
 mod common;
 
+use anyhow::Context;
 use assert_cmd::Command;
 use predicates::prelude::*;
 
@@ -611,10 +612,15 @@ fn version_short_flag_matches_cargo() {
 }
 
 #[test]
-fn version_long_and_short_agree() {
-    let long = tokmd_cmd().arg("--version").output().expect("--version");
-    let short = tokmd_cmd().arg("-V").output().expect("-V");
+fn version_long_and_short_agree() -> anyhow::Result<()> {
+    let long = tokmd_cmd().arg("--version").output().context("--version")?;
+    assert!(long.status.success(), "command failed: {long:?}");
+    let short = tokmd_cmd().arg("-V").output().context("-V")?;
+    assert!(short.status.success(), "command failed: {short:?}");
+    assert!(!long.stdout.is_empty(), "missing --version output");
     assert_eq!(long.stdout, short.stdout, "--version and -V should agree");
+
+    Ok(())
 }
 
 #[test]

@@ -6,11 +6,11 @@ use super::artifacts::{
     parse_proof_evidence_json,
 };
 
-fn parse_value(value: serde_json::Value) -> ProofEvidenceArtifact {
-    parse_proof_evidence_json(&value.to_string()).expect("parse proof evidence")
+fn parse_value(value: serde_json::Value) -> anyhow::Result<ProofEvidenceArtifact> {
+    parse_proof_evidence_json(&value.to_string())
 }
 
-pub(super) fn proof_run_summary_artifact(head: &str) -> ProofEvidenceArtifact {
+pub(super) fn proof_run_summary_artifact(head: &str) -> anyhow::Result<ProofEvidenceArtifact> {
     parse_value(serde_json::json!({
         "schema": PROOF_RUN_SUMMARY_SCHEMA,
         "status": "passed",
@@ -53,7 +53,7 @@ pub(super) fn proof_run_summary_artifact(head: &str) -> ProofEvidenceArtifact {
     }))
 }
 
-pub(super) fn proof_run_observation_artifact(head: &str) -> ProofEvidenceArtifact {
+pub(super) fn proof_run_observation_artifact(head: &str) -> anyhow::Result<ProofEvidenceArtifact> {
     parse_value(serde_json::json!({
         "schema": PROOF_RUN_OBSERVATION_SCHEMA,
         "status": "passed",
@@ -89,7 +89,9 @@ pub(super) fn proof_run_observation_artifact(head: &str) -> ProofEvidenceArtifac
     }))
 }
 
-pub(super) fn proof_executor_observation_artifact(head: &str) -> ProofEvidenceArtifact {
+pub(super) fn proof_executor_observation_artifact(
+    head: &str,
+) -> anyhow::Result<ProofEvidenceArtifact> {
     parse_value(serde_json::json!({
         "schema": PROOF_EXECUTOR_OBSERVATION_SCHEMA,
         "status": "dry_run",
@@ -131,7 +133,7 @@ pub(super) fn coverage_receipt_artifact(
     sha: &str,
     ok: bool,
     non_empty: bool,
-) -> ProofEvidenceArtifact {
+) -> anyhow::Result<ProofEvidenceArtifact> {
     parse_value(serde_json::json!({
         "schema": COVERAGE_RECEIPT_SCHEMA,
         "schema_version": 1,
@@ -166,7 +168,7 @@ pub(super) fn coverage_receipt_artifact(
     }))
 }
 
-pub(super) fn proof_pack_route_artifact(head: &str) -> ProofEvidenceArtifact {
+pub(super) fn proof_pack_route_artifact(head: &str) -> anyhow::Result<ProofEvidenceArtifact> {
     parse_value(serde_json::json!({
         "schema": PROOF_PACK_ROUTE_SCHEMA,
         "schema_version": 4,
@@ -210,4 +212,10 @@ pub(super) fn proof_pack_route_artifact(head: &str) -> ProofEvidenceArtifact {
             }
         }
     }))
+}
+
+#[test]
+fn parse_value_propagates_invalid_schema_as_err() {
+    let err = parse_value(serde_json::json!({ "schema": "tokmd.unknown.v0" }));
+    assert!(err.is_err(), "invalid fixture schema should return Err");
 }

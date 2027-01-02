@@ -3,6 +3,7 @@
 //! Covers classify_entropy for all 4 classes, boundary cases,
 //! sorting, MAX_SUSPECTS truncation, and build_entropy_report integration.
 
+use anyhow::Context;
 use std::fs;
 use std::path::PathBuf;
 
@@ -41,23 +42,22 @@ fn make_export(paths: &[&str]) -> ExportData {
     }
 }
 
-fn write_repeated(dir: &std::path::Path, name: &str, byte: u8, len: usize) {
-    fs::write(dir.join(name), vec![byte; len]).unwrap();
+fn write_repeated(dir: &std::path::Path, name: &str, byte: u8, len: usize) -> std::io::Result<()> {
+    fs::write(dir.join(name), vec![byte; len])
 }
 
-fn write_pseudorandom(dir: &std::path::Path, name: &str, len: usize) {
+fn write_pseudorandom(dir: &std::path::Path, name: &str, len: usize) -> std::io::Result<()> {
     let mut data = Vec::with_capacity(len);
     let mut x = 0x12345678u32;
     for _ in 0..len {
         x = x.wrapping_mul(1664525).wrapping_add(1013904223);
         data.push((x & 0xFF) as u8);
     }
-    fs::write(dir.join(name), data).unwrap();
+    fs::write(dir.join(name), data)
 }
 
-/// Write content with entropy in the "suspicious" range (~6.5-7.5 bits/byte).
-fn write_suspicious(dir: &std::path::Path, name: &str, len: usize) {
-    // Mix of repeated and random bytes to target ~6.5-7.0 entropy
+/// The default sample from this skewed sequence lands just above 7.5 bits.
+fn write_skewed(dir: &std::path::Path, name: &str, len: usize) -> std::io::Result<()> {
     let mut data = Vec::with_capacity(len);
     let mut x = 0xDEADBEEFu32;
     for i in 0..len {
@@ -68,7 +68,7 @@ fn write_suspicious(dir: &std::path::Path, name: &str, len: usize) {
             data.push((x & 0xFF) as u8);
         }
     }
-    fs::write(dir.join(name), data).unwrap();
+    fs::write(dir.join(name), data)
 }
 
 fn default_limits() -> AnalysisLimits {
@@ -84,71 +84,72 @@ fn find_by_path<'a>(suspects: &'a [EntropyFinding], path: &str) -> Option<&'a En
 // ---------------------------------------------------------------------------
 
 #[test]
-fn detects_high_entropy() {
-    let dir = tempdir().unwrap();
-    write_pseudorandom(dir.path(), "high.bin", 1024);
+fn detects_high_entropy() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    write_pseudorandom(dir.path(), "high.bin", 1024)?;
     let export = make_export(&["high.bin"]);
     let files = vec![PathBuf::from("high.bin")];
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
 
     let finding = find_by_path(&report.suspects, "high.bin");
-    assert!(finding.is_some(), "high entropy file should be detected");
-    assert_eq!(finding.unwrap().class, EntropyClass::High);
-    assert!(finding.unwrap().entropy_bits_per_byte > 7.5);
+    let finding = finding.context("high entropy file should be detected")?;
+    assert_eq!(finding.class, EntropyClass::High);
+    assert!(finding.entropy_bits_per_byte > 7.5);
+    Ok(())
 }
 
 #[test]
-fn detects_low_entropy() {
-    let dir = tempdir().unwrap();
-    write_repeated(dir.path(), "low.txt", b'A', 1024);
+fn detects_low_entropy() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    write_repeated(dir.path(), "low.txt", b'A', 1024)?;
     let export = make_export(&["low.txt"]);
     let files = vec![PathBuf::from("low.txt")];
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
 
     let finding = find_by_path(&report.suspects, "low.txt");
-    assert!(finding.is_some(), "low entropy file should be detected");
-    assert_eq!(finding.unwrap().class, EntropyClass::Low);
-    assert!(finding.unwrap().entropy_bits_per_byte < 2.0);
+    let finding = finding.context("low entropy file should be detected")?;
+    assert_eq!(finding.class, EntropyClass::Low);
+    assert!(finding.entropy_bits_per_byte < 2.0);
+    Ok(())
 }
 
 #[test]
-fn normal_entropy_not_reported() {
-    let dir = tempdir().unwrap();
+fn normal_entropy_not_reported() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     // Normal source code has entropy ~4-5 bits/byte
     let normal_text = "fn main() {\n    println!(\"Hello, world!\");\n    let x = 42;\n    for i in 0..10 {\n        println!(\"{}\", i * x);\n    }\n}\n";
     let repeated = normal_text.repeat(20);
-    fs::write(dir.path().join("normal.rs"), &repeated).unwrap();
+    fs::write(dir.path().join("normal.rs"), &repeated)?;
     let export = make_export(&["normal.rs"]);
     let files = vec![PathBuf::from("normal.rs")];
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
 
     let finding = find_by_path(&report.suspects, "normal.rs");
     assert!(
         finding.is_none(),
         "normal entropy file should not be in suspects"
     );
+    Ok(())
 }
 
 #[test]
-fn detects_suspicious_entropy() {
-    let dir = tempdir().unwrap();
-    write_suspicious(dir.path(), "suspect.bin", 4096);
+fn detects_suspicious_entropy() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    write_skewed(dir.path(), "suspect.bin", 4096)?;
     let export = make_export(&["suspect.bin"]);
     let files = vec![PathBuf::from("suspect.bin")];
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
+    assert_eq!(report.suspects.len(), 1);
+    let finding = find_by_path(&report.suspects, "suspect.bin").context("missing suspect.bin")?;
+    assert_eq!(finding.class, EntropyClass::High);
+    assert!(finding.entropy_bits_per_byte > 7.5);
 
-    // May be Suspicious or High depending on exact entropy
-    if let Some(finding) = find_by_path(&report.suspects, "suspect.bin") {
-        assert!(
-            finding.class == EntropyClass::Suspicious || finding.class == EntropyClass::High,
-            "expected Suspicious or High, got {:?}",
-            finding.class
-        );
-    }
+    crate::entropy::tests::assert_seven_bit_sample(dir.path(), 4)?;
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -156,70 +157,76 @@ fn detects_suspicious_entropy() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn both_low_and_high_detected_together() {
-    let dir = tempdir().unwrap();
-    write_repeated(dir.path(), "low.txt", b'X', 1024);
-    write_pseudorandom(dir.path(), "high.bin", 1024);
+fn both_low_and_high_detected_together() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    write_repeated(dir.path(), "low.txt", b'X', 1024)?;
+    write_pseudorandom(dir.path(), "high.bin", 1024)?;
     let export = make_export(&["low.txt", "high.bin"]);
     let files = vec![PathBuf::from("low.txt"), PathBuf::from("high.bin")];
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
 
     assert!(report.suspects.len() >= 2);
     let classes: Vec<EntropyClass> = report.suspects.iter().map(|f| f.class).collect();
     assert!(classes.contains(&EntropyClass::Low));
     assert!(classes.contains(&EntropyClass::High));
+    Ok(())
 }
 
 #[test]
-fn zero_byte_file_not_in_suspects() {
-    let dir = tempdir().unwrap();
-    fs::write(dir.path().join("empty.txt"), b"").unwrap();
+fn zero_byte_file_not_in_suspects() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    fs::write(dir.path().join("empty.txt"), b"")?;
     let export = make_export(&["empty.txt"]);
     let files = vec![PathBuf::from("empty.txt")];
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
 
     assert!(
         report.suspects.is_empty(),
         "empty file should not be a suspect"
     );
+    Ok(())
 }
 
 #[test]
-fn single_byte_file_classified_as_low() {
-    let dir = tempdir().unwrap();
-    fs::write(dir.path().join("single.txt"), b"A").unwrap();
+fn single_byte_file_classified_as_low() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    fs::write(dir.path().join("single.txt"), b"A")?;
     let export = make_export(&["single.txt"]);
     let files = vec![PathBuf::from("single.txt")];
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
 
-    if let Some(finding) = find_by_path(&report.suspects, "single.txt") {
-        assert_eq!(finding.class, EntropyClass::Low);
-    }
+    assert_eq!(report.suspects.len(), 1);
+    let finding = find_by_path(&report.suspects, "single.txt").context("missing single.txt")?;
+    assert_eq!(finding.class, EntropyClass::Low);
+
+    Ok(())
 }
 
 #[test]
-fn two_byte_values_moderate_entropy() {
+fn two_byte_values_moderate_entropy() -> anyhow::Result<()> {
     // File with only 2 distinct byte values → entropy = ~1 bit/byte → Low
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
     let data: Vec<u8> = (0..1024)
         .map(|i| if i % 2 == 0 { b'A' } else { b'B' })
         .collect();
-    fs::write(dir.path().join("two_vals.bin"), data).unwrap();
+    fs::write(dir.path().join("two_vals.bin"), data)?;
     let export = make_export(&["two_vals.bin"]);
     let files = vec![PathBuf::from("two_vals.bin")];
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
 
-    if let Some(finding) = find_by_path(&report.suspects, "two_vals.bin") {
-        assert_eq!(
-            finding.class,
-            EntropyClass::Low,
-            "2 values → ~1 bit entropy → Low"
-        );
-    }
+    assert_eq!(report.suspects.len(), 1);
+    let finding = find_by_path(&report.suspects, "two_vals.bin").context("missing two_vals.bin")?;
+    assert_eq!(
+        finding.class,
+        EntropyClass::Low,
+        "2 values → ~1 bit entropy → Low"
+    );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -227,12 +234,12 @@ fn two_byte_values_moderate_entropy() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn suspects_sorted_by_entropy_descending() {
-    let dir = tempdir().unwrap();
-    write_pseudorandom(dir.path(), "high1.bin", 1024);
-    write_pseudorandom(dir.path(), "high2.bin", 1024);
-    write_repeated(dir.path(), "low1.txt", b'A', 1024);
-    write_repeated(dir.path(), "low2.txt", b'B', 1024);
+fn suspects_sorted_by_entropy_descending() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    write_pseudorandom(dir.path(), "high1.bin", 1024)?;
+    write_pseudorandom(dir.path(), "high2.bin", 1024)?;
+    write_repeated(dir.path(), "low1.txt", b'A', 1024)?;
+    write_repeated(dir.path(), "low2.txt", b'B', 1024)?;
     let export = make_export(&["high1.bin", "high2.bin", "low1.txt", "low2.txt"]);
     let files = vec![
         PathBuf::from("high1.bin"),
@@ -241,11 +248,10 @@ fn suspects_sorted_by_entropy_descending() {
         PathBuf::from("low2.txt"),
     ];
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
 
-    for i in 1..report.suspects.len() {
-        let prev = &report.suspects[i - 1];
-        let curr = &report.suspects[i];
+    assert_eq!(report.suspects.len(), 4);
+    for (prev, curr) in report.suspects.iter().zip(report.suspects.iter().skip(1)) {
         assert!(
             prev.entropy_bits_per_byte >= curr.entropy_bits_per_byte
                 || (prev.entropy_bits_per_byte - curr.entropy_bits_per_byte).abs() < 1e-6,
@@ -256,32 +262,28 @@ fn suspects_sorted_by_entropy_descending() {
             curr.entropy_bits_per_byte
         );
     }
+    Ok(())
 }
 
 #[test]
-fn suspects_tiebreak_by_path_ascending() {
-    let dir = tempdir().unwrap();
+fn suspects_tiebreak_by_path_ascending() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     // Create identical high-entropy files with different names
-    write_pseudorandom(dir.path(), "z_file.bin", 1024);
+    write_pseudorandom(dir.path(), "z_file.bin", 1024)?;
     // Use same seed to get same entropy
-    write_pseudorandom(dir.path(), "a_file.bin", 1024);
+    write_pseudorandom(dir.path(), "a_file.bin", 1024)?;
     let export = make_export(&["z_file.bin", "a_file.bin"]);
     let files = vec![PathBuf::from("z_file.bin"), PathBuf::from("a_file.bin")];
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
 
-    if report.suspects.len() >= 2 {
-        let s = &report.suspects;
-        // If same entropy, paths should be in ascending order
-        if (s[0].entropy_bits_per_byte - s[1].entropy_bits_per_byte).abs() < 0.01 {
-            assert!(
-                s[0].path < s[1].path,
-                "tiebreak: {} should come before {}",
-                s[0].path,
-                s[1].path
-            );
-        }
-    }
+    let [first, second] = report.suspects.as_slice() else {
+        anyhow::bail!("expected both tied samples");
+    };
+    assert_eq!(first.entropy_bits_per_byte, second.entropy_bits_per_byte);
+    assert_eq!(first.path, "a_file.bin");
+    assert_eq!(second.path, "z_file.bin");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -289,14 +291,14 @@ fn suspects_tiebreak_by_path_ascending() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn max_suspects_truncated_to_50() {
-    let dir = tempdir().unwrap();
+fn max_suspects_truncated_to_50() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let mut paths = Vec::new();
     let mut files = Vec::new();
     // Create 60 high-entropy files
     for i in 0..60 {
         let name = format!("high_{i:03}.bin");
-        write_pseudorandom(dir.path(), &name, 512);
+        write_pseudorandom(dir.path(), &name, 512)?;
         paths.push(name);
     }
     let path_refs: Vec<&str> = paths.iter().map(|s| s.as_str()).collect();
@@ -305,23 +307,27 @@ fn max_suspects_truncated_to_50() {
         files.push(PathBuf::from(name));
     }
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
-
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
+    assert_eq!(report.suspects.len(), 50);
+    // All values tie. The cap keeps the first 50 paths in lexical order.
     assert!(
-        report.suspects.len() <= 50,
-        "suspects should be truncated to MAX_SUSPECTS=50, got {}",
-        report.suspects.len()
+        report
+            .suspects
+            .iter()
+            .map(|s| s.path.as_str())
+            .eq(path_refs.iter().copied().take(50))
     );
+    Ok(())
 }
 
 #[test]
-fn fewer_than_50_not_truncated() {
-    let dir = tempdir().unwrap();
+fn fewer_than_50_not_truncated() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let mut paths = Vec::new();
     let mut files = Vec::new();
     for i in 0..10 {
         let name = format!("high_{i:03}.bin");
-        write_pseudorandom(dir.path(), &name, 512);
+        write_pseudorandom(dir.path(), &name, 512)?;
         paths.push(name);
     }
     let path_refs: Vec<&str> = paths.iter().map(|s| s.as_str()).collect();
@@ -330,9 +336,10 @@ fn fewer_than_50_not_truncated() {
         files.push(PathBuf::from(name));
     }
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
 
     assert_eq!(report.suspects.len(), 10);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -340,20 +347,21 @@ fn fewer_than_50_not_truncated() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn report_empty_file_list() {
-    let dir = tempdir().unwrap();
+fn report_empty_file_list() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let export = make_export(&[]);
 
-    let report = build_entropy_report(dir.path(), &[], &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &[], &export, &default_limits())?;
 
     assert!(report.suspects.is_empty());
+    Ok(())
 }
 
 #[test]
-fn report_includes_module_from_export() {
-    let dir = tempdir().unwrap();
-    fs::create_dir_all(dir.path().join("src/auth")).unwrap();
-    write_pseudorandom(dir.path(), "src/auth/secrets.bin", 1024);
+fn report_includes_module_from_export() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    fs::create_dir_all(dir.path().join("src/auth"))?;
+    write_pseudorandom(dir.path(), "src/auth/secrets.bin", 1024)?;
 
     let rows = vec![FileRow {
         path: "src/auth/secrets.bin".to_string(),
@@ -375,39 +383,45 @@ fn report_includes_module_from_export() {
     };
     let files = vec![PathBuf::from("src/auth/secrets.bin")];
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
 
-    if let Some(finding) = find_by_path(&report.suspects, "src/auth/secrets.bin") {
-        assert_eq!(finding.module, "src/auth");
-    }
+    assert_eq!(report.suspects.len(), 1);
+    let finding = find_by_path(&report.suspects, "src/auth/secrets.bin")
+        .context("missing src/auth/secrets.bin")?;
+    assert_eq!(finding.module, "src/auth");
+
+    Ok(())
 }
 
 #[test]
-fn report_unknown_module_fallback() {
-    let dir = tempdir().unwrap();
-    write_pseudorandom(dir.path(), "orphan.bin", 1024);
+fn report_unknown_module_fallback() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    write_pseudorandom(dir.path(), "orphan.bin", 1024)?;
     // File not in export rows → module should be "(unknown)"
     let export = make_export(&[]);
     let files = vec![PathBuf::from("orphan.bin")];
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
 
-    if let Some(finding) = find_by_path(&report.suspects, "orphan.bin") {
-        assert_eq!(finding.module, "(unknown)");
-    }
+    assert_eq!(report.suspects.len(), 1);
+    let finding = find_by_path(&report.suspects, "orphan.bin").context("missing orphan.bin")?;
+    assert_eq!(finding.module, "(unknown)");
+
+    Ok(())
 }
 
 #[test]
-fn report_sample_bytes_field_populated() {
-    let dir = tempdir().unwrap();
-    write_pseudorandom(dir.path(), "high.bin", 2048);
+fn report_sample_bytes_field_populated() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    write_pseudorandom(dir.path(), "high.bin", 2048)?;
     let export = make_export(&["high.bin"]);
     let files = vec![PathBuf::from("high.bin")];
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
 
-    let finding = find_by_path(&report.suspects, "high.bin").unwrap();
+    let finding = find_by_path(&report.suspects, "high.bin").context("missing high.bin")?;
     assert!(finding.sample_bytes > 0);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -415,12 +429,12 @@ fn report_sample_bytes_field_populated() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn max_bytes_limit_stops_processing() {
-    let dir = tempdir().unwrap();
+fn max_bytes_limit_stops_processing() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     // Create many files, but limit total bytes
     for i in 0..10 {
         let name = format!("file_{i:03}.bin");
-        write_pseudorandom(dir.path(), &name, 512);
+        write_pseudorandom(dir.path(), &name, 512)?;
     }
     let paths: Vec<String> = (0..10).map(|i| format!("file_{i:03}.bin")).collect();
     let path_refs: Vec<&str> = paths.iter().map(|s| s.as_str()).collect();
@@ -435,19 +449,20 @@ fn max_bytes_limit_stops_processing() {
         max_commit_files: None,
     };
 
-    let report = build_entropy_report(dir.path(), &files, &export, &limits).unwrap();
-
-    // Should not process all 10 files
-    assert!(
-        report.suspects.len() < 10,
-        "max_bytes should limit processing"
-    );
+    let report = build_entropy_report(dir.path(), &files, &export, &limits)?;
+    let samples = report
+        .suspects
+        .iter()
+        .map(|f| (f.path.as_str(), f.sample_bytes))
+        .collect::<Vec<_>>();
+    assert_eq!(samples, [("file_000.bin", 512), ("file_001.bin", 512)]);
+    Ok(())
 }
 
 #[test]
-fn max_file_bytes_limits_sample_size() {
-    let dir = tempdir().unwrap();
-    write_pseudorandom(dir.path(), "big.bin", 4096);
+fn max_file_bytes_limits_sample_size() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    write_pseudorandom(dir.path(), "big.bin", 4096)?;
     let export = make_export(&["big.bin"]);
     let files = vec![PathBuf::from("big.bin")];
 
@@ -459,14 +474,12 @@ fn max_file_bytes_limits_sample_size() {
         max_commit_files: None,
     };
 
-    let report = build_entropy_report(dir.path(), &files, &export, &limits).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &limits)?;
 
-    if let Some(finding) = find_by_path(&report.suspects, "big.bin") {
-        assert!(
-            finding.sample_bytes <= 512, // head+tail within limits
-            "sample_bytes should be limited by max_file_bytes"
-        );
-    }
+    assert_eq!(report.suspects.len(), 1);
+    let finding = find_by_path(&report.suspects, "big.bin").context("missing big.bin")?;
+    assert_eq!(finding.sample_bytes, 256);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -474,9 +487,9 @@ fn max_file_bytes_limits_sample_size() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn child_rows_excluded_from_module_map() {
-    let dir = tempdir().unwrap();
-    write_pseudorandom(dir.path(), "file.bin", 1024);
+fn child_rows_excluded_from_module_map() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    write_pseudorandom(dir.path(), "file.bin", 1024)?;
 
     let rows = vec![FileRow {
         path: "file.bin".to_string(),
@@ -498,12 +511,14 @@ fn child_rows_excluded_from_module_map() {
     };
     let files = vec![PathBuf::from("file.bin")];
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
 
     // Child row should not be in the module map → fallback to "(unknown)"
-    if let Some(finding) = find_by_path(&report.suspects, "file.bin") {
-        assert_eq!(finding.module, "(unknown)");
-    }
+    assert_eq!(report.suspects.len(), 1);
+    let finding = find_by_path(&report.suspects, "file.bin").context("missing file.bin")?;
+    assert_eq!(finding.module, "(unknown)");
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -511,22 +526,17 @@ fn child_rows_excluded_from_module_map() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn entropy_report_deterministic() {
-    let dir = tempdir().unwrap();
-    write_pseudorandom(dir.path(), "high.bin", 1024);
-    write_repeated(dir.path(), "low.txt", b'Z', 1024);
+fn entropy_report_deterministic() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    write_pseudorandom(dir.path(), "high.bin", 1024)?;
+    write_repeated(dir.path(), "low.txt", b'Z', 1024)?;
     let export = make_export(&["high.bin", "low.txt"]);
     let files = vec![PathBuf::from("high.bin"), PathBuf::from("low.txt")];
 
-    let r1 = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
-    let r2 = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
-
-    assert_eq!(r1.suspects.len(), r2.suspects.len());
-    for (a, b) in r1.suspects.iter().zip(r2.suspects.iter()) {
-        assert_eq!(a.path, b.path);
-        assert_eq!(a.class, b.class);
-        assert!((a.entropy_bits_per_byte - b.entropy_bits_per_byte).abs() < 1e-6);
-    }
+    let r1 = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
+    let r2 = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
+    crate::entropy::tests::assert_same_findings(&r1, &r2, 2);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -534,10 +544,10 @@ fn entropy_report_deterministic() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn backslash_paths_normalized() {
-    let dir = tempdir().unwrap();
-    fs::create_dir_all(dir.path().join("subdir")).unwrap();
-    write_pseudorandom(dir.path(), "subdir/high.bin", 1024);
+fn backslash_paths_normalized() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    fs::create_dir_all(dir.path().join("subdir"))?;
+    write_pseudorandom(dir.path(), "subdir/high.bin", 1024)?;
 
     let rows = vec![FileRow {
         path: "subdir/high.bin".to_string(),
@@ -559,16 +569,13 @@ fn backslash_paths_normalized() {
     };
     let files = vec![PathBuf::from("subdir/high.bin")];
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
 
     // Path in finding should use forward slashes
-    if let Some(finding) = report.suspects.first() {
-        assert!(
-            !finding.path.contains('\\'),
-            "path should be normalized: {}",
-            finding.path
-        );
-    }
+    assert_eq!(report.suspects.len(), 1);
+    let finding = report.suspects.first().context("missing subdir/high.bin")?;
+    assert_eq!(finding.path, "subdir/high.bin");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -576,13 +583,13 @@ fn backslash_paths_normalized() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn mixed_files_only_abnormal_reported() {
-    let dir = tempdir().unwrap();
-    write_pseudorandom(dir.path(), "high.bin", 1024);
-    write_repeated(dir.path(), "low.txt", b'X', 1024);
+fn mixed_files_only_abnormal_reported() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    write_pseudorandom(dir.path(), "high.bin", 1024)?;
+    write_repeated(dir.path(), "low.txt", b'X', 1024)?;
     // Normal entropy text
     let normal = "The quick brown fox jumps over the lazy dog. ".repeat(30);
-    fs::write(dir.path().join("normal.txt"), &normal).unwrap();
+    fs::write(dir.path().join("normal.txt"), &normal)?;
 
     let export = make_export(&["high.bin", "low.txt", "normal.txt"]);
     let files = vec![
@@ -591,7 +598,7 @@ fn mixed_files_only_abnormal_reported() {
         PathBuf::from("normal.txt"),
     ];
 
-    let report = build_entropy_report(dir.path(), &files, &export, &default_limits()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &default_limits())?;
 
     // normal.txt should NOT be in suspects
     let normal_finding = find_by_path(&report.suspects, "normal.txt");
@@ -602,4 +609,5 @@ fn mixed_files_only_abnormal_reported() {
     // high.bin and low.txt should be present
     assert!(find_by_path(&report.suspects, "high.bin").is_some());
     assert!(find_by_path(&report.suspects, "low.txt").is_some());
+    Ok(())
 }

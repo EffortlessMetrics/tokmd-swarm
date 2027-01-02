@@ -122,16 +122,16 @@ proptest! {
 
     #[test]
     fn file_kind_roundtrip(kind in arb_file_kind()) {
-        let json = serde_json::to_string(&kind).expect("serialize");
-        let parsed: FileKind = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&kind)?;
+        let parsed: FileKind = serde_json::from_str(&json)?;
         prop_assert_eq!(kind, parsed);
     }
 
     #[test]
     fn file_kind_snake_case(_dummy in 0..1u8) {
         // FileKind uses snake_case serialization
-        let parent_json = serde_json::to_string(&FileKind::Parent).expect("serialize");
-        let child_json = serde_json::to_string(&FileKind::Child).expect("serialize");
+        let parent_json = serde_json::to_string(&FileKind::Parent)?;
+        let child_json = serde_json::to_string(&FileKind::Child)?;
 
         prop_assert_eq!(parent_json, "\"parent\"");
         prop_assert_eq!(child_json, "\"child\"");
@@ -143,14 +143,14 @@ proptest! {
 
     #[test]
     fn totals_roundtrip(totals in arb_totals()) {
-        let json = serde_json::to_string(&totals).expect("serialize");
-        let parsed: Totals = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&totals)?;
+        let parsed: Totals = serde_json::from_str(&json)?;
         prop_assert_eq!(totals, parsed);
     }
 
     #[test]
     fn totals_json_has_all_fields(totals in arb_totals()) {
-        let json = serde_json::to_string(&totals).expect("serialize");
+        let json = serde_json::to_string(&totals)?;
         prop_assert!(json.contains("\"code\""));
         prop_assert!(json.contains("\"lines\""));
         prop_assert!(json.contains("\"files\""));
@@ -165,14 +165,14 @@ proptest! {
 
     #[test]
     fn lang_row_roundtrip(row in arb_lang_row()) {
-        let json = serde_json::to_string(&row).expect("serialize");
-        let parsed: LangRow = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&row)?;
+        let parsed: LangRow = serde_json::from_str(&json)?;
         prop_assert_eq!(row, parsed);
     }
 
     #[test]
     fn lang_row_json_has_all_fields(row in arb_lang_row()) {
-        let json = serde_json::to_string(&row).expect("serialize");
+        let json = serde_json::to_string(&row)?;
         prop_assert!(json.contains("\"lang\""), "Missing lang field");
         prop_assert!(json.contains("\"code\""), "Missing code field");
         prop_assert!(json.contains("\"lines\""), "Missing lines field");
@@ -188,14 +188,14 @@ proptest! {
 
     #[test]
     fn module_row_roundtrip(row in arb_module_row()) {
-        let json = serde_json::to_string(&row).expect("serialize");
-        let parsed: ModuleRow = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&row)?;
+        let parsed: ModuleRow = serde_json::from_str(&json)?;
         prop_assert_eq!(row, parsed);
     }
 
     #[test]
     fn module_row_json_has_all_fields(row in arb_module_row()) {
-        let json = serde_json::to_string(&row).expect("serialize");
+        let json = serde_json::to_string(&row)?;
         prop_assert!(json.contains("\"module\""), "Missing module field");
         prop_assert!(json.contains("\"code\""), "Missing code field");
         prop_assert!(json.contains("\"lines\""), "Missing lines field");
@@ -211,14 +211,14 @@ proptest! {
 
     #[test]
     fn file_row_roundtrip(row in arb_file_row()) {
-        let json = serde_json::to_string(&row).expect("serialize");
-        let parsed: FileRow = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&row)?;
+        let parsed: FileRow = serde_json::from_str(&json)?;
         prop_assert_eq!(row, parsed);
     }
 
     #[test]
     fn file_row_json_has_all_fields(row in arb_file_row()) {
-        let json = serde_json::to_string(&row).expect("serialize");
+        let json = serde_json::to_string(&row)?;
         prop_assert!(json.contains("\"path\""), "Missing path field");
         prop_assert!(json.contains("\"module\""), "Missing module field");
         prop_assert!(json.contains("\"lang\""), "Missing lang field");
@@ -237,22 +237,22 @@ proptest! {
 
     #[test]
     fn lang_rows_vector_roundtrip(rows in prop::collection::vec(arb_lang_row(), 0..10)) {
-        let json = serde_json::to_string(&rows).expect("serialize");
-        let parsed: Vec<LangRow> = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&rows)?;
+        let parsed: Vec<LangRow> = serde_json::from_str(&json)?;
         prop_assert_eq!(rows, parsed);
     }
 
     #[test]
     fn module_rows_vector_roundtrip(rows in prop::collection::vec(arb_module_row(), 0..10)) {
-        let json = serde_json::to_string(&rows).expect("serialize");
-        let parsed: Vec<ModuleRow> = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&rows)?;
+        let parsed: Vec<ModuleRow> = serde_json::from_str(&json)?;
         prop_assert_eq!(rows, parsed);
     }
 
     #[test]
     fn file_rows_vector_roundtrip(rows in prop::collection::vec(arb_file_row(), 0..10)) {
-        let json = serde_json::to_string(&rows).expect("serialize");
-        let parsed: Vec<FileRow> = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&rows)?;
+        let parsed: Vec<FileRow> = serde_json::from_str(&json)?;
         prop_assert_eq!(rows, parsed);
     }
 
@@ -263,8 +263,8 @@ proptest! {
     #[test]
     fn totals_fields_are_usize_compatible(totals in arb_totals()) {
         // Verify serialization produces valid JSON numbers
-        let json = serde_json::to_string(&totals).expect("serialize");
-        let value: serde_json::Value = serde_json::from_str(&json).expect("parse as value");
+        let json = serde_json::to_string(&totals)?;
+        let value: serde_json::Value = serde_json::from_str(&json)?;
 
         prop_assert!(value["code"].is_u64());
         prop_assert!(value["lines"].is_u64());
@@ -288,8 +288,8 @@ proptest! {
             tokens: 0,
             avg_lines: 0,
         };
-        let json = serde_json::to_string(&zero).expect("serialize");
-        let parsed: Totals = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&zero)?;
+        let parsed: Totals = serde_json::from_str(&json)?;
         prop_assert_eq!(zero, parsed);
     }
 
@@ -304,8 +304,8 @@ proptest! {
             tokens: 100_000_000,
             avg_lines: 200,
         };
-        let json = serde_json::to_string(&large).expect("serialize");
-        let parsed: Totals = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&large)?;
+        let parsed: Totals = serde_json::from_str(&json)?;
         prop_assert_eq!(large, parsed);
     }
 
@@ -328,8 +328,8 @@ proptest! {
             tokens,
             avg_lines,
         };
-        let json = serde_json::to_string(&row).expect("serialize");
-        let parsed: LangRow = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&row)?;
+        let parsed: LangRow = serde_json::from_str(&json)?;
         prop_assert_eq!(row, parsed);
     }
 
@@ -369,8 +369,8 @@ proptest! {
             new_tokens,
             delta_tokens: new_tokens as i64 - old_tokens as i64,
         };
-        let json = serde_json::to_string(&row).expect("serialize");
-        let parsed: DiffRow = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&row)?;
+        let parsed: DiffRow = serde_json::from_str(&json)?;
         prop_assert_eq!(row, parsed);
     }
 
@@ -408,8 +408,8 @@ proptest! {
             new_tokens,
             delta_tokens: new_tokens as i64 - old_tokens as i64,
         };
-        let json = serde_json::to_string(&totals).expect("serialize");
-        let parsed: DiffTotals = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&totals)?;
+        let parsed: DiffTotals = serde_json::from_str(&json)?;
         prop_assert_eq!(totals, parsed);
     }
 
@@ -473,48 +473,48 @@ proptest! {
     #[test]
     fn children_mode_roundtrip(idx in 0usize..2) {
         let mode = [ChildrenMode::Collapse, ChildrenMode::Separate][idx];
-        let json = serde_json::to_string(&mode).expect("serialize");
-        let parsed: ChildrenMode = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&mode)?;
+        let parsed: ChildrenMode = serde_json::from_str(&json)?;
         prop_assert_eq!(mode, parsed);
     }
 
     #[test]
     fn child_include_mode_roundtrip(idx in 0usize..2) {
         let mode = [ChildIncludeMode::Separate, ChildIncludeMode::ParentsOnly][idx];
-        let json = serde_json::to_string(&mode).expect("serialize");
-        let parsed: ChildIncludeMode = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&mode)?;
+        let parsed: ChildIncludeMode = serde_json::from_str(&json)?;
         prop_assert_eq!(mode, parsed);
     }
 
     #[test]
     fn table_format_roundtrip(idx in 0usize..3) {
         let fmt = [TableFormat::Md, TableFormat::Tsv, TableFormat::Json][idx];
-        let json = serde_json::to_string(&fmt).expect("serialize");
-        let parsed: TableFormat = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&fmt)?;
+        let parsed: TableFormat = serde_json::from_str(&json)?;
         prop_assert_eq!(fmt, parsed);
     }
 
     #[test]
     fn export_format_roundtrip(idx in 0usize..4) {
         let fmt = [ExportFormat::Csv, ExportFormat::Jsonl, ExportFormat::Json, ExportFormat::Cyclonedx][idx];
-        let json = serde_json::to_string(&fmt).expect("serialize");
-        let parsed: ExportFormat = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&fmt)?;
+        let parsed: ExportFormat = serde_json::from_str(&json)?;
         prop_assert_eq!(fmt, parsed);
     }
 
     #[test]
     fn config_mode_roundtrip(idx in 0usize..2) {
         let mode = [ConfigMode::Auto, ConfigMode::None][idx];
-        let json = serde_json::to_string(&mode).expect("serialize");
-        let parsed: ConfigMode = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&mode)?;
+        let parsed: ConfigMode = serde_json::from_str(&json)?;
         prop_assert_eq!(mode, parsed);
     }
 
     #[test]
     fn redact_mode_roundtrip(idx in 0usize..3) {
         let mode = [RedactMode::None, RedactMode::Paths, RedactMode::All][idx];
-        let json = serde_json::to_string(&mode).expect("serialize");
-        let parsed: RedactMode = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&mode)?;
+        let parsed: RedactMode = serde_json::from_str(&json)?;
         prop_assert_eq!(mode, parsed);
     }
 
@@ -522,8 +522,8 @@ proptest! {
     fn inclusion_policy_roundtrip(idx in 0usize..4) {
         let policy = [InclusionPolicy::Full, InclusionPolicy::HeadTail,
                       InclusionPolicy::Summary, InclusionPolicy::Skip][idx];
-        let json = serde_json::to_string(&policy).expect("serialize");
-        let parsed: InclusionPolicy = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&policy)?;
+        let parsed: InclusionPolicy = serde_json::from_str(&json)?;
         prop_assert_eq!(policy, parsed);
     }
 
@@ -535,8 +535,8 @@ proptest! {
             FileClassification::Minified, FileClassification::DataBlob,
             FileClassification::Sourcemap,
         ][idx];
-        let json = serde_json::to_string(&cls).expect("serialize");
-        let parsed: FileClassification = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&cls)?;
+        let parsed: FileClassification = serde_json::from_str(&json)?;
         prop_assert_eq!(cls, parsed);
     }
 
@@ -548,8 +548,8 @@ proptest! {
             CommitIntentKind::Ci, CommitIntentKind::Build, CommitIntentKind::Perf,
             CommitIntentKind::Style, CommitIntentKind::Revert, CommitIntentKind::Other,
         ][idx];
-        let json = serde_json::to_string(&kind).expect("serialize");
-        let parsed: CommitIntentKind = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&kind)?;
+        let parsed: CommitIntentKind = serde_json::from_str(&json)?;
         prop_assert_eq!(kind, parsed);
     }
 
@@ -561,16 +561,16 @@ proptest! {
     fn gate_status_roundtrip(idx in 0usize..5) {
         let s = [GateStatus::Pass, GateStatus::Warn, GateStatus::Fail,
                  GateStatus::Skipped, GateStatus::Pending][idx];
-        let json = serde_json::to_string(&s).expect("serialize");
-        let parsed: GateStatus = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&s)?;
+        let parsed: GateStatus = serde_json::from_str(&json)?;
         prop_assert_eq!(s, parsed);
     }
 
     #[test]
     fn risk_level_roundtrip(idx in 0usize..4) {
         let r = [RiskLevel::Low, RiskLevel::Medium, RiskLevel::High, RiskLevel::Critical][idx];
-        let json = serde_json::to_string(&r).expect("serialize");
-        let parsed: RiskLevel = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&r)?;
+        let parsed: RiskLevel = serde_json::from_str(&json)?;
         prop_assert_eq!(r, parsed);
     }
 
@@ -578,8 +578,8 @@ proptest! {
     fn complexity_indicator_roundtrip(idx in 0usize..4) {
         let c = [ComplexityIndicator::Low, ComplexityIndicator::Medium,
                  ComplexityIndicator::High, ComplexityIndicator::Critical][idx];
-        let json = serde_json::to_string(&c).expect("serialize");
-        let parsed: ComplexityIndicator = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&c)?;
+        let parsed: ComplexityIndicator = serde_json::from_str(&json)?;
         prop_assert_eq!(c, parsed);
     }
 
@@ -588,8 +588,8 @@ proptest! {
         let w = [WarningType::LargeFile, WarningType::HighChurn,
                  WarningType::LowTestCoverage, WarningType::ComplexChange,
                  WarningType::BusFactor][idx];
-        let json = serde_json::to_string(&w).expect("serialize");
-        let parsed: WarningType = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&w)?;
+        let parsed: WarningType = serde_json::from_str(&json)?;
         prop_assert_eq!(w, parsed);
     }
 
@@ -597,8 +597,8 @@ proptest! {
     fn trend_direction_roundtrip(idx in 0usize..3) {
         let d = [TrendDirection::Improving, TrendDirection::Stable,
                  TrendDirection::Degrading][idx];
-        let json = serde_json::to_string(&d).expect("serialize");
-        let parsed: TrendDirection = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&d)?;
+        let parsed: TrendDirection = serde_json::from_str(&json)?;
         prop_assert_eq!(d, parsed);
     }
 
@@ -606,8 +606,8 @@ proptest! {
     fn evidence_source_roundtrip(idx in 0usize..3) {
         let s = [EvidenceSource::CiArtifact, EvidenceSource::Cached,
                  EvidenceSource::RanLocal][idx];
-        let json = serde_json::to_string(&s).expect("serialize");
-        let parsed: EvidenceSource = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&s)?;
+        let parsed: EvidenceSource = serde_json::from_str(&json)?;
         prop_assert_eq!(s, parsed);
     }
 
@@ -615,8 +615,8 @@ proptest! {
     fn commit_match_roundtrip(idx in 0usize..4) {
         let m = [CommitMatch::Exact, CommitMatch::Partial,
                  CommitMatch::Stale, CommitMatch::Unknown][idx];
-        let json = serde_json::to_string(&m).expect("serialize");
-        let parsed: CommitMatch = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&m)?;
+        let parsed: CommitMatch = serde_json::from_str(&json)?;
         prop_assert_eq!(m, parsed);
     }
 
@@ -632,8 +632,8 @@ proptest! {
             AnalysisFormat::Obj, AnalysisFormat::Midi, AnalysisFormat::Tree,
             AnalysisFormat::Html,
         ][idx];
-        let json = serde_json::to_string(&fmt).expect("serialize");
-        let parsed: AnalysisFormat = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&fmt)?;
+        let parsed: AnalysisFormat = serde_json::from_str(&json)?;
         prop_assert_eq!(fmt, parsed);
     }
 
@@ -644,9 +644,9 @@ proptest! {
     #[test]
     fn scan_status_roundtrip(idx in 0usize..2) {
         let status = [ScanStatus::Complete, ScanStatus::Partial][idx].clone();
-        let json = serde_json::to_string(&status).expect("serialize");
-        let parsed: ScanStatus = serde_json::from_str(&json).expect("deserialize");
-        let json2 = serde_json::to_string(&parsed).expect("serialize again");
+        let json = serde_json::to_string(&status)?;
+        let parsed: ScanStatus = serde_json::from_str(&json)?;
+        let json2 = serde_json::to_string(&parsed)?;
         prop_assert_eq!(json, json2);
     }
 
@@ -660,8 +660,8 @@ proptest! {
         version in "[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}",
     ) {
         let info = ToolInfo { name: name.clone(), version: version.clone() };
-        let json = serde_json::to_string(&info).expect("serialize");
-        let parsed: ToolInfo = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&info)?;
+        let parsed: ToolInfo = serde_json::from_str(&json)?;
         prop_assert_eq!(&info.name, &parsed.name);
         prop_assert_eq!(&info.version, &parsed.version);
     }
@@ -677,9 +677,9 @@ proptest! {
             tokmd_types::CapabilityState::Skipped,
             tokmd_types::CapabilityState::Unavailable,
         ][idx];
-        let json = serde_json::to_string(&state).expect("serialize");
+        let json = serde_json::to_string(&state)?;
         let parsed: tokmd_types::CapabilityState =
-            serde_json::from_str(&json).expect("deserialize");
+            serde_json::from_str(&json)?;
         prop_assert_eq!(state, parsed);
     }
 
@@ -701,8 +701,8 @@ proptest! {
                 hash: "abc123def456".to_string(),
             }),
         };
-        let json = serde_json::to_string(&entry).expect("serialize");
-        let parsed: ArtifactEntry = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&entry)?;
+        let parsed: ArtifactEntry = serde_json::from_str(&json)?;
         prop_assert_eq!(&entry.name, &parsed.name);
         prop_assert_eq!(&entry.path, &parsed.path);
         prop_assert_eq!(&entry.description, &parsed.description);
@@ -721,8 +721,8 @@ proptest! {
         tokens in 0usize..1_000_000,
     ) {
         let file = SmartExcludedFile { path, reason, tokens };
-        let json = serde_json::to_string(&file).expect("serialize");
-        let parsed: SmartExcludedFile = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&file)?;
+        let parsed: SmartExcludedFile = serde_json::from_str(&json)?;
         prop_assert_eq!(&file.path, &parsed.path);
         prop_assert_eq!(&file.reason, &parsed.reason);
         prop_assert_eq!(file.tokens, parsed.tokens);
@@ -744,8 +744,8 @@ proptest! {
             reason,
             classifications: vec![FileClassification::Minified],
         };
-        let json = serde_json::to_string(&file).expect("serialize");
-        let parsed: PolicyExcludedFile = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&file)?;
+        let parsed: PolicyExcludedFile = serde_json::from_str(&json)?;
         prop_assert_eq!(&file.path, &parsed.path);
         prop_assert_eq!(file.original_tokens, parsed.original_tokens);
         prop_assert_eq!(file.classifications.len(), parsed.classifications.len());
@@ -763,8 +763,8 @@ proptest! {
         score in 0usize..100000,
     ) {
         let hotspot = HandoffHotspot { path, commits, lines, score };
-        let json = serde_json::to_string(&hotspot).expect("serialize");
-        let parsed: HandoffHotspot = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&hotspot)?;
+        let parsed: HandoffHotspot = serde_json::from_str(&json)?;
         prop_assert_eq!(&hotspot.path, &parsed.path);
         prop_assert_eq!(hotspot.commits, parsed.commits);
         prop_assert_eq!(hotspot.lines, parsed.lines);
@@ -789,8 +789,8 @@ proptest! {
             dominant_lang: "Rust".to_string(),
             dominant_pct,
         };
-        let json = serde_json::to_string(&derived).expect("serialize");
-        let parsed: HandoffDerived = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&derived)?;
+        let parsed: HandoffDerived = serde_json::from_str(&json)?;
         prop_assert_eq!(derived.total_files, parsed.total_files);
         prop_assert_eq!(derived.total_code, parsed.total_code);
         prop_assert_eq!(derived.total_lines, parsed.total_lines);
@@ -809,8 +809,8 @@ proptest! {
         reason in "[A-Za-z0-9 ]{1,40}",
     ) {
         let excl = ContextExcludedPath { path, reason };
-        let json = serde_json::to_string(&excl).expect("serialize");
-        let parsed: ContextExcludedPath = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&excl)?;
+        let parsed: ContextExcludedPath = serde_json::from_str(&json)?;
         prop_assert_eq!(&excl.path, &parsed.path);
         prop_assert_eq!(&excl.reason, &parsed.reason);
     }
@@ -821,8 +821,8 @@ proptest! {
 
     #[test]
     fn totals_serialization_deterministic(totals in arb_totals()) {
-        let json1 = serde_json::to_string(&totals).expect("serialize");
-        let json2 = serde_json::to_string(&totals).expect("serialize again");
+        let json1 = serde_json::to_string(&totals)?;
+        let json2 = serde_json::to_string(&totals)?;
         prop_assert_eq!(json1, json2);
     }
 
@@ -855,8 +855,8 @@ proptest! {
             old_bytes: 0, new_bytes: 0, delta_bytes: 0,
             old_tokens: 0, new_tokens: 0, delta_tokens: 0,
         };
-        let json = serde_json::to_string(&row).expect("serialize");
-        let parsed: DiffRow = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&row)?;
+        let parsed: DiffRow = serde_json::from_str(&json)?;
         prop_assert_eq!(parsed.delta_code, parsed.new_code as i64 - parsed.old_code as i64);
     }
 }
@@ -904,7 +904,7 @@ fn tool_info_current_differs_from_default() {
 // ========================
 
 #[test]
-fn token_estimation_meta_old_field_aliases() {
+fn token_estimation_meta_old_field_aliases() -> serde_json::Result<()> {
     // Old JSON used tokens_high / tokens_low; aliases must map them to tokens_min / tokens_max.
     let json = serde_json::json!({
         "bytes_per_token_est": 4.0,
@@ -916,8 +916,7 @@ fn token_estimation_meta_old_field_aliases() {
         "source_bytes": 1000
     });
 
-    let parsed: TokenEstimationMeta =
-        serde_json::from_value(json).expect("deserialize with old field names");
+    let parsed: TokenEstimationMeta = serde_json::from_value(json)?;
 
     assert_eq!(
         parsed.tokens_min, 200,
@@ -932,13 +931,14 @@ fn token_estimation_meta_old_field_aliases() {
     assert!((parsed.bytes_per_token_est - 4.0).abs() < f64::EPSILON);
     assert!((parsed.bytes_per_token_low - 3.0).abs() < f64::EPSILON);
     assert!((parsed.bytes_per_token_high - 5.0).abs() < f64::EPSILON);
+    Ok(())
 }
 
 #[test]
-fn token_estimation_meta_roundtrip() {
+fn token_estimation_meta_roundtrip() -> serde_json::Result<()> {
     let meta = TokenEstimationMeta::from_bytes(1000, TokenEstimationMeta::DEFAULT_BPT_EST);
 
-    let json_str = serde_json::to_string(&meta).expect("serialize");
+    let json_str = serde_json::to_string(&meta)?;
 
     // New field names must appear in serialized output.
     assert!(
@@ -958,8 +958,7 @@ fn token_estimation_meta_roundtrip() {
         "old name tokens_low must not appear"
     );
 
-    let parsed: TokenEstimationMeta =
-        serde_json::from_str(&json_str).expect("deserialize roundtrip");
+    let parsed: TokenEstimationMeta = serde_json::from_str(&json_str)?;
 
     assert_eq!(parsed.tokens_min, meta.tokens_min);
     assert_eq!(parsed.tokens_est, meta.tokens_est);
@@ -968,6 +967,7 @@ fn token_estimation_meta_roundtrip() {
     assert!((parsed.bytes_per_token_est - meta.bytes_per_token_est).abs() < f64::EPSILON);
     assert!((parsed.bytes_per_token_low - meta.bytes_per_token_low).abs() < f64::EPSILON);
     assert!((parsed.bytes_per_token_high - meta.bytes_per_token_high).abs() < f64::EPSILON);
+    Ok(())
 }
 
 // ========================
@@ -975,7 +975,7 @@ fn token_estimation_meta_roundtrip() {
 // ========================
 
 #[test]
-fn token_audit_old_field_aliases() {
+fn token_audit_old_field_aliases() -> serde_json::Result<()> {
     // Old JSON used tokens_high / tokens_low; aliases must map them to tokens_min / tokens_max.
     let json = serde_json::json!({
         "output_bytes": 5000,
@@ -986,8 +986,7 @@ fn token_audit_old_field_aliases() {
         "overhead_pct": 0.04
     });
 
-    let parsed: TokenAudit =
-        serde_json::from_value(json).expect("deserialize with old field names");
+    let parsed: TokenAudit = serde_json::from_value(json)?;
 
     assert_eq!(
         parsed.tokens_min, 1000,
@@ -1001,13 +1000,14 @@ fn token_audit_old_field_aliases() {
     assert_eq!(parsed.output_bytes, 5000);
     assert_eq!(parsed.overhead_bytes, 200);
     assert!((parsed.overhead_pct - 0.04).abs() < f64::EPSILON);
+    Ok(())
 }
 
 #[test]
-fn token_audit_roundtrip() {
+fn token_audit_roundtrip() -> serde_json::Result<()> {
     let audit = TokenAudit::from_output(5000, 4800);
 
-    let json_str = serde_json::to_string(&audit).expect("serialize");
+    let json_str = serde_json::to_string(&audit)?;
 
     // New field names must appear in serialized output.
     assert!(
@@ -1027,7 +1027,7 @@ fn token_audit_roundtrip() {
         "old name tokens_low must not appear"
     );
 
-    let parsed: TokenAudit = serde_json::from_str(&json_str).expect("deserialize roundtrip");
+    let parsed: TokenAudit = serde_json::from_str(&json_str)?;
 
     assert_eq!(parsed.tokens_min, audit.tokens_min);
     assert_eq!(parsed.tokens_est, audit.tokens_est);
@@ -1035,6 +1035,7 @@ fn token_audit_roundtrip() {
     assert_eq!(parsed.output_bytes, audit.output_bytes);
     assert_eq!(parsed.overhead_bytes, audit.overhead_bytes);
     assert!((parsed.overhead_pct - audit.overhead_pct).abs() < f64::EPSILON);
+    Ok(())
 }
 
 // ========================
@@ -1042,7 +1043,7 @@ fn token_audit_roundtrip() {
 // ========================
 
 #[test]
-fn context_receipt_token_rename_backward_compat() {
+fn context_receipt_token_rename_backward_compat() -> Result<(), Box<dyn std::error::Error>> {
     // Build a valid ContextReceipt with token_estimation and bundle_audit populated.
     let estimation = TokenEstimationMeta::from_bytes(10_000, TokenEstimationMeta::DEFAULT_BPT_EST);
     let audit = TokenAudit::from_output(12_000, 10_000);
@@ -1067,7 +1068,7 @@ fn context_receipt_token_rename_backward_compat() {
     };
 
     // Serialize to JSON (uses new field names: tokens_min, tokens_max).
-    let json_str = serde_json::to_string_pretty(&receipt).expect("serialize receipt");
+    let json_str = serde_json::to_string_pretty(&receipt)?;
 
     // Simulate old-format JSON by replacing new names with old aliases.
     let old_json = json_str
@@ -1081,22 +1082,24 @@ fn context_receipt_token_rename_backward_compat() {
     assert!(!old_json.contains("\"tokens_max\""));
 
     // Deserialize the old-format JSON back into ContextReceipt.
-    let parsed: ContextReceipt =
-        serde_json::from_str(&old_json).expect("deserialize with old field names");
+    let parsed: ContextReceipt = serde_json::from_str(&old_json)?;
 
     // Assert the token_estimation values round-tripped correctly.
     let parsed_est = parsed
         .token_estimation
-        .expect("token_estimation should be present");
+        .ok_or("token_estimation should be present")?;
     assert_eq!(parsed_est.tokens_min, estimation.tokens_min);
     assert_eq!(parsed_est.tokens_est, estimation.tokens_est);
     assert_eq!(parsed_est.tokens_max, estimation.tokens_max);
     assert_eq!(parsed_est.source_bytes, estimation.source_bytes);
 
     // Assert the bundle_audit values round-tripped correctly.
-    let parsed_audit = parsed.bundle_audit.expect("bundle_audit should be present");
+    let parsed_audit = parsed
+        .bundle_audit
+        .ok_or("bundle_audit should be present")?;
     assert_eq!(parsed_audit.tokens_min, audit.tokens_min);
     assert_eq!(parsed_audit.tokens_est, audit.tokens_est);
     assert_eq!(parsed_audit.tokens_max, audit.tokens_max);
     assert_eq!(parsed_audit.output_bytes, audit.output_bytes);
+    Ok(())
 }

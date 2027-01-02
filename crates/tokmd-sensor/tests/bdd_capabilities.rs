@@ -178,7 +178,8 @@ fn multi_file_substrate() -> RepoSubstrate {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scenario_given_all_features_available_when_reporting_then_all_capabilities_are_available() {
+fn scenario_given_all_features_available_when_reporting_then_all_capabilities_are_available()
+-> anyhow::Result<()> {
     let substrate = empty_substrate();
     let sensor = CapabilitySensor;
     let settings = CapabilitySettings {
@@ -186,17 +187,22 @@ fn scenario_given_all_features_available_when_reporting_then_all_capabilities_ar
         content_available: true,
     };
 
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
 
-    let caps = report.capabilities.as_ref().unwrap();
+    let caps = report
+        .capabilities
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(caps.len(), 3);
     assert_eq!(caps["scan"].status, CapabilityState::Available);
     assert_eq!(caps["git-history"].status, CapabilityState::Available);
     assert_eq!(caps["content-scan"].status, CapabilityState::Available);
+    Ok(())
 }
 
 #[test]
-fn scenario_given_git_unavailable_when_reporting_then_capability_shows_unavailable_with_reason() {
+fn scenario_given_git_unavailable_when_reporting_then_capability_shows_unavailable_with_reason()
+-> anyhow::Result<()> {
     let substrate = empty_substrate();
     let sensor = CapabilitySensor;
     let settings = CapabilitySettings {
@@ -204,18 +210,23 @@ fn scenario_given_git_unavailable_when_reporting_then_capability_shows_unavailab
         content_available: true,
     };
 
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
 
-    let caps = report.capabilities.as_ref().unwrap();
+    let caps = report
+        .capabilities
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(caps["git-history"].status, CapabilityState::Unavailable);
     assert_eq!(
         caps["git-history"].reason.as_deref(),
         Some("git not installed")
     );
+    Ok(())
 }
 
 #[test]
-fn scenario_given_content_skipped_when_reporting_then_capability_shows_skipped_with_reason() {
+fn scenario_given_content_skipped_when_reporting_then_capability_shows_skipped_with_reason()
+-> anyhow::Result<()> {
     let substrate = empty_substrate();
     let sensor = CapabilitySensor;
     let settings = CapabilitySettings {
@@ -223,14 +234,18 @@ fn scenario_given_content_skipped_when_reporting_then_capability_shows_skipped_w
         content_available: false,
     };
 
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
 
-    let caps = report.capabilities.as_ref().unwrap();
+    let caps = report
+        .capabilities
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(caps["content-scan"].status, CapabilityState::Skipped);
     assert_eq!(
         caps["content-scan"].reason.as_deref(),
         Some("not enabled in settings")
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -253,7 +268,8 @@ fn scenario_given_sensor_report_when_chaining_with_data_then_data_is_attached() 
 }
 
 #[test]
-fn scenario_given_sensor_report_when_chaining_with_artifacts_then_artifacts_are_attached() {
+fn scenario_given_sensor_report_when_chaining_with_artifacts_then_artifacts_are_attached()
+-> anyhow::Result<()> {
     let report = SensorReport::new(
         ToolMeta::new("test", "1.0.0", "check"),
         "2024-07-01T00:00:00Z".to_string(),
@@ -265,8 +281,12 @@ fn scenario_given_sensor_report_when_chaining_with_artifacts_then_artifacts_are_
         Artifact::receipt("out/module.json"),
     ]);
 
-    let artifacts = report.artifacts.as_ref().unwrap();
+    let artifacts = report
+        .artifacts
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(artifacts.len(), 2);
+    Ok(())
 }
 
 #[test]
@@ -290,7 +310,8 @@ fn scenario_given_sensor_report_when_chaining_both_then_both_present() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scenario_given_report_with_all_capability_states_when_serialized_then_roundtrips() {
+fn scenario_given_report_with_all_capability_states_when_serialized_then_roundtrips()
+-> anyhow::Result<()> {
     let substrate = empty_substrate();
     let sensor = CapabilitySensor;
     let settings = CapabilitySettings {
@@ -298,12 +319,15 @@ fn scenario_given_report_with_all_capability_states_when_serialized_then_roundtr
         content_available: false,
     };
 
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
 
-    let json = serde_json::to_string(&report).unwrap();
-    let restored: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let restored: SensorReport = serde_json::from_str(&json)?;
 
-    let caps = restored.capabilities.as_ref().unwrap();
+    let caps = restored
+        .capabilities
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(caps["scan"].status, CapabilityState::Available);
     assert_eq!(caps["git-history"].status, CapabilityState::Unavailable);
     assert_eq!(caps["content-scan"].status, CapabilityState::Skipped);
@@ -312,6 +336,7 @@ fn scenario_given_report_with_all_capability_states_when_serialized_then_roundtr
     assert!(caps["git-history"].reason.is_some());
     assert!(caps["content-scan"].reason.is_some());
     assert!(caps["scan"].reason.is_none());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

@@ -72,15 +72,16 @@ proptest! {
         lines in prop::collection::vec(rust_item_line(), 0..50)
     ) {
         let code = lines.join("\n") + "\n";
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("lib.rs");
-        fs::write(&path, &code).unwrap();
+        fs::write(&path, &code)?;
 
         let export = make_export(vec![make_row("lib.rs", ".", "Rust")]);
         let paths = vec![PathBuf::from("lib.rs")];
         let report = build_api_surface_report(
             dir.path(), &paths, &export, &default_limits(),
-        ).unwrap();
+        )
+            .map_err(|e| TestCaseError::fail(format!("{e:#}")))?;
 
         prop_assert_eq!(
             report.total_items,
@@ -100,14 +101,15 @@ proptest! {
         lines in prop::collection::vec(rust_item_line(), 0..50)
     ) {
         let code = lines.join("\n") + "\n";
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("lib.rs"), &code).unwrap();
+        let dir = tempfile::tempdir()?;
+        fs::write(dir.path().join("lib.rs"), &code)?;
 
         let export = make_export(vec![make_row("lib.rs", ".", "Rust")]);
         let paths = vec![PathBuf::from("lib.rs")];
         let report = build_api_surface_report(
             dir.path(), &paths, &export, &default_limits(),
-        ).unwrap();
+        )
+            .map_err(|e| TestCaseError::fail(format!("{e:#}")))?;
 
         prop_assert!(report.public_ratio >= 0.0, "ratio must be >= 0");
         prop_assert!(report.public_ratio <= 1.0, "ratio must be <= 1");
@@ -124,14 +126,15 @@ proptest! {
         lines in prop::collection::vec(rust_item_line(), 0..50)
     ) {
         let code = lines.join("\n") + "\n";
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("lib.rs"), &code).unwrap();
+        let dir = tempfile::tempdir()?;
+        fs::write(dir.path().join("lib.rs"), &code)?;
 
         let export = make_export(vec![make_row("lib.rs", ".", "Rust")]);
         let paths = vec![PathBuf::from("lib.rs")];
         let report = build_api_surface_report(
             dir.path(), &paths, &export, &default_limits(),
-        ).unwrap();
+        )
+            .map_err(|e| TestCaseError::fail(format!("{e:#}")))?;
 
         prop_assert!(report.documented_ratio >= 0.0, "doc ratio must be >= 0");
         prop_assert!(report.documented_ratio <= 1.0, "doc ratio must be <= 1");
@@ -148,14 +151,15 @@ proptest! {
         lines in prop::collection::vec(rust_item_line(), 0..30)
     ) {
         let code = lines.join("\n") + "\n";
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("lib.rs"), &code).unwrap();
+        let dir = tempfile::tempdir()?;
+        fs::write(dir.path().join("lib.rs"), &code)?;
 
         let export = make_export(vec![make_row("lib.rs", ".", "Rust")]);
         let paths = vec![PathBuf::from("lib.rs")];
         let report = build_api_surface_report(
             dir.path(), &paths, &export, &default_limits(),
-        ).unwrap();
+        )
+            .map_err(|e| TestCaseError::fail(format!("{e:#}")))?;
 
         let lang_total: usize = report.by_language.values().map(|l| l.total_items).sum();
         let lang_pub: usize = report.by_language.values().map(|l| l.public_items).sum();
@@ -179,11 +183,11 @@ proptest! {
     ) {
         let code_a = lines_a.join("\n") + "\n";
         let code_b = lines_b.join("\n") + "\n";
-        let dir = tempfile::tempdir().unwrap();
-        fs::create_dir_all(dir.path().join("a")).unwrap();
-        fs::create_dir_all(dir.path().join("b")).unwrap();
-        fs::write(dir.path().join("a/lib.rs"), &code_a).unwrap();
-        fs::write(dir.path().join("b/lib.rs"), &code_b).unwrap();
+        let dir = tempfile::tempdir()?;
+        fs::create_dir_all(dir.path().join("a"))?;
+        fs::create_dir_all(dir.path().join("b"))?;
+        fs::write(dir.path().join("a/lib.rs"), &code_a)?;
+        fs::write(dir.path().join("b/lib.rs"), &code_b)?;
 
         let export = make_export(vec![
             make_row("a/lib.rs", "mod_a", "Rust"),
@@ -195,7 +199,8 @@ proptest! {
         ];
         let report = build_api_surface_report(
             dir.path(), &paths, &export, &default_limits(),
-        ).unwrap();
+        )
+            .map_err(|e| TestCaseError::fail(format!("{e:#}")))?;
 
         for w in report.by_module.windows(2) {
             prop_assert!(
@@ -216,14 +221,15 @@ proptest! {
         lines in prop::collection::vec(rust_item_line(), 0..30)
     ) {
         let code = lines.join("\n") + "\n";
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("lib.rs"), &code).unwrap();
+        let dir = tempfile::tempdir()?;
+        fs::write(dir.path().join("lib.rs"), &code)?;
 
         let export = make_export(vec![make_row("lib.rs", ".", "Rust")]);
         let paths = vec![PathBuf::from("lib.rs")];
         let report = build_api_surface_report(
             dir.path(), &paths, &export, &default_limits(),
-        ).unwrap();
+        )
+            .map_err(|e| TestCaseError::fail(format!("{e:#}")))?;
 
         for item in &report.top_exporters {
             prop_assert!(item.public_items > 0, "top exporter must have public items");
@@ -243,9 +249,9 @@ proptest! {
     ) {
         let code_a = lines_a.join("\n") + "\n";
         let code_b = lines_b.join("\n") + "\n";
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("a.rs"), &code_a).unwrap();
-        fs::write(dir.path().join("b.rs"), &code_b).unwrap();
+        let dir = tempfile::tempdir()?;
+        fs::write(dir.path().join("a.rs"), &code_a)?;
+        fs::write(dir.path().join("b.rs"), &code_b)?;
 
         let export = make_export(vec![
             make_row("a.rs", ".", "Rust"),
@@ -257,7 +263,8 @@ proptest! {
         ];
         let report = build_api_surface_report(
             dir.path(), &paths, &export, &default_limits(),
-        ).unwrap();
+        )
+            .map_err(|e| TestCaseError::fail(format!("{e:#}")))?;
 
         for w in report.top_exporters.windows(2) {
             prop_assert!(
@@ -280,11 +287,11 @@ proptest! {
     ) {
         let code_a = lines_a.join("\n") + "\n";
         let code_b = lines_b.join("\n") + "\n";
-        let dir = tempfile::tempdir().unwrap();
-        fs::create_dir_all(dir.path().join("a")).unwrap();
-        fs::create_dir_all(dir.path().join("b")).unwrap();
-        fs::write(dir.path().join("a/lib.rs"), &code_a).unwrap();
-        fs::write(dir.path().join("b/lib.rs"), &code_b).unwrap();
+        let dir = tempfile::tempdir()?;
+        fs::create_dir_all(dir.path().join("a"))?;
+        fs::create_dir_all(dir.path().join("b"))?;
+        fs::write(dir.path().join("a/lib.rs"), &code_a)?;
+        fs::write(dir.path().join("b/lib.rs"), &code_b)?;
 
         let export = make_export(vec![
             make_row("a/lib.rs", "mod_a", "Rust"),
@@ -292,7 +299,8 @@ proptest! {
         ]);
         let paths = vec![PathBuf::from("a/lib.rs"), PathBuf::from("b/lib.rs")];
         let report =
-            build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
+            build_api_surface_report(dir.path(), &paths, &export, &default_limits())
+                .map_err(|e| TestCaseError::fail(format!("{e:#}")))?;
 
         for lang_stats in report.by_language.values() {
             prop_assert_eq!(
@@ -331,14 +339,15 @@ proptest! {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn empty_input_always_yields_zeros() {
-    let dir = tempfile::tempdir().unwrap();
+fn empty_input_always_yields_zeros() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let export = make_export(vec![]);
-    let report = build_api_surface_report(dir.path(), &[], &export, &default_limits()).unwrap();
+    let report = build_api_surface_report(dir.path(), &[], &export, &default_limits())?;
 
     assert_eq!(report.total_items, 0);
     assert_eq!(report.public_items, 0);
     assert_eq!(report.internal_items, 0);
     assert_eq!(report.public_ratio, 0.0);
     assert_eq!(report.documented_ratio, 0.0);
+    Ok(())
 }

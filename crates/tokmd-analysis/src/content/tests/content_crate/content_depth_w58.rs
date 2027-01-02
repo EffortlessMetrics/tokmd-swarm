@@ -15,12 +15,15 @@ use crate::content::io::{
 // Helpers
 // ---------------------------------------------------------------------------
 
-fn tmp_file(name: &str, content: &[u8]) -> (tempfile::TempDir, std::path::PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
+fn tmp_file(
+    name: &str,
+    content: &[u8],
+) -> std::io::Result<(tempfile::TempDir, std::path::PathBuf)> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join(name);
-    let mut f = File::create(&path).unwrap();
-    f.write_all(content).unwrap();
-    (dir, path)
+    let mut f = File::create(&path)?;
+    f.write_all(content)?;
+    Ok((dir, path))
 }
 
 // ===========================================================================
@@ -28,32 +31,36 @@ fn tmp_file(name: &str, content: &[u8]) -> (tempfile::TempDir, std::path::PathBu
 // ===========================================================================
 
 #[test]
-fn read_text_capped_returns_full_content_when_under_limit() {
-    let (_dir, path) = tmp_file("small.txt", b"Hello, World!");
-    let text = read_text_capped(&path, 1000).unwrap();
+fn read_text_capped_returns_full_content_when_under_limit() -> anyhow::Result<()> {
+    let (_dir, path) = tmp_file("small.txt", b"Hello, World!")?;
+    let text = read_text_capped(&path, 1000)?;
     assert_eq!(text, "Hello, World!");
+    Ok(())
 }
 
 #[test]
-fn read_text_capped_truncates_at_limit() {
-    let (_dir, path) = tmp_file("long.txt", b"The quick brown fox jumps");
-    let text = read_text_capped(&path, 9).unwrap();
+fn read_text_capped_truncates_at_limit() -> anyhow::Result<()> {
+    let (_dir, path) = tmp_file("long.txt", b"The quick brown fox jumps")?;
+    let text = read_text_capped(&path, 9)?;
     assert_eq!(text, "The quick");
+    Ok(())
 }
 
 #[test]
-fn read_text_capped_empty_file() {
-    let (_dir, path) = tmp_file("empty.txt", b"");
-    let text = read_text_capped(&path, 100).unwrap();
+fn read_text_capped_empty_file() -> anyhow::Result<()> {
+    let (_dir, path) = tmp_file("empty.txt", b"")?;
+    let text = read_text_capped(&path, 100)?;
     assert_eq!(text, "");
+    Ok(())
 }
 
 #[test]
-fn read_text_capped_binary_content_uses_lossy() {
-    let (_dir, path) = tmp_file("bin.dat", &[0xFF, 0xFE, 0x00, 0x41]);
-    let text = read_text_capped(&path, 100).unwrap();
+fn read_text_capped_binary_content_uses_lossy() -> anyhow::Result<()> {
+    let (_dir, path) = tmp_file("bin.dat", &[0xFF, 0xFE, 0x00, 0x41])?;
+    let text = read_text_capped(&path, 100)?;
     // Should contain replacement chars for invalid UTF-8 and 'A' (0x41)
     assert!(text.contains('A') || text.contains('\u{FFFD}'));
+    Ok(())
 }
 
 // ===========================================================================
@@ -164,27 +171,30 @@ fn hash_bytes_is_64_hex_chars() {
 }
 
 #[test]
-fn hash_file_matches_hash_bytes() {
-    let (_dir, path) = tmp_file("hashme.txt", b"deterministic content");
-    let file_hash = hash_file(&path, 10000).unwrap();
+fn hash_file_matches_hash_bytes() -> anyhow::Result<()> {
+    let (_dir, path) = tmp_file("hashme.txt", b"deterministic content")?;
+    let file_hash = hash_file(&path, 10000)?;
     let bytes_hash = hash_bytes(b"deterministic content");
     assert_eq!(file_hash, bytes_hash);
+    Ok(())
 }
 
 #[test]
-fn hash_file_respects_max_bytes() {
-    let (_dir, path) = tmp_file("partial.txt", b"abcdefghij");
-    let h_partial = hash_file(&path, 5).unwrap();
-    let h_full = hash_file(&path, 1000).unwrap();
+fn hash_file_respects_max_bytes() -> anyhow::Result<()> {
+    let (_dir, path) = tmp_file("partial.txt", b"abcdefghij")?;
+    let h_partial = hash_file(&path, 5)?;
+    let h_full = hash_file(&path, 1000)?;
     assert_ne!(h_partial, h_full, "partial hash should differ from full");
     assert_eq!(h_partial, hash_bytes(b"abcde"));
+    Ok(())
 }
 
 #[test]
-fn hash_empty_file() {
-    let (_dir, path) = tmp_file("empty.dat", b"");
-    let h = hash_file(&path, 100).unwrap();
+fn hash_empty_file() -> anyhow::Result<()> {
+    let (_dir, path) = tmp_file("empty.dat", b"")?;
+    let h = hash_file(&path, 100)?;
     assert_eq!(h, hash_bytes(b""));
+    Ok(())
 }
 
 // ===========================================================================
@@ -235,47 +245,53 @@ fn count_tags_preserves_tag_order() {
 // ===========================================================================
 
 #[test]
-fn read_head_on_binary_file() {
-    let (_dir, path) = tmp_file("binary.bin", &[0xFF, 0x00, 0xDE, 0xAD]);
-    let bytes = read_head(&path, 100).unwrap();
+fn read_head_on_binary_file() -> anyhow::Result<()> {
+    let (_dir, path) = tmp_file("binary.bin", &[0xFF, 0x00, 0xDE, 0xAD])?;
+    let bytes = read_head(&path, 100)?;
     assert_eq!(bytes, &[0xFF, 0x00, 0xDE, 0xAD]);
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_on_small_file() {
-    let (_dir, path) = tmp_file("tiny.txt", b"abc");
-    let bytes = read_head_tail(&path, 100).unwrap();
+fn read_head_tail_on_small_file() -> anyhow::Result<()> {
+    let (_dir, path) = tmp_file("tiny.txt", b"abc")?;
+    let bytes = read_head_tail(&path, 100)?;
     assert_eq!(bytes, b"abc");
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_splits_large_file() {
-    let (_dir, path) = tmp_file("big.txt", b"0123456789");
+fn read_head_tail_splits_large_file() -> anyhow::Result<()> {
+    let (_dir, path) = tmp_file("big.txt", b"0123456789")?;
     // max 4: head=2 ("01"), tail=2 ("89")
-    let bytes = read_head_tail(&path, 4).unwrap();
+    let bytes = read_head_tail(&path, 4)?;
     assert_eq!(bytes, b"0189");
+    Ok(())
 }
 
 #[test]
-fn read_lines_empty_file() {
-    let (_dir, path) = tmp_file("empty_lines.txt", b"");
-    let lines = read_lines(&path, 100, 10000).unwrap();
+fn read_lines_empty_file() -> anyhow::Result<()> {
+    let (_dir, path) = tmp_file("empty_lines.txt", b"")?;
+    let lines = read_lines(&path, 100, 10000)?;
     assert!(lines.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_lines_respects_max_lines() {
+fn read_lines_respects_max_lines() -> anyhow::Result<()> {
     let content = "line1\nline2\nline3\nline4\nline5\n";
-    let (_dir, path) = tmp_file("lines.txt", content.as_bytes());
-    let lines = read_lines(&path, 2, 10000).unwrap();
+    let (_dir, path) = tmp_file("lines.txt", content.as_bytes())?;
+    let lines = read_lines(&path, 2, 10000)?;
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[0], "line1");
     assert_eq!(lines[1], "line2");
+    Ok(())
 }
 
 #[test]
-fn read_lines_zero_max_returns_empty() {
-    let (_dir, path) = tmp_file("nope.txt", b"content\n");
-    let lines = read_lines(&path, 0, 10000).unwrap();
+fn read_lines_zero_max_returns_empty() -> anyhow::Result<()> {
+    let (_dir, path) = tmp_file("nope.txt", b"content\n")?;
+    let lines = read_lines(&path, 0, 10000)?;
     assert!(lines.is_empty());
+    Ok(())
 }

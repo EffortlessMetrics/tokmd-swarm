@@ -4,6 +4,7 @@
 //! determinism, serde roundtrip, and edge cases.
 
 use crate::topics::build_topic_clouds;
+use anyhow::Context as _;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
@@ -124,7 +125,7 @@ fn child_rows_excluded_from_topics() {
 // ── 6. Per-module clouds are separate ───────────────────────────
 
 #[test]
-fn per_module_clouds_separate() {
+fn per_module_clouds_separate() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("auth/login.rs", "auth", 50),
@@ -136,19 +137,29 @@ fn per_module_clouds_separate() {
     let clouds = build_topic_clouds(&data);
     assert!(clouds.per_module.contains_key("auth"));
     assert!(clouds.per_module.contains_key("billing"));
-    let auth_terms: Vec<_> = clouds.per_module["auth"].iter().map(|t| &t.term).collect();
-    let billing_terms: Vec<_> = clouds.per_module["billing"]
+    let auth_terms: Vec<_> = clouds
+        .per_module
+        .get("auth")
+        .context("expected topics for auth")?
+        .iter()
+        .map(|t| &t.term)
+        .collect();
+    let billing_terms: Vec<_> = clouds
+        .per_module
+        .get("billing")
+        .context("expected topics for billing")?
         .iter()
         .map(|t| &t.term)
         .collect();
     assert!(auth_terms.contains(&&"login".to_string()));
     assert!(billing_terms.contains(&&"invoice".to_string()));
+    Ok(())
 }
 
 // ── 7. Serde roundtrip for TopicClouds ──────────────────────────
 
 #[test]
-fn topic_clouds_serde_roundtrip() {
+fn topic_clouds_serde_roundtrip() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("api/handler.rs", "api", 50),
@@ -157,12 +168,13 @@ fn topic_clouds_serde_roundtrip() {
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    let json = serde_json::to_string(&clouds).unwrap();
-    let deser: tokmd_analysis_types::TopicClouds = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&clouds)?;
+    let deser: tokmd_analysis_types::TopicClouds = serde_json::from_str(&json)?;
     assert_eq!(deser.overall.len(), clouds.overall.len());
     for (a, b) in deser.overall.iter().zip(clouds.overall.iter()) {
         assert_eq!(a.term, b.term);
     }
+    Ok(())
 }
 
 // ── 8. Overall limited to TOP_K=8 entries ───────────────────────

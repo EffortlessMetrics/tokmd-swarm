@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Verify CLI diffs across renames and edits, check nested paths in supported formats, and isolate receipt fixtures from user settings."
