@@ -359,27 +359,30 @@ fn sensor_version_is_semver_like() {
 }
 
 #[test]
-fn threshold_sensor_pass_when_below() {
+fn threshold_sensor_pass_when_below() -> anyhow::Result<()> {
     let s = ThresholdSensor;
     let settings = ThresholdSettings { threshold: 500 };
-    let report = s.run(&settings, &single_file_substrate()).unwrap();
+    let report = s.run(&settings, &single_file_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn threshold_sensor_warn_when_above() {
+fn threshold_sensor_warn_when_above() -> anyhow::Result<()> {
     let s = ThresholdSensor;
     let settings = ThresholdSettings { threshold: 50 };
-    let report = s.run(&settings, &single_file_substrate()).unwrap();
+    let report = s.run(&settings, &single_file_substrate())?;
     assert_eq!(report.verdict, Verdict::Warn);
+    Ok(())
 }
 
 #[test]
-fn threshold_sensor_pass_at_exact_boundary() {
+fn threshold_sensor_pass_at_exact_boundary() -> anyhow::Result<()> {
     let s = ThresholdSensor;
     let settings = ThresholdSettings { threshold: 100 };
-    let report = s.run(&settings, &single_file_substrate()).unwrap();
+    let report = s.run(&settings, &single_file_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 // ===========================================================================
@@ -387,73 +390,79 @@ fn threshold_sensor_pass_at_exact_boundary() {
 // ===========================================================================
 
 #[test]
-fn report_has_schema_field() {
-    let report = NoOpSensor.run(&UnitSettings, &empty_substrate()).unwrap();
+fn report_has_schema_field() -> anyhow::Result<()> {
+    let report = NoOpSensor.run(&UnitSettings, &empty_substrate())?;
     assert_eq!(report.schema, SENSOR_REPORT_SCHEMA);
+    Ok(())
 }
 
 #[test]
-fn report_has_tool_meta() {
-    let report = NoOpSensor.run(&UnitSettings, &empty_substrate()).unwrap();
+fn report_has_tool_meta() -> anyhow::Result<()> {
+    let report = NoOpSensor.run(&UnitSettings, &empty_substrate())?;
     assert_eq!(report.tool.name, "noop");
     assert_eq!(report.tool.version, "0.0.1");
     assert_eq!(report.tool.mode, "check");
+    Ok(())
 }
 
 #[test]
-fn report_has_timestamp() {
-    let report = NoOpSensor.run(&UnitSettings, &empty_substrate()).unwrap();
+fn report_has_timestamp() -> anyhow::Result<()> {
+    let report = NoOpSensor.run(&UnitSettings, &empty_substrate())?;
     assert!(!report.generated_at.is_empty());
     assert!(report.generated_at.contains('T'));
+    Ok(())
 }
 
 #[test]
-fn report_has_summary() {
-    let report = NoOpSensor.run(&UnitSettings, &empty_substrate()).unwrap();
+fn report_has_summary() -> anyhow::Result<()> {
+    let report = NoOpSensor.run(&UnitSettings, &empty_substrate())?;
     assert!(!report.summary.is_empty());
+    Ok(())
 }
 
 #[test]
-fn report_findings_initially_empty_for_noop() {
-    let report = NoOpSensor.run(&UnitSettings, &empty_substrate()).unwrap();
+fn report_findings_initially_empty_for_noop() -> anyhow::Result<()> {
+    let report = NoOpSensor.run(&UnitSettings, &empty_substrate())?;
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 #[test]
-fn report_serde_roundtrip() {
-    let report = ThresholdSensor
-        .run(
-            &ThresholdSettings { threshold: 10 },
-            &multi_lang_substrate(),
-        )
-        .unwrap();
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+fn report_serde_roundtrip() -> anyhow::Result<()> {
+    let report = ThresholdSensor.run(
+        &ThresholdSettings { threshold: 10 },
+        &multi_lang_substrate(),
+    )?;
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.schema, report.schema);
     assert_eq!(back.verdict, report.verdict);
     assert_eq!(back.summary, report.summary);
     assert_eq!(back.tool.name, report.tool.name);
+    Ok(())
 }
 
 #[test]
-fn report_json_contains_required_fields() {
-    let report = NoOpSensor.run(&UnitSettings, &empty_substrate()).unwrap();
-    let val: serde_json::Value = serde_json::to_value(&report).unwrap();
+fn report_json_contains_required_fields() -> anyhow::Result<()> {
+    let report = NoOpSensor.run(&UnitSettings, &empty_substrate())?;
+    let val: serde_json::Value = serde_json::to_value(&report)?;
     assert!(val.get("schema").is_some());
     assert!(val.get("tool").is_some());
     assert!(val.get("generated_at").is_some());
     assert!(val.get("verdict").is_some());
     assert!(val.get("summary").is_some());
     assert!(val.get("findings").is_some());
+    Ok(())
 }
 
 #[test]
-fn report_optional_fields_absent_when_none() {
-    let report = NoOpSensor.run(&UnitSettings, &empty_substrate()).unwrap();
-    let val: serde_json::Value = serde_json::to_value(&report).unwrap();
+fn report_optional_fields_absent_when_none() -> anyhow::Result<()> {
+    let report = NoOpSensor.run(&UnitSettings, &empty_substrate())?;
+    let val: serde_json::Value = serde_json::to_value(&report)?;
     assert!(val.get("artifacts").is_none());
     assert!(val.get("capabilities").is_none());
     assert!(val.get("data").is_none());
+    Ok(())
 }
 
 // ===========================================================================
@@ -461,71 +470,86 @@ fn report_optional_fields_absent_when_none() {
 // ===========================================================================
 
 #[test]
-fn full_sensor_reports_capabilities_with_diff() {
-    let report = FullSensor
-        .run(&UnitSettings, &multi_lang_substrate())
-        .unwrap();
-    let caps = report.capabilities.as_ref().unwrap();
+fn full_sensor_reports_capabilities_with_diff() -> anyhow::Result<()> {
+    let report = FullSensor.run(&UnitSettings, &multi_lang_substrate())?;
+    let caps = report
+        .capabilities
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(caps["loc_count"].status, CapabilityState::Available);
     assert_eq!(caps["diff_analysis"].status, CapabilityState::Available);
     assert_eq!(caps["coverage"].status, CapabilityState::Unavailable);
+    Ok(())
 }
 
 #[test]
-fn full_sensor_skips_diff_without_range() {
-    let report = FullSensor
-        .run(&UnitSettings, &single_file_substrate())
-        .unwrap();
-    let caps = report.capabilities.as_ref().unwrap();
+fn full_sensor_skips_diff_without_range() -> anyhow::Result<()> {
+    let report = FullSensor.run(&UnitSettings, &single_file_substrate())?;
+    let caps = report
+        .capabilities
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(caps["diff_analysis"].status, CapabilityState::Skipped);
+    Ok(())
 }
 
 #[test]
-fn capability_unavailable_has_reason() {
-    let report = FullSensor
-        .run(&UnitSettings, &single_file_substrate())
-        .unwrap();
-    let caps = report.capabilities.as_ref().unwrap();
+fn capability_unavailable_has_reason() -> anyhow::Result<()> {
+    let report = FullSensor.run(&UnitSettings, &single_file_substrate())?;
+    let caps = report
+        .capabilities
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert!(caps["coverage"].reason.is_some());
     assert!(
         caps["coverage"]
             .reason
             .as_ref()
-            .unwrap()
+            .ok_or_else(|| anyhow::anyhow!("expected Some"))?
             .contains("coverage")
     );
+    Ok(())
 }
 
 #[test]
-fn capability_skipped_has_reason() {
-    let report = FullSensor
-        .run(&UnitSettings, &single_file_substrate())
-        .unwrap();
-    let caps = report.capabilities.as_ref().unwrap();
-    let diff_cap = &caps["diff_analysis"];
+fn capability_skipped_has_reason() -> anyhow::Result<()> {
+    let report = FullSensor.run(&UnitSettings, &single_file_substrate())?;
+    let caps = report
+        .capabilities
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
+    let diff_cap = caps
+        .get("diff_analysis")
+        .ok_or_else(|| anyhow::anyhow!("missing diff_analysis capability"))?;
     assert_eq!(diff_cap.status, CapabilityState::Skipped);
     assert!(diff_cap.reason.is_some());
+    Ok(())
 }
 
 #[test]
-fn capability_available_has_no_reason() {
-    let report = FullSensor
-        .run(&UnitSettings, &multi_lang_substrate())
-        .unwrap();
-    let caps = report.capabilities.as_ref().unwrap();
+fn capability_available_has_no_reason() -> anyhow::Result<()> {
+    let report = FullSensor.run(&UnitSettings, &multi_lang_substrate())?;
+    let caps = report
+        .capabilities
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert!(caps["loc_count"].reason.is_none());
+    Ok(())
 }
 
 #[test]
-fn capabilities_serialized_in_json() {
-    let report = FullSensor
-        .run(&UnitSettings, &multi_lang_substrate())
-        .unwrap();
-    let val: serde_json::Value = serde_json::to_value(&report).unwrap();
-    let caps = val.get("capabilities").unwrap().as_object().unwrap();
+fn capabilities_serialized_in_json() -> anyhow::Result<()> {
+    let report = FullSensor.run(&UnitSettings, &multi_lang_substrate())?;
+    let val: serde_json::Value = serde_json::to_value(&report)?;
+    let caps = val
+        .get("capabilities")
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?
+        .as_object()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert!(caps.contains_key("loc_count"));
     assert!(caps.contains_key("diff_analysis"));
     assert!(caps.contains_key("coverage"));
+    Ok(())
 }
 
 // ===========================================================================
@@ -533,33 +557,45 @@ fn capabilities_serialized_in_json() {
 // ===========================================================================
 
 #[test]
-fn full_sensor_includes_artifacts() {
-    let report = FullSensor
-        .run(&UnitSettings, &multi_lang_substrate())
-        .unwrap();
-    let arts = report.artifacts.as_ref().unwrap();
+fn full_sensor_includes_artifacts() -> anyhow::Result<()> {
+    let report = FullSensor.run(&UnitSettings, &multi_lang_substrate())?;
+    let arts = report
+        .artifacts
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(arts.len(), 2);
+    Ok(())
 }
 
 #[test]
-fn artifact_receipt_has_id() {
-    let report = FullSensor
-        .run(&UnitSettings, &multi_lang_substrate())
-        .unwrap();
-    let arts = report.artifacts.as_ref().unwrap();
-    let receipt = arts.iter().find(|a| a.artifact_type == "receipt").unwrap();
+fn artifact_receipt_has_id() -> anyhow::Result<()> {
+    let report = FullSensor.run(&UnitSettings, &multi_lang_substrate())?;
+    let arts = report
+        .artifacts
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
+    let receipt = arts
+        .iter()
+        .find(|a| a.artifact_type == "receipt")
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(receipt.id.as_deref(), Some("main"));
     assert_eq!(receipt.path, "output/receipt.json");
+    Ok(())
 }
 
 #[test]
-fn artifact_badge_has_no_id() {
-    let report = FullSensor
-        .run(&UnitSettings, &multi_lang_substrate())
-        .unwrap();
-    let arts = report.artifacts.as_ref().unwrap();
-    let badge = arts.iter().find(|a| a.artifact_type == "badge").unwrap();
+fn artifact_badge_has_no_id() -> anyhow::Result<()> {
+    let report = FullSensor.run(&UnitSettings, &multi_lang_substrate())?;
+    let arts = report
+        .artifacts
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
+    let badge = arts
+        .iter()
+        .find(|a| a.artifact_type == "badge")
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert!(badge.id.is_none());
+    Ok(())
 }
 
 // ===========================================================================
@@ -567,28 +603,38 @@ fn artifact_badge_has_no_id() {
 // ===========================================================================
 
 #[test]
-fn full_sensor_data_payload_present() {
-    let report = FullSensor
-        .run(&UnitSettings, &multi_lang_substrate())
-        .unwrap();
-    let data = report.data.as_ref().unwrap();
+fn full_sensor_data_payload_present() -> anyhow::Result<()> {
+    let report = FullSensor.run(&UnitSettings, &multi_lang_substrate())?;
+    let data = report
+        .data
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert!(data.get("total_code").is_some());
     assert!(data.get("languages").is_some());
+    Ok(())
 }
 
 #[test]
-fn full_sensor_data_matches_substrate() {
+fn full_sensor_data_matches_substrate() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let report = FullSensor.run(&UnitSettings, &sub).unwrap();
-    let data = report.data.as_ref().unwrap();
+    let report = FullSensor.run(&UnitSettings, &sub)?;
+    let data = report
+        .data
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(
-        data["total_code"].as_u64().unwrap(),
+        data["total_code"]
+            .as_u64()
+            .ok_or_else(|| anyhow::anyhow!("expected Some"))?,
         sub.total_code_lines as u64
     );
     assert_eq!(
-        data["languages"].as_u64().unwrap(),
+        data["languages"]
+            .as_u64()
+            .ok_or_else(|| anyhow::anyhow!("expected Some"))?,
         sub.lang_summary.len() as u64
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -596,44 +642,41 @@ fn full_sensor_data_matches_substrate() {
 // ===========================================================================
 
 #[test]
-fn noop_sensor_on_empty_substrate() {
-    let report = NoOpSensor.run(&UnitSettings, &empty_substrate()).unwrap();
+fn noop_sensor_on_empty_substrate() -> anyhow::Result<()> {
+    let report = NoOpSensor.run(&UnitSettings, &empty_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn threshold_sensor_pass_on_empty_substrate() {
-    let report = ThresholdSensor
-        .run(&ThresholdSettings { threshold: 0 }, &empty_substrate())
-        .unwrap();
+fn threshold_sensor_pass_on_empty_substrate() -> anyhow::Result<()> {
+    let report = ThresholdSensor.run(&ThresholdSettings { threshold: 0 }, &empty_substrate())?;
     // 0 is not > 0, so Pass
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn skip_empty_sensor_skips_on_empty() {
-    let report = SkipOnEmptySensor
-        .run(&UnitSettings, &empty_substrate())
-        .unwrap();
+fn skip_empty_sensor_skips_on_empty() -> anyhow::Result<()> {
+    let report = SkipOnEmptySensor.run(&UnitSettings, &empty_substrate())?;
     assert_eq!(report.verdict, Verdict::Skip);
     assert!(report.summary.contains("No files"));
+    Ok(())
 }
 
 #[test]
-fn skip_empty_sensor_passes_on_nonempty() {
-    let report = SkipOnEmptySensor
-        .run(&UnitSettings, &single_file_substrate())
-        .unwrap();
+fn skip_empty_sensor_passes_on_nonempty() -> anyhow::Result<()> {
+    let report = SkipOnEmptySensor.run(&UnitSettings, &single_file_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn diff_sensor_on_empty_substrate_no_findings() {
-    let report = DiffFindingSensor
-        .run(&DiffSettings { max_diff_files: 0 }, &empty_substrate())
-        .unwrap();
+fn diff_sensor_on_empty_substrate_no_findings() -> anyhow::Result<()> {
+    let report = DiffFindingSensor.run(&DiffSettings { max_diff_files: 0 }, &empty_substrate())?;
     assert!(report.findings.is_empty());
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 // ===========================================================================
@@ -659,48 +702,45 @@ fn error_sensor_on_nonempty_still_errors() {
 // ===========================================================================
 
 #[test]
-fn diff_sensor_produces_findings_for_changed_files() {
-    let report = DiffFindingSensor
-        .run(&DiffSettings { max_diff_files: 0 }, &multi_lang_substrate())
-        .unwrap();
+fn diff_sensor_produces_findings_for_changed_files() -> anyhow::Result<()> {
+    let report =
+        DiffFindingSensor.run(&DiffSettings { max_diff_files: 0 }, &multi_lang_substrate())?;
     assert_eq!(report.findings.len(), 2);
     assert_eq!(report.verdict, Verdict::Warn);
+    Ok(())
 }
 
 #[test]
-fn diff_sensor_finding_messages_reference_paths() {
-    let report = DiffFindingSensor
-        .run(
-            &DiffSettings { max_diff_files: 10 },
-            &multi_lang_substrate(),
-        )
-        .unwrap();
+fn diff_sensor_finding_messages_reference_paths() -> anyhow::Result<()> {
+    let report = DiffFindingSensor.run(
+        &DiffSettings { max_diff_files: 10 },
+        &multi_lang_substrate(),
+    )?;
     let messages: Vec<&str> = report.findings.iter().map(|f| f.message.as_str()).collect();
     assert!(messages.iter().any(|m| m.contains("src/lib.rs")));
     assert!(messages.iter().any(|m| m.contains("app/index.ts")));
+    Ok(())
 }
 
 #[test]
-fn diff_sensor_passes_when_within_limit() {
-    let report = DiffFindingSensor
-        .run(
-            &DiffSettings { max_diff_files: 10 },
-            &multi_lang_substrate(),
-        )
-        .unwrap();
+fn diff_sensor_passes_when_within_limit() -> anyhow::Result<()> {
+    let report = DiffFindingSensor.run(
+        &DiffSettings { max_diff_files: 10 },
+        &multi_lang_substrate(),
+    )?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn diff_sensor_no_diff_files_when_no_range() {
-    let report = DiffFindingSensor
-        .run(
-            &DiffSettings { max_diff_files: 0 },
-            &single_file_substrate(),
-        )
-        .unwrap();
+fn diff_sensor_no_diff_files_when_no_range() -> anyhow::Result<()> {
+    let report = DiffFindingSensor.run(
+        &DiffSettings { max_diff_files: 0 },
+        &single_file_substrate(),
+    )?;
     assert!(report.findings.is_empty());
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 // ===========================================================================
@@ -708,44 +748,37 @@ fn diff_sensor_no_diff_files_when_no_range() {
 // ===========================================================================
 
 #[test]
-fn multiple_sensors_share_substrate() {
+fn multiple_sensors_share_substrate() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let r1 = ThresholdSensor
-        .run(&ThresholdSettings { threshold: 1000 }, &sub)
-        .unwrap();
-    let r2 = NoOpSensor.run(&UnitSettings, &sub).unwrap();
-    let r3 = DiffFindingSensor
-        .run(&DiffSettings { max_diff_files: 10 }, &sub)
-        .unwrap();
+    let r1 = ThresholdSensor.run(&ThresholdSettings { threshold: 1000 }, &sub)?;
+    let r2 = NoOpSensor.run(&UnitSettings, &sub)?;
+    let r3 = DiffFindingSensor.run(&DiffSettings { max_diff_files: 10 }, &sub)?;
     assert_eq!(r1.verdict, Verdict::Pass);
     assert_eq!(r2.verdict, Verdict::Pass);
     assert_eq!(r3.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn multi_sensor_mixed_verdicts() {
+fn multi_sensor_mixed_verdicts() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let r1 = ThresholdSensor
-        .run(&ThresholdSettings { threshold: 10 }, &sub)
-        .unwrap();
-    let r2 = NoOpSensor.run(&UnitSettings, &sub).unwrap();
+    let r1 = ThresholdSensor.run(&ThresholdSettings { threshold: 10 }, &sub)?;
+    let r2 = NoOpSensor.run(&UnitSettings, &sub)?;
     assert_eq!(r1.verdict, Verdict::Warn);
     assert_eq!(r2.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn multi_sensor_all_pass_on_empty() {
+fn multi_sensor_all_pass_on_empty() -> anyhow::Result<()> {
     let sub = empty_substrate();
-    let r1 = ThresholdSensor
-        .run(&ThresholdSettings { threshold: 100 }, &sub)
-        .unwrap();
-    let r2 = NoOpSensor.run(&UnitSettings, &sub).unwrap();
-    let r3 = DiffFindingSensor
-        .run(&DiffSettings { max_diff_files: 5 }, &sub)
-        .unwrap();
+    let r1 = ThresholdSensor.run(&ThresholdSettings { threshold: 100 }, &sub)?;
+    let r2 = NoOpSensor.run(&UnitSettings, &sub)?;
+    let r3 = DiffFindingSensor.run(&DiffSettings { max_diff_files: 5 }, &sub)?;
     assert_eq!(r1.verdict, Verdict::Pass);
     assert_eq!(r2.verdict, Verdict::Pass);
     assert_eq!(r3.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
@@ -763,14 +796,13 @@ fn multi_sensor_aggregate_worst_verdict() {
 }
 
 #[test]
-fn multi_sensor_total_findings() {
+fn multi_sensor_total_findings() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let r1 = DiffFindingSensor
-        .run(&DiffSettings { max_diff_files: 0 }, &sub)
-        .unwrap();
-    let r2 = NoOpSensor.run(&UnitSettings, &sub).unwrap();
+    let r1 = DiffFindingSensor.run(&DiffSettings { max_diff_files: 0 }, &sub)?;
+    let r2 = NoOpSensor.run(&UnitSettings, &sub)?;
     let total_findings = r1.findings.len() + r2.findings.len();
     assert_eq!(total_findings, 2);
+    Ok(())
 }
 
 // ===========================================================================
@@ -778,45 +810,50 @@ fn multi_sensor_total_findings() {
 // ===========================================================================
 
 #[test]
-fn determinism_threshold_sensor() {
+fn determinism_threshold_sensor() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
     let settings = ThresholdSettings { threshold: 100 };
-    let r1 = serde_json::to_string(&ThresholdSensor.run(&settings, &sub).unwrap()).unwrap();
-    let r2 = serde_json::to_string(&ThresholdSensor.run(&settings, &sub).unwrap()).unwrap();
+    let r1 = serde_json::to_string(&ThresholdSensor.run(&settings, &sub)?)?;
+    let r2 = serde_json::to_string(&ThresholdSensor.run(&settings, &sub)?)?;
     assert_eq!(r1, r2);
+    Ok(())
 }
 
 #[test]
-fn determinism_noop_sensor() {
+fn determinism_noop_sensor() -> anyhow::Result<()> {
     let sub = empty_substrate();
-    let r1 = serde_json::to_string(&NoOpSensor.run(&UnitSettings, &sub).unwrap()).unwrap();
-    let r2 = serde_json::to_string(&NoOpSensor.run(&UnitSettings, &sub).unwrap()).unwrap();
+    let r1 = serde_json::to_string(&NoOpSensor.run(&UnitSettings, &sub)?)?;
+    let r2 = serde_json::to_string(&NoOpSensor.run(&UnitSettings, &sub)?)?;
     assert_eq!(r1, r2);
+    Ok(())
 }
 
 #[test]
-fn determinism_diff_sensor() {
+fn determinism_diff_sensor() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
     let settings = DiffSettings { max_diff_files: 5 };
-    let r1 = serde_json::to_string(&DiffFindingSensor.run(&settings, &sub).unwrap()).unwrap();
-    let r2 = serde_json::to_string(&DiffFindingSensor.run(&settings, &sub).unwrap()).unwrap();
+    let r1 = serde_json::to_string(&DiffFindingSensor.run(&settings, &sub)?)?;
+    let r2 = serde_json::to_string(&DiffFindingSensor.run(&settings, &sub)?)?;
     assert_eq!(r1, r2);
+    Ok(())
 }
 
 #[test]
-fn determinism_full_sensor() {
+fn determinism_full_sensor() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let r1 = serde_json::to_string(&FullSensor.run(&UnitSettings, &sub).unwrap()).unwrap();
-    let r2 = serde_json::to_string(&FullSensor.run(&UnitSettings, &sub).unwrap()).unwrap();
+    let r1 = serde_json::to_string(&FullSensor.run(&UnitSettings, &sub)?)?;
+    let r2 = serde_json::to_string(&FullSensor.run(&UnitSettings, &sub)?)?;
     assert_eq!(r1, r2);
+    Ok(())
 }
 
 #[test]
-fn determinism_skip_empty_sensor() {
+fn determinism_skip_empty_sensor() -> anyhow::Result<()> {
     let sub = empty_substrate();
-    let r1 = serde_json::to_string(&SkipOnEmptySensor.run(&UnitSettings, &sub).unwrap()).unwrap();
-    let r2 = serde_json::to_string(&SkipOnEmptySensor.run(&UnitSettings, &sub).unwrap()).unwrap();
+    let r1 = serde_json::to_string(&SkipOnEmptySensor.run(&UnitSettings, &sub)?)?;
+    let r2 = serde_json::to_string(&SkipOnEmptySensor.run(&UnitSettings, &sub)?)?;
     assert_eq!(r1, r2);
+    Ok(())
 }
 
 // ===========================================================================
@@ -824,27 +861,30 @@ fn determinism_skip_empty_sensor() {
 // ===========================================================================
 
 #[test]
-fn settings_serde_roundtrip_threshold() {
+fn settings_serde_roundtrip_threshold() -> anyhow::Result<()> {
     let s = ThresholdSettings { threshold: 42 };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: ThresholdSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: ThresholdSettings = serde_json::from_str(&json)?;
     assert_eq!(back.threshold, 42);
+    Ok(())
 }
 
 #[test]
-fn settings_serde_roundtrip_diff() {
+fn settings_serde_roundtrip_diff() -> anyhow::Result<()> {
     let s = DiffSettings { max_diff_files: 7 };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: DiffSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: DiffSettings = serde_json::from_str(&json)?;
     assert_eq!(back.max_diff_files, 7);
+    Ok(())
 }
 
 #[test]
-fn settings_serde_roundtrip_unit() {
+fn settings_serde_roundtrip_unit() -> anyhow::Result<()> {
     let s = UnitSettings;
-    let json = serde_json::to_string(&s).unwrap();
-    let back: UnitSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: UnitSettings = serde_json::from_str(&json)?;
     let _ = back; // unit type, just verify roundtrip
+    Ok(())
 }
 
 // ===========================================================================

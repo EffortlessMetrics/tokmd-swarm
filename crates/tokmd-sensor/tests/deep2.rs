@@ -313,24 +313,26 @@ fn single_file_substrate(code: usize) -> RepoSubstrate {
 // ===========================================================================
 
 #[test]
-fn always_pass_sensor_returns_pass() {
+fn always_pass_sensor_returns_pass() -> anyhow::Result<()> {
     let sensor = AlwaysPassSensor;
-    let report = sensor.run(&EmptySettings, &empty_substrate()).unwrap();
+    let report = sensor.run(&EmptySettings, &empty_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
     assert_eq!(report.tool.name, "always-pass");
     assert_eq!(report.tool.version, "1.0.0");
     assert_eq!(report.schema, SENSOR_REPORT_SCHEMA);
+    Ok(())
 }
 
 #[test]
-fn fail_sensor_returns_fail_with_message() {
+fn fail_sensor_returns_fail_with_message() -> anyhow::Result<()> {
     let sensor = FailSensor;
     let settings = FailSettings {
         message: "Policy violated".to_string(),
     };
-    let report = sensor.run(&settings, &empty_substrate()).unwrap();
+    let report = sensor.run(&settings, &empty_substrate())?;
     assert_eq!(report.verdict, Verdict::Fail);
     assert_eq!(report.summary, "Policy violated");
+    Ok(())
 }
 
 #[test]
@@ -348,44 +350,48 @@ fn sensor_name_and_version_are_stable() {
 // ===========================================================================
 
 #[test]
-fn dominance_sensor_pass_when_balanced() {
+fn dominance_sensor_pass_when_balanced() -> anyhow::Result<()> {
     let sensor = DominanceSensor;
     let settings = DominanceSettings { max_pct: 0.80 };
     let substrate = multi_lang_substrate();
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
     // Rust is 700/1050 = 66.7% < 80%
     assert_eq!(report.verdict, Verdict::Pass);
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 #[test]
-fn dominance_sensor_warn_when_dominant() {
+fn dominance_sensor_warn_when_dominant() -> anyhow::Result<()> {
     let sensor = DominanceSensor;
     let settings = DominanceSettings { max_pct: 0.50 };
     let substrate = multi_lang_substrate();
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
     // Rust is 700/1050 = 66.7% > 50%
     assert_eq!(report.verdict, Verdict::Warn);
     assert!(!report.findings.is_empty());
     assert!(report.findings[0].message.contains("Rust"));
+    Ok(())
 }
 
 #[test]
-fn dominance_sensor_empty_substrate_passes() {
+fn dominance_sensor_empty_substrate_passes() -> anyhow::Result<()> {
     let sensor = DominanceSensor;
     let settings = DominanceSettings { max_pct: 0.50 };
-    let report = sensor.run(&settings, &empty_substrate()).unwrap();
+    let report = sensor.run(&settings, &empty_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn dominance_sensor_single_language_always_warns_at_low_threshold() {
+fn dominance_sensor_single_language_always_warns_at_low_threshold() -> anyhow::Result<()> {
     let sensor = DominanceSensor;
     let settings = DominanceSettings { max_pct: 0.50 };
     let substrate = single_file_substrate(100);
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
     // Single language = 100% > 50%
     assert_eq!(report.verdict, Verdict::Warn);
+    Ok(())
 }
 
 // ===========================================================================
@@ -393,36 +399,39 @@ fn dominance_sensor_single_language_always_warns_at_low_threshold() {
 // ===========================================================================
 
 #[test]
-fn diff_sensor_reports_diff_file_count() {
+fn diff_sensor_reports_diff_file_count() -> anyhow::Result<()> {
     let sensor = DiffSensor;
     let settings = DiffSettings {
         require_diff: false,
     };
     let substrate = multi_lang_substrate();
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
     assert_eq!(report.verdict, Verdict::Pass);
     assert!(report.summary.contains("2 files in diff"));
+    Ok(())
 }
 
 #[test]
-fn diff_sensor_skip_when_required_but_missing() {
+fn diff_sensor_skip_when_required_but_missing() -> anyhow::Result<()> {
     let sensor = DiffSensor;
     let settings = DiffSettings { require_diff: true };
     let substrate = empty_substrate();
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
     assert_eq!(report.verdict, Verdict::Skip);
+    Ok(())
 }
 
 #[test]
-fn diff_sensor_pass_when_diff_not_required_and_missing() {
+fn diff_sensor_pass_when_diff_not_required_and_missing() -> anyhow::Result<()> {
     let sensor = DiffSensor;
     let settings = DiffSettings {
         require_diff: false,
     };
     let substrate = empty_substrate();
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
     assert_eq!(report.verdict, Verdict::Pass);
     assert!(report.summary.contains("0 files"));
+    Ok(())
 }
 
 // ===========================================================================
@@ -477,45 +486,51 @@ fn empty_substrate_methods_return_empty() {
 // ===========================================================================
 
 #[test]
-fn substrate_serde_roundtrip_empty() {
+fn substrate_serde_roundtrip_empty() -> anyhow::Result<()> {
     let substrate = empty_substrate();
-    let json = serde_json::to_string(&substrate).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&substrate)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert_eq!(back.files.len(), 0);
     assert_eq!(back.total_tokens, 0);
     assert!(back.diff_range.is_none());
+    Ok(())
 }
 
 #[test]
-fn substrate_serde_roundtrip_multi_lang() {
+fn substrate_serde_roundtrip_multi_lang() -> anyhow::Result<()> {
     let substrate = multi_lang_substrate();
-    let json = serde_json::to_string(&substrate).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&substrate)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert_eq!(back.files.len(), 4);
     assert_eq!(back.lang_summary.len(), 3);
     assert_eq!(back.total_code_lines, 1_050);
     assert!(back.diff_range.is_some());
-    let dr = back.diff_range.unwrap();
+    let dr = back
+        .diff_range
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(dr.base, "main");
     assert_eq!(dr.head, "feature-xyz");
     assert_eq!(dr.commit_count, 5);
+    Ok(())
 }
 
 #[test]
-fn substrate_serde_preserves_in_diff_flag() {
+fn substrate_serde_preserves_in_diff_flag() -> anyhow::Result<()> {
     let substrate = multi_lang_substrate();
-    let json = serde_json::to_string(&substrate).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&substrate)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     let diff_files: Vec<_> = back.files.iter().filter(|f| f.in_diff).collect();
     assert_eq!(diff_files.len(), 2);
+    Ok(())
 }
 
 #[test]
-fn substrate_serde_diff_range_none_omitted() {
+fn substrate_serde_diff_range_none_omitted() -> anyhow::Result<()> {
     let substrate = empty_substrate();
-    let json = serde_json::to_string(&substrate).unwrap();
+    let json = serde_json::to_string(&substrate)?;
     // diff_range has skip_serializing_if = None, so it should be absent
     assert!(!json.contains("diff_range") || json.contains("null"));
+    Ok(())
 }
 
 // ===========================================================================
@@ -534,7 +549,7 @@ fn sensor_report_schema_field() {
 }
 
 #[test]
-fn sensor_report_with_findings_roundtrip() {
+fn sensor_report_with_findings_roundtrip() -> anyhow::Result<()> {
     let mut report = SensorReport::new(
         ToolMeta::new("my-sensor", "2.0.0", "analyze"),
         "2024-07-01T00:00:00Z".to_string(),
@@ -559,15 +574,16 @@ fn sensor_report_with_findings_roundtrip() {
         "Cargo.lock was modified",
     ));
 
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.findings.len(), 2);
     assert_eq!(back.findings[0].check_id, "risk");
     assert_eq!(back.findings[1].check_id, "supply");
+    Ok(())
 }
 
 #[test]
-fn sensor_report_with_artifacts() {
+fn sensor_report_with_artifacts() -> anyhow::Result<()> {
     let report = SensorReport::new(
         ToolMeta::new("test", "1.0.0", "run"),
         "2024-01-01T00:00:00Z".to_string(),
@@ -580,17 +596,20 @@ fn sensor_report_with_artifacts() {
         Artifact::comment("out/pr-comment.md"),
     ]);
 
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
-    let artifacts = back.artifacts.unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
+    let artifacts = back
+        .artifacts
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(artifacts.len(), 3);
     assert_eq!(artifacts[0].artifact_type, "receipt");
     assert_eq!(artifacts[1].artifact_type, "badge");
     assert_eq!(artifacts[2].artifact_type, "comment");
+    Ok(())
 }
 
 #[test]
-fn sensor_report_with_data_payload() {
+fn sensor_report_with_data_payload() -> anyhow::Result<()> {
     let data = serde_json::json!({
         "metrics": {
             "code_lines": 1050,
@@ -606,13 +625,17 @@ fn sensor_report_with_data_payload() {
     )
     .with_data(data.clone());
 
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
-    assert_eq!(back.data.unwrap(), data);
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
+    assert_eq!(
+        back.data.ok_or_else(|| anyhow::anyhow!("expected Some"))?,
+        data
+    );
+    Ok(())
 }
 
 #[test]
-fn sensor_report_with_capabilities() {
+fn sensor_report_with_capabilities() -> anyhow::Result<()> {
     let mut caps = BTreeMap::new();
     caps.insert("complexity".to_string(), CapabilityStatus::available());
     caps.insert(
@@ -632,13 +655,16 @@ fn sensor_report_with_capabilities() {
     )
     .with_capabilities(caps);
 
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
-    let caps = back.capabilities.unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
+    let caps = back
+        .capabilities
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(caps.len(), 3);
     assert_eq!(caps["complexity"].status, CapabilityState::Available);
     assert_eq!(caps["coverage"].status, CapabilityState::Unavailable);
     assert_eq!(caps["mutation"].status, CapabilityState::Skipped);
+    Ok(())
 }
 
 // ===========================================================================
@@ -646,7 +672,7 @@ fn sensor_report_with_capabilities() {
 // ===========================================================================
 
 #[test]
-fn all_verdict_variants_serialize_correctly() {
+fn all_verdict_variants_serialize_correctly() -> anyhow::Result<()> {
     for (variant, expected) in [
         (Verdict::Pass, "\"pass\""),
         (Verdict::Fail, "\"fail\""),
@@ -654,9 +680,10 @@ fn all_verdict_variants_serialize_correctly() {
         (Verdict::Skip, "\"skip\""),
         (Verdict::Pending, "\"pending\""),
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(json, expected);
     }
+    Ok(())
 }
 
 #[test]
@@ -665,7 +692,7 @@ fn verdict_default_is_pass() {
 }
 
 #[test]
-fn verdict_display_matches_serde() {
+fn verdict_display_matches_serde() -> anyhow::Result<()> {
     for variant in [
         Verdict::Pass,
         Verdict::Fail,
@@ -674,9 +701,15 @@ fn verdict_display_matches_serde() {
         Verdict::Pending,
     ] {
         let display = variant.to_string();
-        let serde_val = serde_json::to_value(variant).unwrap();
-        assert_eq!(display, serde_val.as_str().unwrap());
+        let serde_val = serde_json::to_value(variant)?;
+        assert_eq!(
+            display,
+            serde_val
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("expected Some"))?
+        );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -745,22 +778,18 @@ fn finding_fingerprint_no_location_uses_empty_path() {
 // ===========================================================================
 
 #[test]
-fn multi_sensor_pipeline_on_same_substrate() {
+fn multi_sensor_pipeline_on_same_substrate() -> anyhow::Result<()> {
     let substrate = multi_lang_substrate();
 
     // Run multiple sensors on same substrate
-    let pass_report = AlwaysPassSensor.run(&EmptySettings, &substrate).unwrap();
-    let dominance_report = DominanceSensor
-        .run(&DominanceSettings { max_pct: 0.50 }, &substrate)
-        .unwrap();
-    let diff_report = DiffSensor
-        .run(
-            &DiffSettings {
-                require_diff: false,
-            },
-            &substrate,
-        )
-        .unwrap();
+    let pass_report = AlwaysPassSensor.run(&EmptySettings, &substrate)?;
+    let dominance_report = DominanceSensor.run(&DominanceSettings { max_pct: 0.50 }, &substrate)?;
+    let diff_report = DiffSensor.run(
+        &DiffSettings {
+            require_diff: false,
+        },
+        &substrate,
+    )?;
 
     assert_eq!(pass_report.verdict, Verdict::Pass);
     assert_eq!(dominance_report.verdict, Verdict::Warn);
@@ -770,22 +799,20 @@ fn multi_sensor_pipeline_on_same_substrate() {
     assert_eq!(pass_report.schema, SENSOR_REPORT_SCHEMA);
     assert_eq!(dominance_report.schema, SENSOR_REPORT_SCHEMA);
     assert_eq!(diff_report.schema, SENSOR_REPORT_SCHEMA);
+    Ok(())
 }
 
 #[test]
-fn sensor_reports_are_independent() {
+fn sensor_reports_are_independent() -> anyhow::Result<()> {
     let substrate = multi_lang_substrate();
 
-    let r1 = DominanceSensor
-        .run(&DominanceSettings { max_pct: 0.50 }, &substrate)
-        .unwrap();
-    let r2 = DominanceSensor
-        .run(&DominanceSettings { max_pct: 0.90 }, &substrate)
-        .unwrap();
+    let r1 = DominanceSensor.run(&DominanceSettings { max_pct: 0.50 }, &substrate)?;
+    let r2 = DominanceSensor.run(&DominanceSettings { max_pct: 0.90 }, &substrate)?;
 
     // Different thresholds → different verdicts
     assert_eq!(r1.verdict, Verdict::Warn);
     assert_eq!(r2.verdict, Verdict::Pass);
+    Ok(())
 }
 
 // ===========================================================================
@@ -793,7 +820,7 @@ fn sensor_reports_are_independent() {
 // ===========================================================================
 
 #[test]
-fn diff_range_serde_roundtrip() {
+fn diff_range_serde_roundtrip() -> anyhow::Result<()> {
     let dr = DiffRange {
         base: "v1.0.0".to_string(),
         head: "v2.0.0".to_string(),
@@ -802,16 +829,17 @@ fn diff_range_serde_roundtrip() {
         insertions: 500,
         deletions: 200,
     };
-    let json = serde_json::to_string(&dr).unwrap();
-    let back: DiffRange = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&dr)?;
+    let back: DiffRange = serde_json::from_str(&json)?;
     assert_eq!(back.base, "v1.0.0");
     assert_eq!(back.head, "v2.0.0");
     assert_eq!(back.changed_files.len(), 2);
     assert_eq!(back.commit_count, 42);
+    Ok(())
 }
 
 #[test]
-fn diff_range_empty_changed_files() {
+fn diff_range_empty_changed_files() -> anyhow::Result<()> {
     let dr = DiffRange {
         base: "main".to_string(),
         head: "HEAD".to_string(),
@@ -820,9 +848,10 @@ fn diff_range_empty_changed_files() {
         insertions: 0,
         deletions: 0,
     };
-    let json = serde_json::to_string(&dr).unwrap();
-    let back: DiffRange = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&dr)?;
+    let back: DiffRange = serde_json::from_str(&json)?;
     assert!(back.changed_files.is_empty());
+    Ok(())
 }
 
 // ===========================================================================
@@ -852,26 +881,29 @@ fn lang_summary_totals_consistent() {
 // ===========================================================================
 
 #[test]
-fn empty_settings_serde_roundtrip() {
+fn empty_settings_serde_roundtrip() -> anyhow::Result<()> {
     let settings = EmptySettings;
-    let json = serde_json::to_string(&settings).unwrap();
-    let _back: EmptySettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&settings)?;
+    let _back: EmptySettings = serde_json::from_str(&json)?;
+    Ok(())
 }
 
 #[test]
-fn dominance_settings_serde_roundtrip() {
+fn dominance_settings_serde_roundtrip() -> anyhow::Result<()> {
     let settings = DominanceSettings { max_pct: 0.75 };
-    let json = serde_json::to_string(&settings).unwrap();
-    let back: DominanceSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&settings)?;
+    let back: DominanceSettings = serde_json::from_str(&json)?;
     assert!((back.max_pct - 0.75).abs() < f64::EPSILON);
+    Ok(())
 }
 
 #[test]
-fn fail_settings_serde_roundtrip() {
+fn fail_settings_serde_roundtrip() -> anyhow::Result<()> {
     let settings = FailSettings {
         message: "gate failed: complexity too high".to_string(),
     };
-    let json = serde_json::to_string(&settings).unwrap();
-    let back: FailSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&settings)?;
+    let back: FailSettings = serde_json::from_str(&json)?;
     assert_eq!(back.message, "gate failed: complexity too high");
+    Ok(())
 }

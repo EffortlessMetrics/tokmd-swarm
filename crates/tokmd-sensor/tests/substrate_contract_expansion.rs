@@ -102,7 +102,8 @@ fn given_substrate_with_no_files_in_diff_when_diff_files_called_then_empty() {
 // =============================================================================
 
 #[test]
-fn given_substrate_with_many_langs_when_roundtripped_then_btreemap_order_preserved() {
+fn given_substrate_with_many_langs_when_roundtripped_then_btreemap_order_preserved()
+-> anyhow::Result<()> {
     let langs = [
         "C",
         "C++",
@@ -142,8 +143,8 @@ fn given_substrate_with_many_langs_when_roundtripped_then_btreemap_order_preserv
         total_code_lines: 7800,
     };
 
-    let json = serde_json::to_string(&substrate).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&substrate)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
 
     // BTreeMap keys should be in alphabetical order
     let keys: Vec<_> = back.lang_summary.keys().collect();
@@ -159,6 +160,7 @@ fn given_substrate_with_many_langs_when_roundtripped_then_btreemap_order_preserv
         let lang_files: Vec<_> = back.files_for_lang(lang).collect();
         assert_eq!(lang_files.len(), 1);
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -199,7 +201,7 @@ fn given_substrate_files_when_paths_inspected_then_no_backslashes() {
 // =============================================================================
 
 #[test]
-fn given_diff_range_with_large_values_when_roundtripped_then_preserved() {
+fn given_diff_range_with_large_values_when_roundtripped_then_preserved() -> anyhow::Result<()> {
     let range = DiffRange {
         base: "v1.0.0".to_string(),
         head: "v2.0.0".to_string(),
@@ -209,8 +211,8 @@ fn given_diff_range_with_large_values_when_roundtripped_then_preserved() {
         deletions: 30_000,
     };
 
-    let json = serde_json::to_string(&range).unwrap();
-    let back: DiffRange = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&range)?;
+    let back: DiffRange = serde_json::from_str(&json)?;
 
     assert_eq!(back.base, "v1.0.0");
     assert_eq!(back.head, "v2.0.0");
@@ -218,6 +220,7 @@ fn given_diff_range_with_large_values_when_roundtripped_then_preserved() {
     assert_eq!(back.commit_count, 1000);
     assert_eq!(back.insertions, 50_000);
     assert_eq!(back.deletions, 30_000);
+    Ok(())
 }
 
 // =============================================================================
@@ -225,7 +228,7 @@ fn given_diff_range_with_large_values_when_roundtripped_then_preserved() {
 // =============================================================================
 
 #[test]
-fn given_empty_substrate_when_roundtripped_then_all_zeros_preserved() {
+fn given_empty_substrate_when_roundtripped_then_all_zeros_preserved() -> anyhow::Result<()> {
     let substrate = RepoSubstrate {
         repo_root: "/empty".to_string(),
         files: vec![],
@@ -236,8 +239,8 @@ fn given_empty_substrate_when_roundtripped_then_all_zeros_preserved() {
         total_code_lines: 0,
     };
 
-    let json = serde_json::to_string(&substrate).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&substrate)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
 
     assert!(back.files.is_empty());
     assert!(back.lang_summary.is_empty());
@@ -247,6 +250,7 @@ fn given_empty_substrate_when_roundtripped_then_all_zeros_preserved() {
     // Methods should work on empty substrate
     assert_eq!(back.diff_files().count(), 0);
     assert_eq!(back.files_for_lang("Rust").count(), 0);
+    Ok(())
 }
 
 // =============================================================================
@@ -254,7 +258,7 @@ fn given_empty_substrate_when_roundtripped_then_all_zeros_preserved() {
 // =============================================================================
 
 #[test]
-fn given_substrate_without_diff_range_when_serialized_then_field_omitted() {
+fn given_substrate_without_diff_range_when_serialized_then_field_omitted() -> anyhow::Result<()> {
     let substrate = RepoSubstrate {
         repo_root: "/repo".to_string(),
         files: vec![make_file("src/lib.rs", "Rust", 100, false)],
@@ -265,11 +269,12 @@ fn given_substrate_without_diff_range_when_serialized_then_field_omitted() {
         total_code_lines: 100,
     };
 
-    let json = serde_json::to_string(&substrate).unwrap();
+    let json = serde_json::to_string(&substrate)?;
     assert!(
         !json.contains("\"diff_range\""),
         "diff_range should be omitted when None"
     );
+    Ok(())
 }
 
 // =============================================================================

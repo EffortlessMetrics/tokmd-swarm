@@ -300,7 +300,7 @@ proptest! {
 // ── Edge case properties ─────────────────────────────────────────
 
 #[test]
-fn empty_substrate_roundtrips() {
+fn empty_substrate_roundtrips() -> anyhow::Result<()> {
     let sub = RepoSubstrate {
         repo_root: String::new(),
         files: vec![],
@@ -310,16 +310,17 @@ fn empty_substrate_roundtrips() {
         total_bytes: 0,
         total_code_lines: 0,
     };
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert!(back.files.is_empty());
     assert!(back.lang_summary.is_empty());
     assert!(back.diff_range.is_none());
     assert_eq!(back.diff_files().count(), 0);
+    Ok(())
 }
 
 #[test]
-fn empty_substrate_no_diff_range_in_json() {
+fn empty_substrate_no_diff_range_in_json() -> anyhow::Result<()> {
     let sub = RepoSubstrate {
         repo_root: "/repo".to_string(),
         files: vec![],
@@ -329,11 +330,12 @@ fn empty_substrate_no_diff_range_in_json() {
         total_bytes: 0,
         total_code_lines: 0,
     };
-    let json = serde_json::to_string(&sub).unwrap();
+    let json = serde_json::to_string(&sub)?;
     assert!(
         !json.contains("diff_range"),
         "diff_range: None must be omitted from JSON via skip_serializing_if"
     );
+    Ok(())
 }
 
 #[test]

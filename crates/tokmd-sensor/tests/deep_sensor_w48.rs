@@ -271,62 +271,69 @@ fn substrate_from_files(files: Vec<SubstrateFile>) -> RepoSubstrate {
 // ============================================================================
 
 #[test]
-fn pass_sensor_returns_pass() {
+fn pass_sensor_returns_pass() -> anyhow::Result<()> {
     let sensor = PassSensor;
-    let report = sensor.run(&PassSettings, &sample_substrate()).unwrap();
+    let report = sensor.run(&PassSettings, &sample_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
     assert_eq!(report.tool.name, "pass-sensor");
     assert_eq!(report.tool.version, "1.0.0");
+    Ok(())
 }
 
 #[test]
-fn threshold_sensor_pass_below_limit() {
+fn threshold_sensor_pass_below_limit() -> anyhow::Result<()> {
     let sensor = ThresholdSensor;
     let settings = ThresholdSettings {
         max_code_lines: 1000,
     };
-    let report = sensor.run(&settings, &sample_substrate()).unwrap();
+    let report = sensor.run(&settings, &sample_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn threshold_sensor_fail_above_limit() {
+fn threshold_sensor_fail_above_limit() -> anyhow::Result<()> {
     let sensor = ThresholdSensor;
     let settings = ThresholdSettings {
         max_code_lines: 100,
     };
-    let report = sensor.run(&settings, &sample_substrate()).unwrap();
+    let report = sensor.run(&settings, &sample_substrate())?;
     assert_eq!(report.verdict, Verdict::Fail);
+    Ok(())
 }
 
 #[test]
-fn lang_count_sensor_pass_enough_languages() {
+fn lang_count_sensor_pass_enough_languages() -> anyhow::Result<()> {
     let sensor = LangCountSensor;
     let settings = LangCountSettings { min_languages: 2 };
-    let report = sensor.run(&settings, &sample_substrate()).unwrap();
+    let report = sensor.run(&settings, &sample_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn lang_count_sensor_warn_not_enough() {
+fn lang_count_sensor_warn_not_enough() -> anyhow::Result<()> {
     let sensor = LangCountSensor;
     let settings = LangCountSettings { min_languages: 5 };
-    let report = sensor.run(&settings, &sample_substrate()).unwrap();
+    let report = sensor.run(&settings, &sample_substrate())?;
     assert_eq!(report.verdict, Verdict::Warn);
+    Ok(())
 }
 
 #[test]
-fn diff_sensor_pass_with_diff() {
+fn diff_sensor_pass_with_diff() -> anyhow::Result<()> {
     let sensor = DiffSensor;
-    let report = sensor.run(&DiffSettings, &sample_substrate()).unwrap();
+    let report = sensor.run(&DiffSettings, &sample_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn diff_sensor_skip_no_diff() {
+fn diff_sensor_skip_no_diff() -> anyhow::Result<()> {
     let sensor = DiffSensor;
-    let report = sensor.run(&DiffSettings, &empty_substrate()).unwrap();
+    let report = sensor.run(&DiffSettings, &empty_substrate())?;
     assert_eq!(report.verdict, Verdict::Skip);
+    Ok(())
 }
 
 #[test]
@@ -396,15 +403,19 @@ fn substrate_lang_summary_keys() {
 }
 
 #[test]
-fn substrate_diff_range_fields() {
+fn substrate_diff_range_fields() -> anyhow::Result<()> {
     let sub = sample_substrate();
-    let dr = sub.diff_range.as_ref().unwrap();
+    let dr = sub
+        .diff_range
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(dr.base, "main");
     assert_eq!(dr.head, "feature");
     assert_eq!(dr.changed_files.len(), 2);
     assert_eq!(dr.commit_count, 5);
     assert_eq!(dr.insertions, 30);
     assert_eq!(dr.deletions, 10);
+    Ok(())
 }
 
 // ============================================================================
@@ -453,7 +464,7 @@ fn substrate_from_files_empty() {
 }
 
 #[test]
-fn substrate_from_files_lang_aggregation() {
+fn substrate_from_files_lang_aggregation() -> anyhow::Result<()> {
     let files = vec![
         SubstrateFile {
             path: "a.rs".to_string(),
@@ -477,12 +488,16 @@ fn substrate_from_files_lang_aggregation() {
         },
     ];
     let sub = substrate_from_files(files);
-    let rust = sub.lang_summary.get("Rust").unwrap();
+    let rust = sub
+        .lang_summary
+        .get("Rust")
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(rust.files, 2);
     assert_eq!(rust.code, 300);
     assert_eq!(rust.lines, 370);
     assert_eq!(rust.bytes, 9000);
     assert_eq!(rust.tokens, 2250);
+    Ok(())
 }
 
 // ============================================================================
@@ -490,26 +505,28 @@ fn substrate_from_files_lang_aggregation() {
 // ============================================================================
 
 #[test]
-fn report_has_schema_v1() {
+fn report_has_schema_v1() -> anyhow::Result<()> {
     let sensor = PassSensor;
-    let report = sensor.run(&PassSettings, &empty_substrate()).unwrap();
+    let report = sensor.run(&PassSettings, &empty_substrate())?;
     assert_eq!(report.schema, SENSOR_REPORT_SCHEMA);
     assert_eq!(report.schema, "sensor.report.v1");
+    Ok(())
 }
 
 #[test]
-fn report_serde_roundtrip() {
+fn report_serde_roundtrip() -> anyhow::Result<()> {
     let sensor = ThresholdSensor;
     let settings = ThresholdSettings {
         max_code_lines: 500,
     };
-    let report = sensor.run(&settings, &sample_substrate()).unwrap();
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let report = sensor.run(&settings, &sample_substrate())?;
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.schema, report.schema);
     assert_eq!(back.verdict, report.verdict);
     assert_eq!(back.tool.name, report.tool.name);
     assert_eq!(back.summary, report.summary);
+    Ok(())
 }
 
 #[test]
@@ -533,7 +550,7 @@ fn report_with_findings() {
 }
 
 #[test]
-fn report_with_artifacts() {
+fn report_with_artifacts() -> anyhow::Result<()> {
     let report = SensorReport::new(
         ToolMeta::new("test", "1.0.0", "check"),
         "2024-01-01T00:00:00Z".to_string(),
@@ -544,12 +561,16 @@ fn report_with_artifacts() {
         Artifact::receipt("output.json"),
         Artifact::receipt("report.md"),
     ]);
-    let arts = report.artifacts.as_ref().unwrap();
+    let arts = report
+        .artifacts
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(arts.len(), 2);
+    Ok(())
 }
 
 #[test]
-fn report_with_capabilities() {
+fn report_with_capabilities() -> anyhow::Result<()> {
     let mut caps = BTreeMap::new();
     caps.insert(
         "git".to_string(),
@@ -572,20 +593,30 @@ fn report_with_capabilities() {
         "caps test".to_string(),
     )
     .with_capabilities(caps.clone());
-    let report_caps = report.capabilities.as_ref().unwrap();
+    let report_caps = report
+        .capabilities
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(report_caps.len(), 2);
     assert_eq!(
-        report_caps.get("git").unwrap().status,
+        report_caps
+            .get("git")
+            .ok_or_else(|| anyhow::anyhow!("expected Some"))?
+            .status,
         CapabilityState::Available
     );
     assert_eq!(
-        report_caps.get("content").unwrap().status,
+        report_caps
+            .get("content")
+            .ok_or_else(|| anyhow::anyhow!("expected Some"))?
+            .status,
         CapabilityState::Unavailable
     );
+    Ok(())
 }
 
 #[test]
-fn report_with_data_payload() {
+fn report_with_data_payload() -> anyhow::Result<()> {
     let report = SensorReport::new(
         ToolMeta::new("test", "1.0.0", "check"),
         "2024-01-01T00:00:00Z".to_string(),
@@ -593,9 +624,13 @@ fn report_with_data_payload() {
         "data test".to_string(),
     )
     .with_data(serde_json::json!({"lines": 100, "quality": "high"}));
-    let data = report.data.as_ref().unwrap();
+    let data = report
+        .data
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(data["lines"], 100);
     assert_eq!(data["quality"], "high");
+    Ok(())
 }
 
 // ============================================================================
@@ -747,12 +782,13 @@ fn edge_empty_substrate_files_for_lang_empty() {
 }
 
 #[test]
-fn edge_sensor_on_empty_substrate() {
+fn edge_sensor_on_empty_substrate() -> anyhow::Result<()> {
     let sensor = ThresholdSensor;
     let settings = ThresholdSettings { max_code_lines: 0 };
     // 0 > 0 is false, so should pass
-    let report = sensor.run(&settings, &empty_substrate()).unwrap();
+    let report = sensor.run(&settings, &empty_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
@@ -770,38 +806,44 @@ fn edge_report_no_findings() {
 }
 
 #[test]
-fn edge_report_serde_omits_none_fields() {
+fn edge_report_serde_omits_none_fields() -> anyhow::Result<()> {
     let report = SensorReport::new(
         ToolMeta::new("test", "1.0.0", "check"),
         "2024-01-01T00:00:00Z".to_string(),
         Verdict::Pass,
         "minimal".to_string(),
     );
-    let json = serde_json::to_string(&report).unwrap();
+    let json = serde_json::to_string(&report)?;
     assert!(!json.contains("artifacts"));
     assert!(!json.contains("capabilities"));
     assert!(!json.contains("\"data\""));
+    Ok(())
 }
 
 #[test]
-fn edge_substrate_serde_roundtrip_empty() {
+fn edge_substrate_serde_roundtrip_empty() -> anyhow::Result<()> {
     let sub = empty_substrate();
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert_eq!(back.files.len(), 0);
     assert_eq!(back.total_code_lines, 0);
     assert!(back.diff_range.is_none());
+    Ok(())
 }
 
 #[test]
-fn edge_substrate_serde_roundtrip_with_diff() {
+fn edge_substrate_serde_roundtrip_with_diff() -> anyhow::Result<()> {
     let sub = sample_substrate();
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert_eq!(back.files.len(), 3);
     assert_eq!(back.total_code_lines, 330);
-    let dr = back.diff_range.as_ref().unwrap();
+    let dr = back
+        .diff_range
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(dr.changed_files.len(), 2);
+    Ok(())
 }
 
 #[test]
@@ -811,7 +853,7 @@ fn edge_verdict_default_is_pass() {
 }
 
 #[test]
-fn edge_all_verdicts_serde_roundtrip() {
+fn edge_all_verdicts_serde_roundtrip() -> anyhow::Result<()> {
     for verdict in [
         Verdict::Pass,
         Verdict::Fail,
@@ -819,8 +861,9 @@ fn edge_all_verdicts_serde_roundtrip() {
         Verdict::Skip,
         Verdict::Pending,
     ] {
-        let json = serde_json::to_string(&verdict).unwrap();
-        let back: Verdict = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&verdict)?;
+        let back: Verdict = serde_json::from_str(&json)?;
         assert_eq!(back, verdict);
     }
+    Ok(())
 }

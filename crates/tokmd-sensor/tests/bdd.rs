@@ -267,7 +267,7 @@ fn multi_lang_substrate() -> RepoSubstrate {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scenario_sensor_passes_when_code_lines_under_threshold() {
+fn scenario_sensor_passes_when_code_lines_under_threshold() -> anyhow::Result<()> {
     // Given a substrate with 100 code lines
     let substrate = single_file_substrate(100);
     let sensor = LocThresholdSensor;
@@ -277,7 +277,7 @@ fn scenario_sensor_passes_when_code_lines_under_threshold() {
     };
 
     // When the sensor runs
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
 
     // Then the verdict is Pass
     assert_eq!(report.verdict, Verdict::Pass);
@@ -285,6 +285,7 @@ fn scenario_sensor_passes_when_code_lines_under_threshold() {
     assert_eq!(report.tool.name, "loc-threshold");
     assert_eq!(report.tool.version, "0.2.0");
     assert!(report.summary.contains("100"));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -292,7 +293,7 @@ fn scenario_sensor_passes_when_code_lines_under_threshold() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scenario_sensor_warns_when_code_lines_exceed_warn_threshold() {
+fn scenario_sensor_warns_when_code_lines_exceed_warn_threshold() -> anyhow::Result<()> {
     // Given a substrate with 500 code lines (above warn, below fail)
     let substrate = single_file_substrate(500);
     let sensor = LocThresholdSensor;
@@ -302,10 +303,11 @@ fn scenario_sensor_warns_when_code_lines_exceed_warn_threshold() {
     };
 
     // When the sensor runs
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
 
     // Then the verdict is Warn
     assert_eq!(report.verdict, Verdict::Warn);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -313,7 +315,7 @@ fn scenario_sensor_warns_when_code_lines_exceed_warn_threshold() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scenario_sensor_fails_when_code_lines_exceed_fail_threshold() {
+fn scenario_sensor_fails_when_code_lines_exceed_fail_threshold() -> anyhow::Result<()> {
     // Given a substrate with 2000 code lines (above fail)
     let substrate = single_file_substrate(2000);
     let sensor = LocThresholdSensor;
@@ -323,10 +325,11 @@ fn scenario_sensor_fails_when_code_lines_exceed_fail_threshold() {
     };
 
     // When the sensor runs
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
 
     // Then the verdict is Fail
     assert_eq!(report.verdict, Verdict::Fail);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -334,7 +337,7 @@ fn scenario_sensor_fails_when_code_lines_exceed_fail_threshold() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scenario_sensor_passes_on_empty_substrate() {
+fn scenario_sensor_passes_on_empty_substrate() -> anyhow::Result<()> {
     // Given an empty substrate with 0 files
     let substrate = empty_substrate();
     let sensor = LocThresholdSensor;
@@ -344,12 +347,13 @@ fn scenario_sensor_passes_on_empty_substrate() {
     };
 
     // When the sensor runs
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
 
     // Then the verdict is Pass (0 < warn_threshold)
     assert_eq!(report.verdict, Verdict::Pass);
     assert!(report.summary.contains("0"));
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -357,17 +361,18 @@ fn scenario_sensor_passes_on_empty_substrate() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scenario_skip_sensor_produces_skip_verdict() {
+fn scenario_skip_sensor_produces_skip_verdict() -> anyhow::Result<()> {
     // Given any substrate
     let substrate = single_file_substrate(100);
     let sensor = SkipSensor;
 
     // When the sensor runs
-    let report = sensor.run(&EmptySettings, &substrate).unwrap();
+    let report = sensor.run(&EmptySettings, &substrate)?;
 
     // Then the verdict is Skip
     assert_eq!(report.verdict, Verdict::Skip);
     assert_eq!(report.tool.name, "skip-sensor");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -394,7 +399,7 @@ fn scenario_failing_sensor_returns_error() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scenario_diff_aware_sensor_warns_on_large_diff_files() {
+fn scenario_diff_aware_sensor_warns_on_large_diff_files() -> anyhow::Result<()> {
     // Given a multi-lang substrate with diff files
     let substrate = multi_lang_substrate();
     let sensor = DiffAwareSensor;
@@ -403,7 +408,7 @@ fn scenario_diff_aware_sensor_warns_on_large_diff_files() {
     };
 
     // When the sensor runs
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
 
     // Then: src/lib.rs (200 lines) is flagged, tests/test.py (80 lines) is not
     assert_eq!(report.verdict, Verdict::Warn);
@@ -411,10 +416,11 @@ fn scenario_diff_aware_sensor_warns_on_large_diff_files() {
     assert_eq!(report.findings[0].check_id, "size");
     assert_eq!(report.findings[0].code, "large-file");
     assert!(report.findings[0].message.contains("src/lib.rs"));
+    Ok(())
 }
 
 #[test]
-fn scenario_diff_aware_sensor_passes_when_all_files_small() {
+fn scenario_diff_aware_sensor_passes_when_all_files_small() -> anyhow::Result<()> {
     // Given a substrate where all diff files are below the threshold
     let substrate = multi_lang_substrate();
     let sensor = DiffAwareSensor;
@@ -423,11 +429,12 @@ fn scenario_diff_aware_sensor_passes_when_all_files_small() {
     };
 
     // When the sensor runs
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
 
     // Then the verdict is Pass with no findings
     assert_eq!(report.verdict, Verdict::Pass);
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -435,32 +442,46 @@ fn scenario_diff_aware_sensor_passes_when_all_files_small() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scenario_sensor_report_survives_json_roundtrip() {
+fn scenario_sensor_report_survives_json_roundtrip() -> anyhow::Result<()> {
     // Given a sensor that produces a report with findings and artifacts
     let substrate = multi_lang_substrate();
     let sensor = DiffAwareSensor;
     let settings = DiffAwareSettings {
         max_changed_lines: 100,
     };
-    let mut report = sensor.run(&settings, &substrate).unwrap();
+    let mut report = sensor.run(&settings, &substrate)?;
     report = report
         .with_artifacts(vec![Artifact::receipt("out/report.json")])
         .with_data(serde_json::json!({ "files_checked": 3 }));
     report.add_capability("diff-size", CapabilityStatus::available());
 
     // When we serialize and deserialize
-    let json = serde_json::to_string_pretty(&report).unwrap();
-    let restored: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&report)?;
+    let restored: SensorReport = serde_json::from_str(&json)?;
 
     // Then all fields are preserved
     assert_eq!(restored.schema, SENSOR_REPORT_SCHEMA);
     assert_eq!(restored.tool.name, "diff-aware");
     assert_eq!(restored.verdict, Verdict::Warn);
     assert_eq!(restored.findings.len(), 1);
-    assert_eq!(restored.artifacts.unwrap().len(), 1);
-    assert_eq!(restored.data.unwrap()["files_checked"], 3);
-    let caps = restored.capabilities.unwrap();
+    assert_eq!(
+        restored
+            .artifacts
+            .ok_or_else(|| anyhow::anyhow!("expected Some"))?
+            .len(),
+        1
+    );
+    assert_eq!(
+        restored
+            .data
+            .ok_or_else(|| anyhow::anyhow!("expected Some"))?["files_checked"],
+        3
+    );
+    let caps = restored
+        .capabilities
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert!(caps.contains_key("diff-size"));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -468,16 +489,17 @@ fn scenario_sensor_report_survives_json_roundtrip() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scenario_settings_deserialize_from_json() {
+fn scenario_settings_deserialize_from_json() -> anyhow::Result<()> {
     // Given a JSON string representing settings
     let json = r#"{ "warn_threshold": 300, "fail_threshold": 800 }"#;
 
     // When we deserialize
-    let settings: LocThresholdSettings = serde_json::from_str(json).unwrap();
+    let settings: LocThresholdSettings = serde_json::from_str(json)?;
 
     // Then the values match
     assert_eq!(settings.warn_threshold, 300);
     assert_eq!(settings.fail_threshold, 800);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -502,7 +524,7 @@ fn scenario_sensor_metadata_is_stable() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scenario_threshold_boundary_exact_match() {
+fn scenario_threshold_boundary_exact_match() -> anyhow::Result<()> {
     // Given a substrate where code lines exactly equal the warn threshold
     let substrate = single_file_substrate(200);
     let sensor = LocThresholdSensor;
@@ -512,14 +534,15 @@ fn scenario_threshold_boundary_exact_match() {
     };
 
     // When the sensor runs
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
 
     // Then the verdict is Warn (>= comparison)
     assert_eq!(report.verdict, Verdict::Warn);
+    Ok(())
 }
 
 #[test]
-fn scenario_threshold_boundary_one_below() {
+fn scenario_threshold_boundary_one_below() -> anyhow::Result<()> {
     // Given a substrate where code lines are one below the warn threshold
     let substrate = single_file_substrate(199);
     let sensor = LocThresholdSensor;
@@ -529,10 +552,11 @@ fn scenario_threshold_boundary_one_below() {
     };
 
     // When the sensor runs
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
 
     // Then the verdict is Pass
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -540,7 +564,7 @@ fn scenario_threshold_boundary_one_below() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scenario_diff_aware_sensor_with_no_diff_context() {
+fn scenario_diff_aware_sensor_with_no_diff_context() -> anyhow::Result<()> {
     // Given a substrate with no diff range (no files marked in_diff)
     let substrate = single_file_substrate(500);
     let sensor = DiffAwareSensor;
@@ -549,10 +573,11 @@ fn scenario_diff_aware_sensor_with_no_diff_context() {
     };
 
     // When the sensor runs
-    let report = sensor.run(&settings, &substrate).unwrap();
+    let report = sensor.run(&settings, &substrate)?;
 
     // Then the verdict is Pass (no diff files to check)
     assert_eq!(report.verdict, Verdict::Pass);
     assert!(report.findings.is_empty());
     assert!(report.summary.contains("0 files in diff"));
+    Ok(())
 }

@@ -159,32 +159,35 @@ fn sensor_version_returns_expected_value() {
 }
 
 #[test]
-fn sensor_run_returns_pass_below_threshold() {
+fn sensor_run_returns_pass_below_threshold() -> anyhow::Result<()> {
     let s = default_sensor();
     let settings = StubSettings {
         code_threshold: 500,
     };
-    let report = s.run(&settings, &sample_substrate()).unwrap();
+    let report = s.run(&settings, &sample_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn sensor_run_returns_warn_above_threshold() {
+fn sensor_run_returns_warn_above_threshold() -> anyhow::Result<()> {
     let s = default_sensor();
     let settings = StubSettings {
         code_threshold: 100,
     };
-    let report = s.run(&settings, &sample_substrate()).unwrap();
+    let report = s.run(&settings, &sample_substrate())?;
     assert_eq!(report.verdict, Verdict::Warn);
+    Ok(())
 }
 
 #[test]
-fn sensor_run_on_empty_substrate_passes() {
+fn sensor_run_on_empty_substrate_passes() -> anyhow::Result<()> {
     let s = default_sensor();
     let settings = StubSettings { code_threshold: 0 };
     // 0 code lines is NOT > 0, so should pass
-    let report = s.run(&settings, &empty_substrate()).unwrap();
+    let report = s.run(&settings, &empty_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -192,48 +195,52 @@ fn sensor_run_on_empty_substrate_passes() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn report_schema_is_sensor_report_v1() {
+fn report_schema_is_sensor_report_v1() -> anyhow::Result<()> {
     let s = default_sensor();
     let settings = StubSettings {
         code_threshold: 1000,
     };
-    let report = s.run(&settings, &sample_substrate()).unwrap();
+    let report = s.run(&settings, &sample_substrate())?;
     assert_eq!(report.schema, SENSOR_REPORT_SCHEMA);
     assert_eq!(report.schema, "sensor.report.v1");
+    Ok(())
 }
 
 #[test]
-fn report_tool_meta_matches_sensor() {
+fn report_tool_meta_matches_sensor() -> anyhow::Result<()> {
     let s = default_sensor();
     let settings = StubSettings {
         code_threshold: 1000,
     };
-    let report = s.run(&settings, &sample_substrate()).unwrap();
+    let report = s.run(&settings, &sample_substrate())?;
     assert_eq!(report.tool.name, "test-sensor");
     assert_eq!(report.tool.version, "0.1.0");
     assert_eq!(report.tool.mode, "check");
+    Ok(())
 }
 
 #[test]
-fn report_generated_at_is_iso8601() {
+fn report_generated_at_is_iso8601() -> anyhow::Result<()> {
     let s = default_sensor();
     let settings = StubSettings {
         code_threshold: 1000,
     };
-    let report = s.run(&settings, &sample_substrate()).unwrap();
+    let report = s.run(&settings, &sample_substrate())?;
     assert!(report.generated_at.contains('T'));
     assert!(report.generated_at.ends_with('Z'));
+    Ok(())
 }
 
 #[test]
-fn report_summary_contains_code_lines() {
+fn report_summary_contains_code_lines() -> anyhow::Result<()> {
     let s = default_sensor();
     let settings = StubSettings {
         code_threshold: 1000,
     };
-    let report = s.run(&settings, &sample_substrate()).unwrap();
+    let report = s.run(&settings, &sample_substrate())?;
     assert!(report.summary.contains("320"));
     assert!(report.summary.contains("1000"));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -241,34 +248,42 @@ fn report_summary_contains_code_lines() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn capabilities_present_when_diff_range_exists() {
+fn capabilities_present_when_diff_range_exists() -> anyhow::Result<()> {
     let s = default_sensor();
     let settings = StubSettings {
         code_threshold: 1000,
     };
-    let report = s.run(&settings, &sample_substrate()).unwrap();
+    let report = s.run(&settings, &sample_substrate())?;
     let caps = report
         .capabilities
         .as_ref()
-        .expect("capabilities should be set");
+        .ok_or_else(|| anyhow::anyhow!("capabilities should be set"))?;
     assert_eq!(caps["scan"].status, CapabilityState::Available);
     assert_eq!(caps["diff"].status, CapabilityState::Available);
+    Ok(())
 }
 
 #[test]
-fn capabilities_diff_skipped_without_diff_range() {
+fn capabilities_diff_skipped_without_diff_range() -> anyhow::Result<()> {
     let s = default_sensor();
     let settings = StubSettings {
         code_threshold: 1000,
     };
-    let report = s.run(&settings, &empty_substrate()).unwrap();
+    let report = s.run(&settings, &empty_substrate())?;
     let caps = report
         .capabilities
         .as_ref()
-        .expect("capabilities should be set");
+        .ok_or_else(|| anyhow::anyhow!("capabilities should be set"))?;
     assert_eq!(caps["scan"].status, CapabilityState::Available);
     assert_eq!(caps["diff"].status, CapabilityState::Skipped);
-    assert!(caps["diff"].reason.as_ref().unwrap().contains("no diff"));
+    assert!(
+        caps["diff"]
+            .reason
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("expected Some"))?
+            .contains("no diff")
+    );
+    Ok(())
 }
 
 #[test]
@@ -283,29 +298,33 @@ fn capabilities_unavailable_variant_works() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_report_serde_roundtrip() {
+fn sensor_report_serde_roundtrip() -> anyhow::Result<()> {
     let s = default_sensor();
     let settings = StubSettings {
         code_threshold: 100,
     };
-    let report = s.run(&settings, &sample_substrate()).unwrap();
-    let json = serde_json::to_string_pretty(&report).unwrap();
-    let deser: SensorReport = serde_json::from_str(&json).unwrap();
+    let report = s.run(&settings, &sample_substrate())?;
+    let json = serde_json::to_string_pretty(&report)?;
+    let deser: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(deser.schema, report.schema);
     assert_eq!(deser.verdict, report.verdict);
     assert_eq!(deser.tool.name, report.tool.name);
     assert_eq!(deser.summary, report.summary);
-    let caps = deser.capabilities.as_ref().unwrap();
+    let caps = deser
+        .capabilities
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(caps.len(), 2);
+    Ok(())
 }
 
 #[test]
-fn sensor_report_with_findings_roundtrip() {
+fn sensor_report_with_findings_roundtrip() -> anyhow::Result<()> {
     let s = default_sensor();
     let settings = StubSettings {
         code_threshold: 100,
     };
-    let mut report = s.run(&settings, &sample_substrate()).unwrap();
+    let mut report = s.run(&settings, &sample_substrate())?;
     report.add_finding(
         Finding::new(
             "risk",
@@ -325,12 +344,13 @@ fn sensor_report_with_findings_roundtrip() {
         "version bumped",
     ));
 
-    let json = serde_json::to_string(&report).unwrap();
-    let deser: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let deser: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(deser.findings.len(), 2);
     assert_eq!(deser.findings[0].check_id, "risk");
     assert!(deser.findings[0].fingerprint.is_some());
     assert!(deser.findings[1].fingerprint.is_none());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -338,7 +358,7 @@ fn sensor_report_with_findings_roundtrip() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn build_substrate_scans_own_crate() {
+fn build_substrate_scans_own_crate() -> anyhow::Result<()> {
     use tokmd_sensor::substrate_builder::build_substrate;
     use tokmd_settings::ScanOptions;
 
@@ -349,8 +369,7 @@ fn build_substrate_scans_own_crate() {
         &[],
         2,
         None,
-    )
-    .unwrap();
+    )?;
 
     assert!(!substrate.files.is_empty(), "should find source files");
     assert!(
@@ -361,4 +380,5 @@ fn build_substrate_scans_own_crate() {
     assert!(substrate.total_tokens > 0);
     assert!(substrate.total_bytes > 0);
     assert!(substrate.diff_range.is_none());
+    Ok(())
 }
