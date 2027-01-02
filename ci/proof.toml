@@ -1459,7 +1459,7 @@ proof = [
   "cargo test --locked -p tokmd-scan --test scan_contract_w64 --verbose",
   "cargo test --locked -p tokmd-scan --lib roots:: --verbose",
   "cargo test --locked -p tokmd-scan --test deep --test error_cases --test error_boundary --test error_edge_w73 --test error_handling --test scan_depth_w63 --verbose",
-  "cargo test --locked -p tokmd-model --test module_conservation --verbose",
+  "cargo test --locked -p tokmd-model --test model_tests --test module_conservation --verbose",
   "cargo test --locked -p tokmd-model --test from_rows_api_w78 --verbose",
   "cargo test -p tokmd-scan ignore --verbose",
   "cargo test -p tokmd-scan normalize --verbose",
