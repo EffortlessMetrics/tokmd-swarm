@@ -3,10 +3,12 @@
 //! Covers: BDD license detection across file types, SPDX parsing,
 //! license-file detection, edge cases, property-based determinism tests.
 
+use anyhow::Context as _;
 use std::fs;
 use std::path::PathBuf;
 
 use crate::license::build_license_report;
+use crate::license::tests::assert_findings;
 use proptest::prelude::*;
 use tempfile::tempdir;
 use tokmd_analysis_types::AnalysisLimits;
@@ -21,72 +23,81 @@ fn default_limits() -> AnalysisLimits {
 // ===========================================================================
 
 #[test]
-fn given_cargo_toml_with_mit_or_apache_expression_then_spdx_is_verbatim() {
-    let dir = tempdir().unwrap();
+fn given_cargo_toml_with_mit_or_apache_expression_then_spdx_is_verbatim() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nname = \"x\"\nlicense = \"MIT OR Apache-2.0\"\n",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("Cargo.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    let first = report
+        .findings
+        .first()
+        .context("expected a license finding")?;
     assert_eq!(report.findings.len(), 1);
-    assert_eq!(report.findings[0].spdx, "MIT OR Apache-2.0");
-    assert_eq!(report.findings[0].source_kind, LicenseSourceKind::Metadata);
+    assert_eq!(first.spdx, "MIT OR Apache-2.0");
+    assert_eq!(first.source_kind, LicenseSourceKind::Metadata);
     assert_eq!(report.effective.as_deref(), Some("MIT OR Apache-2.0"));
+    Ok(())
 }
 
 #[test]
-fn given_cargo_toml_with_single_quoted_license_then_detected() {
-    let dir = tempdir().unwrap();
+fn given_cargo_toml_with_single_quoted_license_then_detected() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nname = \"x\"\nlicense = 'BSD-3-Clause'\n",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("Cargo.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    let first = report
+        .findings
+        .first()
+        .context("expected a license finding")?;
     assert_eq!(report.findings.len(), 1);
-    assert_eq!(report.findings[0].spdx, "BSD-3-Clause");
+    assert_eq!(first.spdx, "BSD-3-Clause");
+    Ok(())
 }
 
 #[test]
-fn given_cargo_toml_without_package_section_then_no_findings() {
-    let dir = tempdir().unwrap();
+fn given_cargo_toml_without_package_section_then_no_findings() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("Cargo.toml"),
         "[dependencies]\nserde = \"1.0\"\n",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("Cargo.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 #[test]
-fn given_cargo_toml_with_license_file_pointing_to_custom_path_then_text_scanned() {
-    let dir = tempdir().unwrap();
+fn given_cargo_toml_with_license_file_pointing_to_custom_path_then_text_scanned()
+-> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nname = \"x\"\nlicense-file = \"docs/MY-LICENSE.txt\"\n",
-    )
-    .unwrap();
+    )?;
     let docs = dir.path().join("docs");
-    fs::create_dir_all(&docs).unwrap();
+    fs::create_dir_all(&docs)?;
     fs::write(
         docs.join("MY-LICENSE.txt"),
         "Permission is hereby granted, free of charge, to any person.\n\
          The software is provided \"as is\".",
-    )
-    .unwrap();
+    )?;
     let files = vec![
         PathBuf::from("Cargo.toml"),
         PathBuf::from("docs/MY-LICENSE.txt"),
     ];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-    assert!(report.findings.iter().any(|f| f.spdx == "MIT"
-        && f.source_kind == LicenseSourceKind::Text
-        && f.source_path.contains("MY-LICENSE")));
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_findings(
+        &report,
+        &[("MIT", "docs/MY-LICENSE.txt", LicenseSourceKind::Text, 1.0)],
+    );
+    Ok(())
 }
 
 // ===========================================================================
@@ -94,68 +105,79 @@ fn given_cargo_toml_with_license_file_pointing_to_custom_path_then_text_scanned(
 // ===========================================================================
 
 #[test]
-fn given_package_json_with_isc_then_detected() {
-    let dir = tempdir().unwrap();
+fn given_package_json_with_isc_then_detected() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("package.json"),
         r#"{"name":"x","license":"ISC"}"#,
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("package.json")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-    assert_eq!(report.findings[0].spdx, "ISC");
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_findings(
+        &report,
+        &[("ISC", "package.json", LicenseSourceKind::Metadata, 0.95)],
+    );
+    Ok(())
 }
 
 #[test]
-fn given_package_json_with_object_license_then_type_extracted() {
-    let dir = tempdir().unwrap();
+fn given_package_json_with_object_license_then_type_extracted() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("package.json"),
         r#"{"name":"x","license":{"type":"Artistic-2.0","url":"https://example.com"}}"#,
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("package.json")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-    assert_eq!(report.findings[0].spdx, "Artistic-2.0");
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_findings(
+        &report,
+        &[(
+            "Artistic-2.0",
+            "package.json",
+            LicenseSourceKind::Metadata,
+            0.95,
+        )],
+    );
+    Ok(())
 }
 
 #[test]
-fn given_package_json_without_license_field_then_no_findings() {
-    let dir = tempdir().unwrap();
+fn given_package_json_without_license_field_then_no_findings() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("package.json"),
         r#"{"name":"x","version":"1.0.0"}"#,
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("package.json")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 #[test]
-fn given_package_json_with_null_license_then_no_findings() {
-    let dir = tempdir().unwrap();
+fn given_package_json_with_null_license_then_no_findings() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("package.json"),
         r#"{"name":"x","license":null}"#,
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("package.json")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 #[test]
-fn given_package_json_with_license_array_then_no_findings() {
-    let dir = tempdir().unwrap();
+fn given_package_json_with_license_array_then_no_findings() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("package.json"),
         r#"{"name":"x","license":["MIT","Apache-2.0"]}"#,
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("package.json")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 // ===========================================================================
@@ -163,43 +185,67 @@ fn given_package_json_with_license_array_then_no_findings() {
 // ===========================================================================
 
 #[test]
-fn given_pyproject_project_section_then_license_detected() {
-    let dir = tempdir().unwrap();
+fn given_pyproject_project_section_then_license_detected() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("pyproject.toml"),
         "[project]\nname = \"pkg\"\nlicense = \"Apache-2.0\"\n",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("pyproject.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-    assert_eq!(report.findings[0].spdx, "Apache-2.0");
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_findings(
+        &report,
+        &[(
+            "Apache-2.0",
+            "pyproject.toml",
+            LicenseSourceKind::Metadata,
+            0.95,
+        )],
+    );
+    Ok(())
 }
 
 #[test]
-fn given_pyproject_poetry_section_then_license_detected() {
-    let dir = tempdir().unwrap();
+fn given_pyproject_poetry_section_then_license_detected() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("pyproject.toml"),
         "[tool.poetry]\nname = \"pkg\"\nlicense = \"LGPL-3.0\"\n",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("pyproject.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-    assert_eq!(report.findings[0].spdx, "LGPL-3.0");
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_findings(
+        &report,
+        &[(
+            "LGPL-3.0",
+            "pyproject.toml",
+            LicenseSourceKind::Metadata,
+            0.95,
+        )],
+    );
+    Ok(())
 }
 
 #[test]
-fn given_pyproject_with_both_sections_then_project_wins() {
-    let dir = tempdir().unwrap();
-    fs::write(
-        dir.path().join("pyproject.toml"),
-        "[project]\nname = \"pkg\"\nlicense = \"MIT\"\n\n[tool.poetry]\nname = \"pkg\"\nlicense = \"GPL-2.0\"\n",
-    )
-    .unwrap();
-    let files = vec![PathBuf::from("pyproject.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-    // project section is tried first; we expect MIT
-    assert!(report.findings.iter().any(|f| f.spdx == "MIT"));
+fn given_pyproject_with_both_sections_then_project_wins() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let files = [PathBuf::from("pyproject.toml")];
+    for license in ["\"MIT\"", "{ text = \"MIT\" }"] {
+        let project = format!("[project]\nname = \"pkg\"\nlicense = {license}\n");
+        let poetry = "[tool.poetry]\nname = \"pkg\"\nlicense = \"GPL-2.0\"\n";
+        for manifest in [
+            format!("{project}\n{poetry}"),
+            format!("{poetry}\n{project}"),
+        ] {
+            fs::write(dir.path().join("pyproject.toml"), manifest)?;
+            let report = build_license_report(dir.path(), &files, &default_limits())?;
+            assert_findings(
+                &report,
+                &[("MIT", "pyproject.toml", LicenseSourceKind::Metadata, 0.95)],
+            );
+        }
+    }
+    Ok(())
 }
 
 // ===========================================================================
@@ -207,23 +253,27 @@ fn given_pyproject_with_both_sections_then_project_wins() {
 // ===========================================================================
 
 #[test]
-fn given_mit_text_with_both_phrases_then_high_confidence() {
-    let dir = tempdir().unwrap();
+fn given_mit_text_with_both_phrases_then_high_confidence() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("LICENSE"),
         "Permission is hereby granted, free of charge, to any person obtaining a copy.\n\
          THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND.",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-    let finding = report.findings.iter().find(|f| f.spdx == "MIT").unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    let finding = report
+        .findings
+        .iter()
+        .find(|f| f.spdx == "MIT")
+        .context("expected MIT finding")?;
     assert!(finding.confidence > 0.9);
+    Ok(())
 }
 
 #[test]
-fn given_apache_text_then_apache_detected() {
-    let dir = tempdir().unwrap();
+fn given_apache_text_then_apache_detected() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("LICENSE.txt"),
         "Apache License\nVersion 2.0, January 2004\n\
@@ -231,92 +281,96 @@ fn given_apache_text_then_apache_detected() {
          Unless required by applicable law or agreed to in writing, software \
          distributed under the License is distributed on an \"AS IS\" BASIS.\n\
          Limitations under the License.",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("LICENSE.txt")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.iter().any(|f| f.spdx == "Apache-2.0"));
+    Ok(())
 }
 
 #[test]
-fn given_gpl3_text_then_gpl_detected() {
-    let dir = tempdir().unwrap();
+fn given_gpl3_text_then_gpl_detected() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("COPYING"),
         "GNU General Public License\nVersion 3, 29 June 2007\n\
          You may redistribute it under the terms of the GNU General Public License \
          as published by the Free Software Foundation, either version 3 of the License, \
          or (at your option) any later version.",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("COPYING")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.iter().any(|f| f.spdx == "GPL-3.0-or-later"));
+    Ok(())
 }
 
 #[test]
-fn given_agpl3_text_then_agpl_detected() {
-    let dir = tempdir().unwrap();
+fn given_agpl3_text_then_agpl_detected() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("LICENSE"),
         "GNU Affero General Public License\nVersion 3\n\
          You may redistribute it under the GNU Affero General Public License \
          any later version.",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(
         report
             .findings
             .iter()
             .any(|f| f.spdx == "AGPL-3.0-or-later")
     );
+    Ok(())
 }
 
 #[test]
-fn given_bsd3_text_then_bsd3_detected() {
-    let dir = tempdir().unwrap();
+fn given_bsd3_text_then_bsd3_detected() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("LICENSE"),
         "Redistribution and use in source and binary forms, with or without modification.\n\
          Neither the name of the copyright holder nor the names of its \
          contributors may be used to endorse or promote products.",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.iter().any(|f| f.spdx == "BSD-3-Clause"));
+    Ok(())
 }
 
 #[test]
-fn given_bsd2_text_then_bsd2_detected() {
-    let dir = tempdir().unwrap();
+fn given_bsd2_text_then_bsd2_detected() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("LICENSE"),
         "Redistribution and use in source and binary forms, with or without modification.\n\
          This software is provided by the copyright holders and contributors \"as is\".",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-    // BSD-2-Clause or BSD-3-Clause (both match "redistribution and use")
-    assert!(report.findings.iter().any(|f| f.spdx.starts_with("BSD")));
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    let [finding] = report.findings.as_slice() else {
+        anyhow::bail!("expected one BSD text finding, got {:?}", report.findings);
+    };
+    assert_eq!(finding.source_kind, LicenseSourceKind::Text);
+    assert_eq!(finding.spdx, "BSD-2-Clause");
+    assert_eq!(report.effective.as_deref(), Some("BSD-2-Clause"));
+    Ok(())
 }
 
 #[test]
-fn given_mpl2_text_then_mpl_detected() {
-    let dir = tempdir().unwrap();
+fn given_mpl2_text_then_mpl_detected() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("LICENSE"),
         "Mozilla Public License Version 2.0\n\
          http://mozilla.org/MPL/2.0/\n\
          This Source Code Form is subject to the terms of the Mozilla Public License.",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.iter().any(|f| f.spdx == "MPL-2.0"));
+    Ok(())
 }
 
 // ===========================================================================
@@ -324,51 +378,54 @@ fn given_mpl2_text_then_mpl_detected() {
 // ===========================================================================
 
 #[test]
-fn given_empty_license_file_then_no_findings() {
-    let dir = tempdir().unwrap();
-    fs::write(dir.path().join("LICENSE"), "").unwrap();
+fn given_empty_license_file_then_no_findings() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    fs::write(dir.path().join("LICENSE"), "")?;
     let files = vec![PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.is_empty());
     assert!(report.effective.is_none());
+    Ok(())
 }
 
 #[test]
-fn given_whitespace_only_license_then_no_findings() {
-    let dir = tempdir().unwrap();
-    fs::write(dir.path().join("LICENSE"), "   \n\n  \t  \n").unwrap();
+fn given_whitespace_only_license_then_no_findings() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    fs::write(dir.path().join("LICENSE"), "   \n\n  \t  \n")?;
     let files = vec![PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 #[test]
-fn given_binary_content_in_license_then_no_crash() {
-    let dir = tempdir().unwrap();
+fn given_binary_content_in_license_then_no_crash() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let binary: Vec<u8> = (0..256).map(|i| i as u8).collect();
-    fs::write(dir.path().join("LICENSE"), &binary).unwrap();
+    fs::write(dir.path().join("LICENSE"), &binary)?;
     let files = vec![PathBuf::from("LICENSE")];
-    // Should not panic
-    let result = build_license_report(dir.path(), &files, &default_limits());
-    assert!(result.is_ok());
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert!(report.findings.is_empty());
+    assert!(report.effective.is_none());
+    Ok(())
 }
 
 #[test]
-fn given_proprietary_text_then_no_findings() {
-    let dir = tempdir().unwrap();
+fn given_proprietary_text_then_no_findings() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("LICENSE"),
         "PROPRIETARY LICENSE\nAll rights reserved. Unauthorized copying is prohibited.",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 #[test]
-fn given_very_long_license_text_then_still_detected() {
-    let dir = tempdir().unwrap();
+fn given_very_long_license_text_then_still_detected() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let mut text = String::from(
         "Permission is hereby granted, free of charge, to any person.\n\
          The software is provided \"as is\".\n",
@@ -377,28 +434,31 @@ fn given_very_long_license_text_then_still_detected() {
     for _ in 0..1000 {
         text.push_str("Lorem ipsum dolor sit amet, consectetur adipiscing elit.\n");
     }
-    fs::write(dir.path().join("LICENSE"), &text).unwrap();
+    fs::write(dir.path().join("LICENSE"), &text)?;
     let files = vec![PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.iter().any(|f| f.spdx == "MIT"));
+    Ok(())
 }
 
 #[test]
-fn given_no_files_at_all_then_empty_report() {
-    let dir = tempdir().unwrap();
-    let report = build_license_report(dir.path(), &[], &default_limits()).unwrap();
+fn given_no_files_at_all_then_empty_report() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let report = build_license_report(dir.path(), &[], &default_limits())?;
     assert!(report.findings.is_empty());
     assert!(report.effective.is_none());
+    Ok(())
 }
 
 #[test]
-fn given_only_source_files_then_empty_report() {
-    let dir = tempdir().unwrap();
-    fs::write(dir.path().join("main.rs"), "fn main() {}").unwrap();
-    fs::write(dir.path().join("lib.rs"), "pub fn hello() {}").unwrap();
+fn given_only_source_files_then_empty_report() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    fs::write(dir.path().join("main.rs"), "fn main() {}")?;
+    fs::write(dir.path().join("lib.rs"), "pub fn hello() {}")?;
     let files = vec![PathBuf::from("main.rs"), PathBuf::from("lib.rs")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 // ===========================================================================
@@ -406,46 +466,46 @@ fn given_only_source_files_then_empty_report() {
 // ===========================================================================
 
 #[test]
-fn given_license_mit_filename_then_scanned_as_text() {
-    let dir = tempdir().unwrap();
+fn given_license_mit_filename_then_scanned_as_text() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("LICENSE-MIT"),
         "Permission is hereby granted, free of charge.\n\
          The software is provided \"as is\".",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("LICENSE-MIT")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.iter().any(|f| f.spdx == "MIT"));
+    Ok(())
 }
 
 #[test]
-fn given_license_apache_filename_then_scanned() {
-    let dir = tempdir().unwrap();
+fn given_license_apache_filename_then_scanned() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("LICENSE-APACHE"),
         "Apache License\nVersion 2.0\n\
          http://www.apache.org/licenses/\n\
          Limitations under the License.",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("LICENSE-APACHE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.iter().any(|f| f.spdx == "Apache-2.0"));
+    Ok(())
 }
 
 #[test]
-fn given_copying_filename_then_scanned() {
-    let dir = tempdir().unwrap();
+fn given_copying_filename_then_scanned() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("COPYING"),
         "Permission is hereby granted, free of charge.\n\
          The software is provided \"as is\".",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("COPYING")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.iter().any(|f| f.spdx == "MIT"));
+    Ok(())
 }
 
 // ===========================================================================
@@ -453,77 +513,93 @@ fn given_copying_filename_then_scanned() {
 // ===========================================================================
 
 #[test]
-fn given_metadata_and_text_then_both_found_with_valid_confidence() {
-    let dir = tempdir().unwrap();
+fn given_metadata_and_text_then_both_found_with_valid_confidence() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nname = \"x\"\nlicense = \"MIT\"\n",
-    )
-    .unwrap();
+    )?;
     fs::write(
         dir.path().join("LICENSE"),
         "Permission is hereby granted, free of charge.\n\
          The software is provided \"as is\".",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-    assert!(report.findings.len() >= 2);
-    let metadata = report
-        .findings
-        .iter()
-        .find(|f| f.source_kind == LicenseSourceKind::Metadata)
-        .unwrap();
-    let text = report
-        .findings
-        .iter()
-        .find(|f| f.source_kind == LicenseSourceKind::Text)
-        .unwrap();
-    assert!((metadata.confidence - 0.95).abs() < f32::EPSILON);
-    assert!(text.confidence >= 0.6);
-    assert!(text.confidence <= 1.0);
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_findings(
+        &report,
+        &[
+            ("MIT", "LICENSE", LicenseSourceKind::Text, 1.0),
+            ("MIT", "Cargo.toml", LicenseSourceKind::Metadata, 0.95),
+        ],
+    );
+    Ok(())
 }
 
 #[test]
-fn findings_sorted_by_confidence_then_spdx_then_path() {
-    let dir = tempdir().unwrap();
+fn findings_sorted_by_confidence_then_spdx_then_path() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nname = \"x\"\nlicense = \"MIT\"\n",
-    )
-    .unwrap();
+    )?;
     fs::write(
         dir.path().join("LICENSE"),
         "Permission is hereby granted, free of charge.\n\
          The software is provided \"as is\".",
-    )
-    .unwrap();
-    let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-    for pair in report.findings.windows(2) {
-        assert!(
-            pair[0].confidence >= pair[1].confidence,
-            "not sorted: {} >= {}",
-            pair[0].confidence,
-            pair[1].confidence
-        );
+    )?;
+    // Text wins by confidence. Metadata ties first on ID and then on path.
+    fs::write(dir.path().join("package.json"), r#"{"license":"ISC"}"#)?;
+    for name in ["a", "a-crate"] {
+        let subdir = dir.path().join(name);
+        fs::create_dir_all(&subdir)?;
+        fs::write(subdir.join("Cargo.toml"), "[package]\nlicense = \"MIT\"\n")?;
     }
+    let files = [
+        PathBuf::from("a/Cargo.toml"),
+        PathBuf::from("LICENSE"),
+        PathBuf::from("a-crate/Cargo.toml"),
+        PathBuf::from("package.json"),
+        PathBuf::from("Cargo.toml"),
+    ];
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_findings(
+        &report,
+        &[
+            ("MIT", "LICENSE", LicenseSourceKind::Text, 1.0),
+            ("ISC", "package.json", LicenseSourceKind::Metadata, 0.95),
+            ("MIT", "Cargo.toml", LicenseSourceKind::Metadata, 0.95),
+            (
+                "MIT",
+                "a-crate/Cargo.toml",
+                LicenseSourceKind::Metadata,
+                0.95,
+            ),
+            ("MIT", "a/Cargo.toml", LicenseSourceKind::Metadata, 0.95),
+        ],
+    );
+    Ok(())
 }
 
 #[test]
-fn effective_is_first_finding_spdx() {
-    let dir = tempdir().unwrap();
+fn effective_is_first_finding_spdx() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nname = \"x\"\nlicense = \"Apache-2.0\"\n",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("Cargo.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-    assert_eq!(
-        report.effective,
-        report.findings.first().map(|f| f.spdx.clone())
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_findings(
+        &report,
+        &[(
+            "Apache-2.0",
+            "Cargo.toml",
+            LicenseSourceKind::Metadata,
+            0.95,
+        )],
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -531,20 +607,23 @@ fn effective_is_first_finding_spdx() {
 // ===========================================================================
 
 #[test]
-fn source_paths_use_forward_slashes_for_nested_files() {
-    let dir = tempdir().unwrap();
+fn source_paths_use_forward_slashes_for_nested_files() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let sub = dir.path().join("nested").join("dir");
-    fs::create_dir_all(&sub).unwrap();
-    fs::write(sub.join("package.json"), r#"{"name":"x","license":"MIT"}"#).unwrap();
+    fs::create_dir_all(&sub)?;
+    fs::write(sub.join("package.json"), r#"{"name":"x","license":"MIT"}"#)?;
     let files = vec![PathBuf::from("nested").join("dir").join("package.json")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-    for f in &report.findings {
-        assert!(
-            !f.source_path.contains('\\'),
-            "backslash in path: {}",
-            f.source_path
-        );
-    }
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_findings(
+        &report,
+        &[(
+            "MIT",
+            "nested/dir/package.json",
+            LicenseSourceKind::Metadata,
+            0.95,
+        )],
+    );
+    Ok(())
 }
 
 // ===========================================================================
@@ -552,51 +631,51 @@ fn source_paths_use_forward_slashes_for_nested_files() {
 // ===========================================================================
 
 #[test]
-fn text_confidence_is_between_0_6_and_1_0() {
-    let dir = tempdir().unwrap();
+fn text_confidence_is_between_0_6_and_1_0() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("LICENSE"),
         "Permission is hereby granted, free of charge.\n\
          The software is provided \"as is\".",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_eq!(report.findings.len(), files.len());
     for f in &report.findings {
-        if f.source_kind == LicenseSourceKind::Text {
-            assert!(
-                f.confidence >= 0.6,
-                "text confidence too low: {}",
-                f.confidence
-            );
-            assert!(
-                f.confidence <= 1.0,
-                "text confidence too high: {}",
-                f.confidence
-            );
-        }
+        assert_eq!(f.source_kind, LicenseSourceKind::Text);
+        assert!(
+            f.confidence >= 0.6,
+            "text confidence too low: {}",
+            f.confidence
+        );
+        assert!(
+            f.confidence <= 1.0,
+            "text confidence too high: {}",
+            f.confidence
+        );
     }
+    Ok(())
 }
 
 #[test]
-fn metadata_confidence_is_always_0_95() {
-    let dir = tempdir().unwrap();
+fn metadata_confidence_is_always_0_95() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nname = \"x\"\nlicense = \"MIT\"\n",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("Cargo.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_eq!(report.findings.len(), files.len());
     for f in &report.findings {
-        if f.source_kind == LicenseSourceKind::Metadata {
-            assert!(
-                (f.confidence - 0.95).abs() < f32::EPSILON,
-                "metadata confidence should be 0.95, got {}",
-                f.confidence
-            );
-        }
+        assert_eq!(f.source_kind, LicenseSourceKind::Metadata);
+        assert!(
+            (f.confidence - 0.95).abs() < f32::EPSILON,
+            "metadata confidence should be 0.95, got {}",
+            f.confidence
+        );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -604,32 +683,38 @@ fn metadata_confidence_is_always_0_95() {
 // ===========================================================================
 
 #[test]
-fn given_cargo_toml_with_many_fields_then_license_still_found() {
-    let dir = tempdir().unwrap();
+fn given_cargo_toml_with_many_fields_then_license_still_found() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nname = \"big-project\"\nversion = \"1.2.3\"\n\
          edition = \"2021\"\nlicense = \"LGPL-2.1-only\"\n\
          description = \"A big project\"\nauthors = [\"dev\"]\n",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("Cargo.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-    assert_eq!(report.findings[0].spdx, "LGPL-2.1-only");
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    let first = report
+        .findings
+        .first()
+        .context("expected a license finding")?;
+    assert_eq!(first.spdx, "LGPL-2.1-only");
+    Ok(())
 }
 
 #[test]
-fn given_cargo_toml_with_workspace_section_then_only_package_parsed() {
-    let dir = tempdir().unwrap();
+fn given_cargo_toml_with_workspace_section_then_only_package_parsed() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("Cargo.toml"),
-        "[workspace]\nmembers = [\"a\"]\n\n[package]\nname = \"x\"\nlicense = \"MIT\"\n",
-    )
-    .unwrap();
+        "[workspace]\nmembers = [\"a\"]\n\n[workspace.package]\nlicense = \"Apache-2.0\"\n\n[package]\nname = \"x\"\nlicense = \"MIT\"\n",
+    )?;
     let files = vec![PathBuf::from("Cargo.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(report.findings[0].spdx, "MIT");
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_findings(
+        &report,
+        &[("MIT", "Cargo.toml", LicenseSourceKind::Metadata, 0.95)],
+    );
+    Ok(())
 }
 
 // ===========================================================================
@@ -637,34 +722,36 @@ fn given_cargo_toml_with_workspace_section_then_only_package_parsed() {
 // ===========================================================================
 
 #[test]
-fn given_malformed_package_json_then_no_crash() {
-    let dir = tempdir().unwrap();
-    fs::write(dir.path().join("package.json"), "NOT VALID JSON {{{").unwrap();
+fn given_malformed_package_json_then_no_crash() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    fs::write(dir.path().join("package.json"), "NOT VALID JSON {{{")?;
     let files = vec![PathBuf::from("package.json")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 #[test]
-fn given_empty_cargo_toml_then_no_crash() {
-    let dir = tempdir().unwrap();
-    fs::write(dir.path().join("Cargo.toml"), "").unwrap();
+fn given_empty_cargo_toml_then_no_crash() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    fs::write(dir.path().join("Cargo.toml"), "")?;
     let files = vec![PathBuf::from("Cargo.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 #[test]
-fn given_cargo_toml_with_empty_license_value_then_no_findings() {
-    let dir = tempdir().unwrap();
+fn given_cargo_toml_with_empty_license_value_then_no_findings() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nname = \"x\"\nlicense = \"\"\n",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("Cargo.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 // ===========================================================================
@@ -672,16 +759,16 @@ fn given_cargo_toml_with_empty_license_value_then_no_findings() {
 // ===========================================================================
 
 #[test]
-fn deterministic_metadata_scanning() {
-    let dir = tempdir().unwrap();
+fn deterministic_metadata_scanning() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nname = \"x\"\nlicense = \"MIT\"\n",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("Cargo.toml")];
-    let r1 = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-    let r2 = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let r1 = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_eq!(r1.findings.len(), files.len());
+    let r2 = build_license_report(dir.path(), &files, &default_limits())?;
     assert_eq!(r1.findings.len(), r2.findings.len());
     assert_eq!(r1.effective, r2.effective);
     for (a, b) in r1.findings.iter().zip(r2.findings.iter()) {
@@ -690,25 +777,27 @@ fn deterministic_metadata_scanning() {
         assert_eq!(a.source_path, b.source_path);
         assert_eq!(a.source_kind, b.source_kind);
     }
+    Ok(())
 }
 
 #[test]
-fn deterministic_text_scanning() {
-    let dir = tempdir().unwrap();
+fn deterministic_text_scanning() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("LICENSE"),
         "Permission is hereby granted, free of charge.\n\
          The software is provided \"as is\".",
-    )
-    .unwrap();
+    )?;
     let files = vec![PathBuf::from("LICENSE")];
-    let r1 = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-    let r2 = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let r1 = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_eq!(r1.findings.len(), files.len());
+    let r2 = build_license_report(dir.path(), &files, &default_limits())?;
     assert_eq!(r1.findings.len(), r2.findings.len());
     for (a, b) in r1.findings.iter().zip(r2.findings.iter()) {
         assert_eq!(a.spdx, b.spdx);
         assert!((a.confidence - b.confidence).abs() < f32::EPSILON);
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -733,96 +822,106 @@ fn spdx_strategy() -> impl Strategy<Value = String> {
 proptest! {
     #[test]
     fn prop_cargo_spdx_roundtrips(spdx in spdx_strategy()) {
-        let dir = tempdir().unwrap();
+        let dir = tempdir()?;
         fs::write(
             dir.path().join("Cargo.toml"),
             format!("[package]\nname = \"t\"\nlicense = \"{spdx}\"\n"),
-        ).unwrap();
+        )?;
         let files = vec![PathBuf::from("Cargo.toml")];
-        let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-        prop_assert!(!report.findings.is_empty());
-        prop_assert_eq!(&report.findings[0].spdx, &spdx);
+        let report = build_license_report(dir.path(), &files, &default_limits())
+            .map_err(|err| TestCaseError::fail(err.to_string()))?;
+        prop_assert_eq!(report.findings.len(), files.len());
+        prop_assert_eq!(report.findings.first().map(|f| &f.spdx), Some(&spdx));
     }
 
     #[test]
     fn prop_package_json_spdx_roundtrips(spdx in spdx_strategy()) {
-        let dir = tempdir().unwrap();
+        let dir = tempdir()?;
         fs::write(
             dir.path().join("package.json"),
             format!(r#"{{"name":"t","license":"{spdx}"}}"#),
-        ).unwrap();
+        )?;
         let files = vec![PathBuf::from("package.json")];
-        let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-        prop_assert!(!report.findings.is_empty());
-        prop_assert_eq!(&report.findings[0].spdx, &spdx);
+        let report = build_license_report(dir.path(), &files, &default_limits())
+            .map_err(|err| TestCaseError::fail(err.to_string()))?;
+        prop_assert_eq!(report.findings.len(), files.len());
+        prop_assert_eq!(report.findings.first().map(|f| &f.spdx), Some(&spdx));
     }
 
     #[test]
     fn prop_pyproject_spdx_roundtrips(spdx in spdx_strategy()) {
-        let dir = tempdir().unwrap();
+        let dir = tempdir()?;
         fs::write(
             dir.path().join("pyproject.toml"),
             format!("[project]\nname = \"t\"\nlicense = \"{spdx}\"\n"),
-        ).unwrap();
+        )?;
         let files = vec![PathBuf::from("pyproject.toml")];
-        let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-        prop_assert!(!report.findings.is_empty());
-        prop_assert_eq!(&report.findings[0].spdx, &spdx);
+        let report = build_license_report(dir.path(), &files, &default_limits())
+            .map_err(|err| TestCaseError::fail(err.to_string()))?;
+        prop_assert_eq!(report.findings.len(), files.len());
+        prop_assert_eq!(report.findings.first().map(|f| &f.spdx), Some(&spdx));
     }
 
     #[test]
     fn prop_empty_file_list_always_empty(_seed in 0u64..1000) {
-        let dir = tempdir().unwrap();
-        let report = build_license_report(dir.path(), &[], &default_limits()).unwrap();
+        let dir = tempdir()?;
+        let report = build_license_report(dir.path(), &[], &default_limits())
+            .map_err(|err| TestCaseError::fail(err.to_string()))?;
         prop_assert!(report.findings.is_empty());
         prop_assert!(report.effective.is_none());
     }
 
     #[test]
     fn prop_findings_always_sorted(spdx in spdx_strategy()) {
-        let dir = tempdir().unwrap();
+        let dir = tempdir()?;
         fs::write(
             dir.path().join("Cargo.toml"),
             format!("[package]\nname = \"t\"\nlicense = \"{spdx}\"\n"),
-        ).unwrap();
+        )?;
         fs::write(
             dir.path().join("LICENSE"),
             "Permission is hereby granted, free of charge.\n\
              The software is provided \"as is\".",
-        ).unwrap();
+        )?;
         let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("LICENSE")];
-        let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
-        for pair in report.findings.windows(2) {
-            prop_assert!(pair[0].confidence >= pair[1].confidence);
+        let report = build_license_report(dir.path(), &files, &default_limits())
+            .map_err(|err| TestCaseError::fail(err.to_string()))?;
+        prop_assert_eq!(report.findings.len(), files.len());
+        for [previous, next] in report.findings.array_windows() {
+            prop_assert!(previous.confidence >= next.confidence);
         }
     }
 
     #[test]
     fn prop_effective_equals_first_finding(spdx in spdx_strategy()) {
-        let dir = tempdir().unwrap();
+        let dir = tempdir()?;
         fs::write(
             dir.path().join("Cargo.toml"),
             format!("[package]\nname = \"t\"\nlicense = \"{spdx}\"\n"),
-        ).unwrap();
+        )?;
         let files = vec![PathBuf::from("Cargo.toml")];
-        let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+        let report = build_license_report(dir.path(), &files, &default_limits())
+            .map_err(|err| TestCaseError::fail(err.to_string()))?;
+        prop_assert_eq!(report.findings.len(), files.len());
         prop_assert_eq!(report.effective, report.findings.first().map(|f| f.spdx.clone()));
     }
 
     #[test]
     fn prop_confidence_in_valid_range(spdx in spdx_strategy()) {
-        let dir = tempdir().unwrap();
+        let dir = tempdir()?;
         fs::write(
             dir.path().join("Cargo.toml"),
             format!("[package]\nname = \"t\"\nlicense = \"{spdx}\"\n"),
-        ).unwrap();
+        )?;
         fs::write(
             dir.path().join("LICENSE"),
             "Permission is hereby granted, free of charge.\n\
              The software is provided \"as is\".",
-        ).unwrap();
+        )?;
         let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("LICENSE")];
-        let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+        let report = build_license_report(dir.path(), &files, &default_limits())
+            .map_err(|err| TestCaseError::fail(err.to_string()))?;
+        prop_assert_eq!(report.findings.len(), files.len());
         for f in &report.findings {
             prop_assert!(f.confidence >= 0.0 && f.confidence <= 1.0);
         }
@@ -830,15 +929,17 @@ proptest! {
 
     #[test]
     fn prop_no_backslash_in_paths(spdx in spdx_strategy()) {
-        let dir = tempdir().unwrap();
+        let dir = tempdir()?;
         let sub = dir.path().join("a");
-        fs::create_dir_all(&sub).unwrap();
+        fs::create_dir_all(&sub)?;
         fs::write(
             sub.join("Cargo.toml"),
             format!("[package]\nname = \"t\"\nlicense = \"{spdx}\"\n"),
-        ).unwrap();
+        )?;
         let files = vec![PathBuf::from("a").join("Cargo.toml")];
-        let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+        let report = build_license_report(dir.path(), &files, &default_limits())
+            .map_err(|err| TestCaseError::fail(err.to_string()))?;
+        prop_assert_eq!(report.findings.len(), files.len());
         for f in &report.findings {
             prop_assert!(!f.source_path.contains('\\'));
         }
@@ -846,17 +947,18 @@ proptest! {
 
     #[test]
     fn prop_metadata_confidence_always_0_95(spdx in spdx_strategy()) {
-        let dir = tempdir().unwrap();
+        let dir = tempdir()?;
         fs::write(
             dir.path().join("Cargo.toml"),
             format!("[package]\nname = \"t\"\nlicense = \"{spdx}\"\n"),
-        ).unwrap();
+        )?;
         let files = vec![PathBuf::from("Cargo.toml")];
-        let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+        let report = build_license_report(dir.path(), &files, &default_limits())
+            .map_err(|err| TestCaseError::fail(err.to_string()))?;
+        prop_assert_eq!(report.findings.len(), files.len());
         for f in &report.findings {
-            if f.source_kind == LicenseSourceKind::Metadata {
-                prop_assert!((f.confidence - 0.95).abs() < f32::EPSILON);
-            }
+            prop_assert_eq!(f.source_kind, LicenseSourceKind::Metadata);
+            prop_assert!((f.confidence - 0.95).abs() < f32::EPSILON);
         }
     }
 }
