@@ -174,7 +174,7 @@ fn render_work_order(
     linked_evidence::render(&mut out, order.links, linked_evidence);
     push_review_evidence_section(&mut out, order.links, linked_evidence);
     push_proof_expectations_section(&mut out, order.links, linked_evidence);
-    push_missing_evidence_section(&mut out, linked_evidence);
+    push_missing_evidence_section(&mut out, order.links, linked_evidence);
     push_included_files_section(&mut out, order.selected);
     push_agent_stop_conditions_section(&mut out, order.links, linked_evidence);
     push_agent_guardrails_section(&mut out);
@@ -477,7 +477,23 @@ fn push_review_evidence_section(
         out.push_str("- Evidence packet: linked but not readable.\n");
     }
 
-    out.push_str("- Reproduce review evidence with commands listed in the linked review map or evidence packet manifest.\n");
+    let map = summary
+        .review_map
+        .as_ref()
+        .is_some_and(|map| map.has_commands);
+    let commands = summary
+        .evidence_packet
+        .as_ref()
+        .is_some_and(|packet| !packet.reproduce.is_empty());
+    let source = match (map, commands) {
+        (true, true) => "review map or evidence packet manifest",
+        (true, false) => "review map",
+        (false, true) => "evidence packet manifest",
+        (false, false) => return,
+    };
+    out.push_str(&format!(
+        "- Reproduce review evidence with commands listed in the linked {source}.\n"
+    ));
 }
 
 fn push_proof_expectations_section(
@@ -549,7 +565,11 @@ fn push_proof_expectations_section(
     }
 }
 
-fn push_missing_evidence_section(out: &mut String, summary: &LinkedEvidenceSummary) {
+fn push_missing_evidence_section(
+    out: &mut String,
+    links: &HandoffLinkInputs<'_>,
+    summary: &LinkedEvidenceSummary,
+) {
     out.push_str("\n## Missing / Stale / Degraded Evidence\n\n");
     let mut emitted = false;
 
@@ -589,21 +609,26 @@ fn push_missing_evidence_section(out: &mut String, summary: &LinkedEvidenceSumma
     }
 
     if let Some(packet) = &summary.evidence_packet {
-        if packet.is_failed() {
+        if !packet.valid_manifest {
+            out.push_str("- The linked JSON is an invalid evidence packet. Check the manifest against the v1 schema before using it.\n");
+            emitted = true;
+        } else if packet.is_failed() {
             out.push_str("- Evidence packet status is failed; regenerate the packet before treating it as review evidence.\n");
             emitted = true;
         } else if packet.is_partial() {
             out.push_str("- Evidence packet status is partial; acknowledge limitations before using it as complete evidence.\n");
             emitted = true;
         }
-        for warning in &packet.warnings {
-            out.push_str(&format!("- Evidence packet warning: {warning}\n"));
-            emitted = true;
-        }
+        emitted |= packet.push_warnings(out);
         for error in &packet.errors {
             out.push_str(&format!("- Evidence packet error: {error}\n"));
             emitted = true;
         }
+    } else if links.evidence_packet.is_some() {
+        out.push_str(
+            "- Evidence packet manifest is missing or unreadable. Check the linked file.\n",
+        );
+        emitted = true;
     }
 
     if !emitted {
@@ -681,7 +706,9 @@ fn push_agent_stop_conditions_section(
         out.push_str("- Stop before claiming done until required proof commands are run or explicitly deferred.\n");
     }
     if let Some(packet) = &summary.evidence_packet {
-        if packet.is_failed() || !packet.errors.is_empty() {
+        if !packet.valid_manifest {
+            out.push_str("- Stop before claiming review evidence is usable until the linked evidence packet manifest is valid.\n");
+        } else if packet.is_failed() || !packet.errors.is_empty() {
             out.push_str("- Stop before claiming review evidence is usable until the linked evidence packet errors are resolved.\n");
         } else if packet.is_partial() || !packet.warnings.is_empty() {
             out.push_str("- Stop before claiming complete review evidence until linked evidence packet warnings are acknowledged or resolved.\n");
@@ -695,7 +722,7 @@ fn push_agent_stop_conditions_section(
 fn push_agent_guardrails_section(out: &mut String) {
     out.push_str("\n## Agent Guardrails\n\n");
     out.push_str("- Treat missing, stale, degraded, skipped, or unavailable evidence as work to resolve, not as passing proof.\n");
-    out.push_str("- Run reproduction commands from the linked review map before claiming a repair is proven.\n");
+    out.push_str("- Check the source revision and reproduce the result before claiming a repair is proven.\n");
     out.push_str(
         "- Keep generated receipts with the work when they explain review or proof state.\n",
     );
@@ -745,6 +772,234 @@ fn hash_bytes(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
     use tokmd_types::{ChildIncludeMode, FileRow};
+
+    fn evidence_manifest(status: &str, warnings: &[String], errors: &[&str]) -> serde_json::Value {
+        serde_json::json!({
+            "schema": tokmd_types::EVIDENCE_PACKET_SCHEMA,
+            "tokmd_version": "1.15.0",
+            "preset": "bun-ub",
+            "base": "main",
+            "head": "HEAD",
+            "paths": ["src"],
+            "status": status,
+            "artifacts": {
+                "analyze_md": "analyze.md",
+                "analyze_json": "analyze.json",
+                "context_md": "context.md"
+            },
+            "warnings": warnings,
+            "errors": errors,
+            "non_claims": [],
+            "reproduce": [],
+        })
+    }
+
+    fn render_packet_advice(status: &str, warnings: &[String], errors: &[&str]) -> Result<String> {
+        let packet = evidence_manifest(status, warnings, errors);
+        let out = render_linked_advice(Some(&serde_json::to_vec(&packet)?))?;
+        assert!(!out.contains("invalid evidence packet"));
+        Ok(out)
+    }
+
+    fn render_linked_advice(bytes: Option<&[u8]>) -> Result<String> {
+        render_advice_with_map(bytes, None)
+    }
+
+    fn render_advice_with_map(bytes: Option<&[u8]>, map: Option<&[u8]>) -> Result<String> {
+        let dir = tempfile::tempdir()?;
+        if let Some(data) = map {
+            fs::write(dir.path().join("review-map.json"), data)?;
+        }
+        let manifest = dir.path().join("manifest.json");
+        if let Some(bytes) = bytes {
+            fs::write(&manifest, bytes)?;
+        }
+        let links = HandoffLinkInputs {
+            review_packet_dir: map.map(|_| dir.path()),
+            review_packet_check: None,
+            affected: None,
+            proof_plan: None,
+            proof_route: None,
+            evidence_packet: Some(&manifest),
+        };
+        let linked = linked_evidence::summarize(&links);
+        let mut out = String::new();
+        push_review_evidence_section(&mut out, &links, &linked);
+        push_missing_evidence_section(&mut out, &links, &linked);
+        push_agent_stop_conditions_section(&mut out, &links, &linked);
+        push_agent_guardrails_section(&mut out);
+        Ok(out)
+    }
+
+    #[test]
+    fn handoff_refers_to_review_map_commands_only_when_present() -> Result<()> {
+        let bad_packet = Some(b"{}".as_slice());
+        for map in [
+            None,
+            Some(b"{".as_slice()),
+            Some(br#"{"items":[]}"#.as_slice()),
+            Some(br#"{"items":[{"path":"a.rs","reproduce":[" ",null]}]}"#.as_slice()),
+        ] {
+            let out = render_advice_with_map(bad_packet, map)?;
+            assert!(out.contains("## Agent Guardrails"));
+            assert!(!out.contains("Run reproduction commands from the linked review map"));
+            assert!(!out.contains("Reproduce review evidence"));
+            assert!(out.contains("invalid evidence packet"));
+        }
+
+        let map = br#"{"items":[{"path":"a.rs","reproduce":["tokmd cockpit"]}]}"#;
+        let out = render_advice_with_map(bad_packet, Some(map))?;
+        assert!(
+            out.contains(
+                "Reproduce review evidence with commands listed in the linked review map."
+            )
+        );
+        assert!(!out.contains("review map or evidence packet manifest"));
+        assert!(out.contains("Stop before claiming review evidence is usable"));
+
+        let mut packet = evidence_manifest("complete", &[], &[]);
+        *packet
+            .get_mut("reproduce")
+            .context("fixture is missing reproduce")? = serde_json::json!([" "]);
+        let blank = render_linked_advice(Some(&serde_json::to_vec(&packet)?))?;
+        assert!(!blank.contains("Reproduce review evidence"));
+        assert!(!blank.contains("Reproduce evidence packet with"));
+        *packet
+            .get_mut("reproduce")
+            .context("fixture is missing reproduce")? = serde_json::json!(["tokmd analyze"]);
+        let good = serde_json::to_vec(&packet)?;
+        let both = render_advice_with_map(Some(&good), Some(map))?;
+        assert!(both.contains("review map or evidence packet manifest"));
+        let packet_only = render_advice_with_map(Some(&good), Some(br#"{"items":[]}"#))?;
+        assert!(packet_only.contains(
+            "Reproduce review evidence with commands listed in the linked evidence packet manifest."
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn handoff_does_not_clear_missing_or_unreadable_packet_links() -> Result<()> {
+        for bytes in [None, Some(b"{".as_slice())] {
+            let out = render_linked_advice(bytes)?;
+            assert!(!out.contains("No missing, stale"));
+            assert!(out.contains("Evidence packet manifest is missing or unreadable"));
+            assert!(!out.contains("Reproduce review evidence"));
+            assert!(out.contains("Stop before claiming review evidence is usable"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn handoff_distinguishes_a_clean_packet_from_another_receipt() -> Result<()> {
+        let clean = render_packet_advice("complete", &[], &[])?;
+        assert!(clean.contains("No missing, stale"));
+        assert!(!clean.contains("Stop before claiming review evidence is usable"));
+        let mut wrong_kind = evidence_manifest("complete", &[], &[]);
+        *wrong_kind
+            .get_mut("schema")
+            .context("fixture is missing schema")? = "tokmd.doc_artifacts_check.v1".into();
+        for other in [
+            wrong_kind,
+            serde_json::json!({}),
+            serde_json::json!({"schema":"tokmd.doc_artifacts_check.v1", "ok": true}),
+            evidence_manifest("unknown", &[], &[]),
+        ] {
+            let out = render_linked_advice(Some(&serde_json::to_vec(&other)?))?;
+            assert!(out.contains("invalid evidence packet"));
+            assert!(!out.contains("No missing, stale"));
+            assert!(out.contains("Stop before claiming review evidence is usable"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn handoff_preserves_diagnostics_in_a_malformed_packet() -> Result<()> {
+        let warnings = (1..=6).map(unsupported_warning).collect::<Vec<_>>();
+        let mut packet = evidence_manifest("complete", &warnings, &[]);
+        *packet
+            .get_mut("errors")
+            .context("fixture is missing errors")? = serde_json::json!([false, "read failed"]);
+        *packet
+            .get_mut("reproduce")
+            .context("fixture is missing reproduce")? = serde_json::json!(["unverified command"]);
+        let out = render_linked_advice(Some(&serde_json::to_vec(&packet)?))?;
+        assert!(out.contains("invalid evidence packet"));
+        assert!(out.contains("Evidence packet error: read failed"));
+        assert!(out.contains(&unsupported_warning(6)));
+        assert!(!out.contains("unverified command"));
+        assert!(!out.contains("Reproduce review evidence"));
+        assert!(out.contains("Stop before claiming review evidence is usable"));
+        Ok(())
+    }
+
+    fn unsupported_warning(n: usize) -> String {
+        format!(
+            "syntax_json warning: src/file-{n}.txt: unsupported_language: no locked Tree-sitter parser for file extension"
+        )
+    }
+
+    #[test]
+    fn handoff_limits_repeated_parser_warnings_and_links_the_full_list() -> Result<()> {
+        let mut warnings = (1..=939).map(unsupported_warning).collect::<Vec<_>>();
+        warnings.insert(1, "syntax_json status is partial".into());
+        warnings.push("complexity scan bounded".into());
+        let out = render_packet_advice("partial", &warnings, &[])?;
+        assert_eq!(out.matches("- Evidence packet warning: ").count(), 7);
+        for n in 1..=5 {
+            assert!(out.contains(&unsupported_warning(n)));
+        }
+        assert!(!out.contains(&unsupported_warning(6)));
+        assert!(!out.contains(&unsupported_warning(939)));
+        assert!(out.contains("934 more unsupported-language warnings"));
+        assert!(out.contains("evidence-packet-links.json"));
+        assert!(out.contains("syntax_json status is partial"));
+        assert!(out.contains("complexity scan bounded"));
+        assert!(out.contains("Evidence packet status is partial"));
+        assert!(out.contains("Stop before claiming complete review evidence"));
+        Ok(())
+    }
+
+    #[test]
+    fn handoff_preserves_small_warning_lists_in_order() -> Result<()> {
+        let warnings = (1..=5).map(unsupported_warning).collect::<Vec<_>>();
+        let out = render_packet_advice("complete", &warnings, &[])?;
+        let displayed: Vec<_> = out
+            .lines()
+            .filter_map(|line| line.strip_prefix("- Evidence packet warning: "))
+            .collect();
+        assert_eq!(displayed, warnings);
+        assert!(!out.contains("evidence-packet-links.json"));
+        assert!(out.contains("Stop before claiming complete review evidence"));
+        Ok(())
+    }
+
+    #[test]
+    fn handoff_keeps_other_reasons_malformed_warnings_and_all_errors() -> Result<()> {
+        let mut warnings = (1..=6).map(unsupported_warning).collect::<Vec<_>>();
+        let distinct = [
+            "syntax_json warning: src/x.cc: unsupported_language: different reason",
+            "syntax_json warning: y.rs: parse_degraded: Tree-sitter parsed with syntax errors",
+            "syntax_json warning: : unsupported_language: no locked Tree-sitter parser for file extension",
+            "syntax_json warning: 90: notes.md: unsupported_language: no locked Tree-sitter parser for file extension",
+            "syntax_json warning: 91\tname.md: unsupported_language: no locked Tree-sitter parser for file extension",
+            "syntax_json warning: z: other: unsupported_language: no locked Tree-sitter parser for file extension",
+            "other warning: x: unsupported_language: no locked Tree-sitter parser for file extension",
+        ];
+        warnings.extend(distinct.map(String::from));
+        let error = unsupported_warning(99);
+        let out = render_packet_advice("failed", &warnings, &[&error, "missing manifest"])?;
+        for warning in distinct {
+            assert!(out.contains(&format!("- Evidence packet warning: {warning}\n")));
+        }
+        assert!(out.contains(
+            "1 more unsupported-language warning omitted here (showing 5 of 6 standard messages)."
+        ));
+        assert!(out.contains(&format!("- Evidence packet error: {error}\n")));
+        assert!(out.contains("- Evidence packet error: missing manifest"));
+        assert!(out.contains("Evidence packet status is failed"));
+        assert!(out.contains("Stop before claiming review evidence is usable"));
+        Ok(())
+    }
 
     fn render_required_fixture(
         dir: &Path,

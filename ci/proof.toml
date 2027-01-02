@@ -3130,6 +3130,7 @@ paths = [
   "crates/tokmd/src/commands/context.rs",
   "crates/tokmd/src/commands/handoff.rs",
   "crates/tokmd/src/commands/handoff/**",
+  "crates/tokmd/schemas/evidence-packet.schema.json",
   "crates/tokmd/tests/context*.rs",
   "crates/tokmd/tests/context_destinations/**",
   "crates/tokmd/tests/deep_context_handoff_w51.rs",
