@@ -2180,7 +2180,8 @@ jobs:
         id: phase_budget_2
         if: ${{ steps.job_budget.outcome == 'success' }}
         shell: bash
-        run: python scripts/ci_budget.py allowance --reserve-seconds 0 --max-minutes 20
+        # Keep one upload minute and finalization time through toolchain, scope and install.
+        run: python scripts/ci_budget.py allowance --reserve-seconds 90 --max-minutes 20
 
       - uses: dtolnay/rust-toolchain@stable
         if: ${{ steps.phase_budget_2.outcome == 'success' }}
@@ -2190,22 +2191,11 @@ jobs:
         id: phase_budget_3
         if: ${{ steps.job_budget.outcome == 'success' }}
         shell: bash
-        run: python scripts/ci_budget.py allowance --reserve-seconds 0 --max-minutes 20
-
-      - name: Install cargo-mutants
-        if: ${{ steps.phase_budget_3.outcome == 'success' }}
-        timeout-minutes: ${{ fromJSON(steps.phase_budget_3.outputs.minutes || '1') }}
-        run: cargo install cargo-mutants --version 26.1.2 --locked
-
-      - name: Allocate phase 4 budget
-        id: phase_budget_4
-        if: ${{ steps.job_budget.outcome == 'success' }}
-        shell: bash
-        run: python scripts/ci_budget.py allowance --reserve-seconds 0 --max-minutes 20
+        run: python scripts/ci_budget.py allowance --reserve-seconds 90 --max-minutes 20
 
       - name: Get changed Rust files
-        if: ${{ steps.phase_budget_4.outcome == 'success' }}
-        timeout-minutes: ${{ fromJSON(steps.phase_budget_4.outputs.minutes || '1') }}
+        if: ${{ steps.phase_budget_3.outcome == 'success' }}
+        timeout-minutes: ${{ fromJSON(steps.phase_budget_3.outputs.minutes || '1') }}
         id: changed
         env:
           PUSH_BEFORE: ${{ github.event.before || '' }}
@@ -2237,6 +2227,17 @@ jobs:
             --json-output target/mutation/mutation-scope.json \
             --github-output "$GITHUB_OUTPUT"
 
+      - name: Allocate phase 4 budget
+        id: phase_budget_4
+        if: ${{ (steps.changed.outputs.count != '0') && steps.job_budget.outcome == 'success' }}
+        shell: bash
+        run: python scripts/ci_budget.py allowance --reserve-seconds 90 --max-minutes 20
+
+      - name: Install cargo-mutants
+        if: ${{ (steps.changed.outputs.count != '0') && steps.phase_budget_4.outcome == 'success' }}
+        timeout-minutes: ${{ fromJSON(steps.phase_budget_4.outputs.minutes || '1') }}
+        run: cargo install cargo-mutants --version 26.1.2 --locked
+
       - name: Allocate phase 5 budget
         id: phase_budget_5
         if: ${{ (steps.changed.outputs.count != '0') && steps.job_budget.outcome == 'success' }}
@@ -2246,6 +2247,8 @@ jobs:
       - name: Mutation Testing
         timeout-minutes: ${{ fromJSON(steps.phase_budget_5.outputs.minutes || '1') }}
         if: ${{ (steps.changed.outputs.count != '0') && steps.phase_budget_5.outcome == 'success' }}
+        # Stop the producer before the last upload minute and final source check.
+        shell: python3 scripts/ci_budget.py run --marker target/mutation/command-budget --reserve-seconds 90 -- bash --noprofile --norc -e -o pipefail "{0}"
         env:
           CI: true
           MUTATION_BASE_REF: ${{ steps.changed.outputs.base_ref }}
@@ -2326,7 +2329,8 @@ jobs:
         id: phase_budget_8
         if: ${{ ((always()) && steps.job_budget.outcome == 'success') && steps.job_budget.outcome == 'success' }}
         shell: bash
-        run: python scripts/ci_budget.py allowance --reserve-seconds 0 --max-minutes 20
+        # The final source and budget checks must follow the artifact action.
+        run: python scripts/ci_budget.py allowance --reserve-seconds 15 --max-minutes 20
 
       - name: Upload mutants report
         timeout-minutes: ${{ fromJSON(steps.phase_budget_8.outputs.minutes || '1') }}
@@ -2337,6 +2341,7 @@ jobs:
           path: |
             target/mutation/mutation-scope.json
             target/mutation/mutants-summary.json
+            target/mutation/command-budget.json
             target/mutation/runs/
             all_changed_files.txt
             changed_files.txt
