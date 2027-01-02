@@ -16,22 +16,20 @@ use tokmd_git::{
 
 // -- Helpers --
 
-fn init_repo(dir: &Path) {
-    git_in(dir).args(["init", "-b", "main"]).output().unwrap();
+fn init_repo(dir: &Path) -> anyhow::Result<()> {
+    git_in(dir).args(["init", "-b", "main"]).output()?;
     git_in(dir)
         .args(["config", "user.email", "test@test.com"])
-        .output()
-        .unwrap();
-    git_in(dir)
-        .args(["config", "user.name", "Test"])
-        .output()
-        .unwrap();
+        .output()?;
+    git_in(dir).args(["config", "user.name", "Test"]).output()?;
+    Ok(())
 }
 
-fn commit_file(dir: &Path, name: &str, content: &str, msg: &str) {
-    std::fs::write(dir.join(name), content).unwrap();
-    git_in(dir).args(["add", "."]).output().unwrap();
-    git_in(dir).args(["commit", "-m", msg]).output().unwrap();
+fn commit_file(dir: &Path, name: &str, content: &str, msg: &str) -> anyhow::Result<()> {
+    std::fs::write(dir.join(name), content)?;
+    git_in(dir).args(["add", "."]).output()?;
+    git_in(dir).args(["commit", "-m", msg]).output()?;
+    Ok(())
 }
 
 // -- GitRangeMode --
@@ -230,34 +228,35 @@ fn intent_deterministic() {
 // -- collect_history (requires git) --
 
 #[test]
-fn collect_history_single_commit() {
+fn collect_history_single_commit() -> anyhow::Result<()> {
     if !git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    init_repo(dir.path());
-    commit_file(dir.path(), "a.txt", "hello", "init: first commit");
+    let dir = tempfile::tempdir()?;
+    init_repo(dir.path())?;
+    commit_file(dir.path(), "a.txt", "hello", "init: first commit")?;
 
-    let commits = collect_history(dir.path(), None, None).unwrap();
+    let commits = collect_history(dir.path(), None, None)?;
     assert_eq!(commits.len(), 1);
     assert_eq!(commits[0].subject, "init: first commit");
     assert!(!commits[0].files.is_empty());
+    Ok(())
 }
 
 #[test]
-fn collect_history_respects_max_commits() {
+fn collect_history_respects_max_commits() -> anyhow::Result<()> {
     if !git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    init_repo(dir.path());
+    let dir = tempfile::tempdir()?;
+    init_repo(dir.path())?;
     for i in 0..5 {
         commit_file(
             dir.path(),
             &format!("f{i}.txt"),
             "x",
             &format!("commit {i}"),
-        );
+        )?;
     }
 
     // When max_commits is set, the pipe may close early causing git log
@@ -265,109 +264,114 @@ fn collect_history_respects_max_commits() {
     if let Ok(commits) = collect_history(dir.path(), Some(2), None) {
         assert!(commits.len() <= 2, "got {} commits", commits.len())
     }
+    Ok(())
 }
 
 #[test]
-fn collect_history_respects_max_commit_files() {
+fn collect_history_respects_max_commit_files() -> anyhow::Result<()> {
     if !git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    init_repo(dir.path());
+    let dir = tempfile::tempdir()?;
+    init_repo(dir.path())?;
 
     for i in 0..10 {
-        std::fs::write(dir.path().join(format!("file{i}.txt")), "content").unwrap();
+        std::fs::write(dir.path().join(format!("file{i}.txt")), "content")?;
     }
-    git_in(dir.path()).args(["add", "."]).output().unwrap();
+    git_in(dir.path()).args(["add", "."]).output()?;
     git_in(dir.path())
         .args(["commit", "-m", "bulk add"])
-        .output()
-        .unwrap();
+        .output()?;
 
-    let commits = collect_history(dir.path(), None, Some(3)).unwrap();
+    let commits = collect_history(dir.path(), None, Some(3))?;
     assert!(!commits.is_empty());
     for c in &commits {
         assert!(c.files.len() <= 3, "commit has {} files", c.files.len());
     }
+    Ok(())
 }
 
 #[test]
-fn collect_history_empty_repo_returns_empty() {
+fn collect_history_empty_repo_returns_empty() -> anyhow::Result<()> {
     if !git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    git_in(dir.path()).args(["init"]).output().unwrap();
+    let dir = tempfile::tempdir()?;
+    git_in(dir.path()).args(["init"]).output()?;
 
     let result = collect_history(dir.path(), None, None);
     if let Ok(commits) = result {
         assert!(commits.is_empty())
     }
+    Ok(())
 }
 
 // -- rev_exists (requires git) --
 
 #[test]
-fn rev_exists_head_after_commit() {
+fn rev_exists_head_after_commit() -> anyhow::Result<()> {
     if !git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    init_repo(dir.path());
-    commit_file(dir.path(), "f.txt", "a", "init");
+    let dir = tempfile::tempdir()?;
+    init_repo(dir.path())?;
+    commit_file(dir.path(), "f.txt", "a", "init")?;
 
     assert!(rev_exists(dir.path(), "HEAD"));
     assert!(rev_exists(dir.path(), "main"));
     assert!(!rev_exists(dir.path(), "nonexistent-ref-xyz"));
+    Ok(())
 }
 
 // -- repo_root (requires git) --
 
 #[test]
-fn repo_root_returns_path_for_valid_repo() {
+fn repo_root_returns_path_for_valid_repo() -> anyhow::Result<()> {
     if !git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    init_repo(dir.path());
-    commit_file(dir.path(), "f.txt", "a", "init");
+    let dir = tempfile::tempdir()?;
+    init_repo(dir.path())?;
+    commit_file(dir.path(), "f.txt", "a", "init")?;
 
     let root = repo_root(dir.path());
     assert!(root.is_some());
+    Ok(())
 }
 
 #[test]
-fn repo_root_returns_none_for_non_repo() {
+fn repo_root_returns_none_for_non_repo() -> anyhow::Result<()> {
     if !git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir()?;
     assert!(repo_root(dir.path()).is_none());
+    Ok(())
 }
 
 // -- get_added_lines (requires git) --
 
 #[test]
-fn get_added_lines_detects_new_content() {
+fn get_added_lines_detects_new_content() -> anyhow::Result<()> {
     if !git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    init_repo(dir.path());
-    commit_file(dir.path(), "a.txt", "line1\n", "first");
+    let dir = tempfile::tempdir()?;
+    init_repo(dir.path())?;
+    commit_file(dir.path(), "a.txt", "line1\n", "first")?;
 
     let base = String::from_utf8_lossy(
         &git_in(dir.path())
             .args(["rev-parse", "HEAD"])
-            .output()
-            .unwrap()
+            .output()?
             .stdout,
     )
     .trim()
     .to_string();
 
-    commit_file(dir.path(), "a.txt", "line1\nline2\nline3\n", "second");
+    commit_file(dir.path(), "a.txt", "line1\nline2\nline3\n", "second")?;
 
-    let added = get_added_lines(dir.path(), &base, "HEAD", GitRangeMode::TwoDot).unwrap();
+    let added = get_added_lines(dir.path(), &base, "HEAD", GitRangeMode::TwoDot)?;
     assert!(!added.is_empty(), "Should detect added lines");
+    Ok(())
 }

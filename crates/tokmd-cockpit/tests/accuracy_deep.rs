@@ -6,6 +6,7 @@
 //! complexity, boundary values), sparkline patterns (zeros, ascending,
 //! descending, spiky, NaN/Inf), and trend computation edge cases.
 
+use anyhow::Context;
 use tokmd_cockpit::*;
 
 // ---------------------------------------------------------------------------
@@ -300,7 +301,7 @@ fn evidence_diff_coverage_gate_fail_low_coverage() {
 }
 
 #[test]
-fn evidence_contract_gate_semver_fail() {
+fn evidence_contract_gate_semver_fail() -> anyhow::Result<()> {
     let gate = ContractDiffGate {
         meta: make_gate_meta(GateStatus::Fail),
         semver: Some(SemverSubGate {
@@ -318,11 +319,19 @@ fn evidence_contract_gate_semver_fail() {
     assert_eq!(gate.meta.status, GateStatus::Fail);
     assert_eq!(gate.failures, 1);
     assert!(gate.semver.is_some());
-    assert_eq!(gate.semver.as_ref().unwrap().breaking_changes.len(), 1);
+    assert_eq!(
+        gate.semver
+            .as_ref()
+            .context("missing semver")?
+            .breaking_changes
+            .len(),
+        1
+    );
+    Ok(())
 }
 
 #[test]
-fn evidence_contract_gate_cli_pass() {
+fn evidence_contract_gate_cli_pass() -> anyhow::Result<()> {
     let gate = ContractDiffGate {
         meta: make_gate_meta(GateStatus::Pass),
         semver: None,
@@ -335,7 +344,11 @@ fn evidence_contract_gate_cli_pass() {
     };
     assert_eq!(gate.meta.status, GateStatus::Pass);
     assert!(gate.cli.is_some());
-    assert_eq!(gate.cli.as_ref().unwrap().status, GateStatus::Pass);
+    assert_eq!(
+        gate.cli.as_ref().context("missing cli")?.status,
+        GateStatus::Pass
+    );
+    Ok(())
 }
 
 #[test]
@@ -429,7 +442,7 @@ fn evidence_determinism_gate_warn_hash_mismatch() {
 }
 
 #[test]
-fn evidence_overall_all_pass_serde_roundtrip() {
+fn evidence_overall_all_pass_serde_roundtrip() -> anyhow::Result<()> {
     let evidence = Evidence {
         overall_status: GateStatus::Pass,
         mutation: make_mutation_gate(GateStatus::Pass),
@@ -452,15 +465,16 @@ fn evidence_overall_all_pass_serde_roundtrip() {
             threshold_exceeded: false,
         }),
     };
-    let json = serde_json::to_string(&evidence).unwrap();
-    let back: Evidence = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&evidence)?;
+    let back: Evidence = serde_json::from_str(&json)?;
     assert_eq!(back.overall_status, GateStatus::Pass);
     assert!(back.diff_coverage.is_some());
     assert!(back.complexity.is_some());
+    Ok(())
 }
 
 #[test]
-fn evidence_overall_some_fail_serde_roundtrip() {
+fn evidence_overall_some_fail_serde_roundtrip() -> anyhow::Result<()> {
     let evidence = Evidence {
         overall_status: GateStatus::Fail,
         mutation: make_mutation_gate(GateStatus::Fail),
@@ -476,14 +490,15 @@ fn evidence_overall_some_fail_serde_roundtrip() {
         determinism: None,
         complexity: None,
     };
-    let json = serde_json::to_string(&evidence).unwrap();
-    let back: Evidence = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&evidence)?;
+    let back: Evidence = serde_json::from_str(&json)?;
     assert_eq!(back.overall_status, GateStatus::Fail);
     assert_eq!(back.mutation.meta.status, GateStatus::Fail);
+    Ok(())
 }
 
 #[test]
-fn evidence_all_fail_overall_fail() {
+fn evidence_all_fail_overall_fail() -> anyhow::Result<()> {
     let evidence = Evidence {
         overall_status: GateStatus::Fail,
         mutation: make_mutation_gate(GateStatus::Fail),
@@ -511,13 +526,19 @@ fn evidence_all_fail_overall_fail() {
     assert_eq!(evidence.overall_status, GateStatus::Fail);
     assert_eq!(evidence.mutation.meta.status, GateStatus::Fail);
     assert_eq!(
-        evidence.diff_coverage.as_ref().unwrap().meta.status,
+        evidence
+            .diff_coverage
+            .as_ref()
+            .context("missing diff coverage")?
+            .meta
+            .status,
         GateStatus::Fail,
     );
+    Ok(())
 }
 
 #[test]
-fn evidence_missing_optional_gates_skipped() {
+fn evidence_missing_optional_gates_skipped() -> anyhow::Result<()> {
     let evidence = Evidence {
         overall_status: GateStatus::Pass,
         mutation: make_mutation_gate(GateStatus::Pass),
@@ -534,9 +555,10 @@ fn evidence_missing_optional_gates_skipped() {
     assert!(evidence.determinism.is_none());
     assert!(evidence.complexity.is_none());
     // JSON should omit optional fields
-    let json = serde_json::to_string(&evidence).unwrap();
+    let json = serde_json::to_string(&evidence)?;
     assert!(!json.contains("diff_coverage"));
     assert!(!json.contains("supply_chain"));
+    Ok(())
 }
 
 #[test]
@@ -554,7 +576,7 @@ fn evidence_scope_coverage_partial_ratio() {
 }
 
 #[test]
-fn evidence_commit_match_variants() {
+fn evidence_commit_match_variants() -> anyhow::Result<()> {
     assert_ne!(CommitMatch::Exact, CommitMatch::Stale);
     assert_ne!(CommitMatch::Partial, CommitMatch::Unknown);
     // Serde roundtrip
@@ -564,23 +586,25 @@ fn evidence_commit_match_variants() {
         CommitMatch::Stale,
         CommitMatch::Unknown,
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: CommitMatch = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: CommitMatch = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn evidence_source_variants_serde() {
+fn evidence_source_variants_serde() -> anyhow::Result<()> {
     for variant in [
         EvidenceSource::CiArtifact,
         EvidenceSource::Cached,
         EvidenceSource::RanLocal,
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: EvidenceSource = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: EvidenceSource = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -792,7 +816,7 @@ fn review_plan_reason_contains_line_count() {
 }
 
 #[test]
-fn review_plan_hotspot_files_get_risk() {
+fn review_plan_hotspot_files_get_risk() -> anyhow::Result<()> {
     // Files >300 lines become hotspots in risk
     let stats = vec![
         stat("src/core.rs", 200, 200), // 400 → hotspot
@@ -804,8 +828,12 @@ fn review_plan_hotspot_files_get_risk() {
     assert_eq!(risk.hotspots_touched[0], "src/core.rs");
     // Plan should list the hotspot file as priority 1
     let plan = generate_review_plan(&stats, &no_contracts());
-    let core_item = plan.iter().find(|i| i.path == "src/core.rs").unwrap();
+    let core_item = plan
+        .iter()
+        .find(|i| i.path == "src/core.rs")
+        .context("missing src/core.rs review item")?;
     assert_eq!(core_item.priority, 1);
+    Ok(())
 }
 
 #[test]
@@ -938,7 +966,7 @@ fn complexity_trend_no_complexity_gates() {
 }
 
 #[test]
-fn complexity_trend_degrading_with_gates() {
+fn complexity_trend_degrading_with_gates() -> anyhow::Result<()> {
     let stats = vec![stat("src/main.rs", 10, 5)];
     let current_gate = ComplexityGate {
         meta: make_gate_meta(GateStatus::Warn),
@@ -967,11 +995,17 @@ fn complexity_trend_degrading_with_gates() {
     let indicator = compute_complexity_trend(&current, &baseline);
     assert_eq!(indicator.direction, TrendDirection::Degrading);
     assert_eq!(indicator.summary, "Complexity increased");
-    assert!(indicator.avg_cyclomatic_delta.unwrap() > 0.0);
+    assert!(
+        indicator
+            .avg_cyclomatic_delta
+            .context("missing avg cyclomatic delta")?
+            > 0.0
+    );
+    Ok(())
 }
 
 #[test]
-fn complexity_trend_improving_with_gates() {
+fn complexity_trend_improving_with_gates() -> anyhow::Result<()> {
     let stats = vec![stat("src/main.rs", 10, 5)];
     let current_gate = ComplexityGate {
         meta: make_gate_meta(GateStatus::Pass),
@@ -1000,35 +1034,42 @@ fn complexity_trend_improving_with_gates() {
     let indicator = compute_complexity_trend(&current, &baseline);
     assert_eq!(indicator.direction, TrendDirection::Improving);
     assert_eq!(indicator.summary, "Complexity decreased");
-    assert!(indicator.avg_cyclomatic_delta.unwrap() < 0.0);
+    assert!(
+        indicator
+            .avg_cyclomatic_delta
+            .context("missing avg cyclomatic delta")?
+            < 0.0
+    );
+    Ok(())
 }
 
 #[test]
-fn trend_load_cockpit_receipt_as_baseline() {
+fn trend_load_cockpit_receipt_as_baseline() -> anyhow::Result<()> {
     // A cockpit receipt used as baseline should not crash determinism gate
     let stats = vec![stat("src/main.rs", 10, 5)];
     let receipt = make_receipt_with_evidence(
         &stats,
         make_evidence(GateStatus::Pass, GateStatus::Pass, None),
     );
-    let tmp = tempfile::NamedTempFile::new().unwrap();
-    let json = serde_json::to_string_pretty(&receipt).unwrap();
-    std::fs::write(tmp.path(), &json).unwrap();
-    let trend = load_and_compute_trend(tmp.path(), &receipt).unwrap();
+    let tmp = tempfile::NamedTempFile::new()?;
+    let json = serde_json::to_string_pretty(&receipt)?;
+    std::fs::write(tmp.path(), &json)?;
+    let trend = load_and_compute_trend(tmp.path(), &receipt)?;
     assert!(trend.baseline_available);
     assert!(trend.health.is_some());
     assert!(trend.risk.is_some());
+    Ok(())
 }
 
 #[test]
-fn trend_load_nonexistent_baseline_graceful() {
+fn trend_load_nonexistent_baseline_graceful() -> anyhow::Result<()> {
     let stats = vec![stat("src/main.rs", 10, 5)];
     let receipt = make_receipt_with_evidence(
         &stats,
         make_evidence(GateStatus::Pass, GateStatus::Pass, None),
     );
     let trend =
-        load_and_compute_trend(std::path::Path::new("/nonexistent/baseline.json"), &receipt)
-            .unwrap();
+        load_and_compute_trend(std::path::Path::new("/nonexistent/baseline.json"), &receipt)?;
     assert!(!trend.baseline_available);
+    Ok(())
 }

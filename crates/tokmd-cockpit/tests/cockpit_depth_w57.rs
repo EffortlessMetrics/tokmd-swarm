@@ -442,10 +442,10 @@ fn contracts_deterministic() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn cockpit_receipt_serde_roundtrip() {
+fn cockpit_receipt_serde_roundtrip() -> anyhow::Result<()> {
     let receipt = make_minimal_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let parsed: CockpitReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let parsed: CockpitReceipt = serde_json::from_str(&json)?;
     assert_eq!(parsed.schema_version, receipt.schema_version);
     assert_eq!(parsed.mode, receipt.mode);
     assert_eq!(parsed.base_ref, receipt.base_ref);
@@ -455,19 +455,21 @@ fn cockpit_receipt_serde_roundtrip() {
         receipt.change_surface.commits
     );
     assert_eq!(parsed.risk.score, receipt.risk.score);
+    Ok(())
 }
 
 #[test]
-fn evidence_serde_roundtrip() {
+fn evidence_serde_roundtrip() -> anyhow::Result<()> {
     let ev = make_evidence_all_pass();
-    let json = serde_json::to_string(&ev).unwrap();
-    let parsed: Evidence = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&ev)?;
+    let parsed: Evidence = serde_json::from_str(&json)?;
     assert_eq!(parsed.overall_status, GateStatus::Pass);
     assert_eq!(parsed.mutation.killed, 10);
+    Ok(())
 }
 
 #[test]
-fn gate_status_serde_variants() {
+fn gate_status_serde_variants() -> anyhow::Result<()> {
     for status in &[
         GateStatus::Pass,
         GateStatus::Warn,
@@ -475,51 +477,55 @@ fn gate_status_serde_variants() {
         GateStatus::Skipped,
         GateStatus::Pending,
     ] {
-        let json = serde_json::to_value(status).unwrap();
-        let parsed: GateStatus = serde_json::from_value(json).unwrap();
+        let json = serde_json::to_value(status)?;
+        let parsed: GateStatus = serde_json::from_value(json)?;
         assert_eq!(&parsed, status);
     }
+    Ok(())
 }
 
 #[test]
-fn trend_direction_serde_variants() {
+fn trend_direction_serde_variants() -> anyhow::Result<()> {
     for dir in &[
         TrendDirection::Improving,
         TrendDirection::Stable,
         TrendDirection::Degrading,
     ] {
-        let json = serde_json::to_value(dir).unwrap();
-        let parsed: TrendDirection = serde_json::from_value(json).unwrap();
+        let json = serde_json::to_value(dir)?;
+        let parsed: TrendDirection = serde_json::from_value(json)?;
         assert_eq!(&parsed, dir);
     }
+    Ok(())
 }
 
 #[test]
-fn risk_level_serde_variants() {
+fn risk_level_serde_variants() -> anyhow::Result<()> {
     for level in &[
         RiskLevel::Low,
         RiskLevel::Medium,
         RiskLevel::High,
         RiskLevel::Critical,
     ] {
-        let json = serde_json::to_value(level).unwrap();
-        let parsed: RiskLevel = serde_json::from_value(json).unwrap();
+        let json = serde_json::to_value(level)?;
+        let parsed: RiskLevel = serde_json::from_value(json)?;
         assert_eq!(&parsed, level);
     }
+    Ok(())
 }
 
 #[test]
-fn complexity_indicator_serde_variants() {
+fn complexity_indicator_serde_variants() -> anyhow::Result<()> {
     for ci in &[
         ComplexityIndicator::Low,
         ComplexityIndicator::Medium,
         ComplexityIndicator::High,
         ComplexityIndicator::Critical,
     ] {
-        let json = serde_json::to_value(ci).unwrap();
-        let parsed: ComplexityIndicator = serde_json::from_value(json).unwrap();
+        let json = serde_json::to_value(ci)?;
+        let parsed: ComplexityIndicator = serde_json::from_value(json)?;
         assert_eq!(&parsed, ci);
     }
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -527,11 +533,12 @@ fn complexity_indicator_serde_variants() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn receipt_no_trend() {
+fn receipt_no_trend() -> anyhow::Result<()> {
     let receipt = make_minimal_receipt();
     assert!(receipt.trend.is_none());
-    let json = serde_json::to_string(&receipt).unwrap();
+    let json = serde_json::to_string(&receipt)?;
     assert!(!json.contains("\"trend\""));
+    Ok(())
 }
 
 #[test]
@@ -545,7 +552,7 @@ fn evidence_no_optional_gates() {
 }
 
 #[test]
-fn receipt_with_all_optional_evidence_roundtrips() {
+fn receipt_with_all_optional_evidence_roundtrips() -> anyhow::Result<()> {
     let mut receipt = make_minimal_receipt();
     receipt.evidence.complexity = Some(ComplexityGate {
         meta: make_gate_meta(GateStatus::Pass),
@@ -563,10 +570,11 @@ fn receipt_with_all_optional_evidence_roundtrips() {
         differences: vec![],
     });
 
-    let json = serde_json::to_string(&receipt).unwrap();
-    let parsed: CockpitReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let parsed: CockpitReceipt = serde_json::from_str(&json)?;
     assert!(parsed.evidence.complexity.is_some());
     assert!(parsed.evidence.determinism.is_some());
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════

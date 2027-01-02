@@ -22,7 +22,7 @@ mod tests {
     use super::EffortResults;
 
     #[test]
-    fn effort_results_roundtrip_preserves_bounds() {
+    fn effort_results_roundtrip_preserves_bounds() -> Result<(), Box<dyn std::error::Error>> {
         let results = EffortResults {
             effort_pm_p50: 10.0,
             schedule_months_p50: 4.0,
@@ -35,11 +35,12 @@ mod tests {
             staff_p80: 3.0,
         };
 
-        let json = serde_json::to_string(&results).unwrap();
-        let back: EffortResults = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&results)?;
+        let back: EffortResults = serde_json::from_str(&json)?;
 
         assert_eq!(back.effort_pm_low, 7.0);
         assert_eq!(back.effort_pm_p50, 10.0);
         assert_eq!(back.effort_pm_p80, 15.0);
+        Ok(())
     }
 }

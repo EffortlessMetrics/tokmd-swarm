@@ -640,10 +640,11 @@ fn push_landmark(
 #[cfg(test)]
 mod tests {
     use super::{RustLandmarkKind, extract_rust_facts, parse_rust_landmarks};
+    use anyhow::Context;
     use tree_sitter::Parser;
 
     #[test]
-    fn parses_top_level_and_impl_function_landmarks() {
+    fn parses_top_level_and_impl_function_landmarks() -> anyhow::Result<()> {
         let source = r#"
 fn top_level() {}
 
@@ -654,7 +655,7 @@ impl Widget {
 async fn compute() {}
 "#;
 
-        let shadow = parse_rust_landmarks(source).expect("Rust source should parse");
+        let shadow = parse_rust_landmarks(source).context("Rust source should parse")?;
 
         assert!(!shadow.has_error);
         assert_eq!(
@@ -675,32 +676,36 @@ async fn compute() {}
                 .windows(2)
                 .all(|pair| pair[0].start_byte < pair[1].start_byte)
         );
+        Ok(())
     }
 
     #[test]
-    fn reports_parse_errors_without_dropping_valid_landmarks() {
+    fn reports_parse_errors_without_dropping_valid_landmarks() -> anyhow::Result<()> {
         let source = "fn ok() {}\nfn broken(";
 
-        let shadow = parse_rust_landmarks(source).expect("Tree-sitter recovers from syntax errors");
+        let shadow =
+            parse_rust_landmarks(source).context("Tree-sitter recovers from syntax errors")?;
 
         assert!(shadow.has_error);
         assert_eq!(shadow.landmarks.len(), 1);
         assert_eq!(shadow.landmarks[0].name, "ok");
+        Ok(())
     }
 
     #[test]
-    fn records_one_based_line_numbers() {
+    fn records_one_based_line_numbers() -> anyhow::Result<()> {
         let source = "\n\nfn third_line() {\n}\n";
 
-        let shadow = parse_rust_landmarks(source).expect("Rust source should parse");
+        let shadow = parse_rust_landmarks(source).context("Rust source should parse")?;
 
         assert_eq!(shadow.landmarks.len(), 1);
         assert_eq!(shadow.landmarks[0].start_line, 3);
         assert_eq!(shadow.landmarks[0].end_line, 4);
+        Ok(())
     }
 
     #[test]
-    fn parses_import_and_simple_control_flow_landmarks() {
+    fn parses_import_and_simple_control_flow_landmarks() -> anyhow::Result<()> {
         let source = r#"
 use std::{
     fs,
@@ -725,7 +730,7 @@ fn compute(value: i32) {
 }
 "#;
 
-        let shadow = parse_rust_landmarks(source).expect("Rust source should parse");
+        let shadow = parse_rust_landmarks(source).context("Rust source should parse")?;
 
         assert_eq!(
             shadow
@@ -743,10 +748,11 @@ fn compute(value: i32) {
                 (RustLandmarkKind::ControlFlow, "loop"),
             ]
         );
+        Ok(())
     }
 
     #[test]
-    fn extracts_call_expression_method_risks_from_locked_grammar() {
+    fn extracts_call_expression_method_risks_from_locked_grammar() -> anyhow::Result<()> {
         let facts = parse_facts(
             r#"
 fn main(value: Option<i32>, count: i64, index: usize) -> i32 {
@@ -759,7 +765,7 @@ fn main(value: Option<i32>, count: i64, index: usize) -> i32 {
     value.unwrap()
 }
 "#,
-        );
+        )?;
 
         let risk_kinds = facts
             .risk_seams
@@ -776,17 +782,18 @@ fn main(value: Option<i32>, count: i64, index: usize) -> i32 {
         ] {
             assert!(risk_kinds.contains(&expected), "{expected}");
         }
+        Ok(())
     }
 
     #[test]
-    fn normalizes_path_qualified_macro_names() {
+    fn normalizes_path_qualified_macro_names() -> anyhow::Result<()> {
         let facts = parse_facts(
             r#"
 fn main() {
     std::panic!("boom");
 }
 "#,
-        );
+        )?;
 
         assert!(facts.call_sites.iter().any(|call| call.callee == "panic!"));
         assert!(
@@ -795,10 +802,11 @@ fn main() {
                 .iter()
                 .any(|risk| risk.kind == "panic_macro")
         );
+        Ok(())
     }
 
     #[test]
-    fn marks_test_module_assertions_as_test_context() {
+    fn marks_test_module_assertions_as_test_context() -> anyhow::Result<()> {
         let facts = parse_facts(
             r#"
 pub fn production() {
@@ -813,29 +821,30 @@ mod tests {
     }
 }
 "#,
-        );
+        )?;
 
         let production = facts
             .risk_seams
             .iter()
             .find(|risk| risk.kind == "unwrap")
-            .expect("production unwrap seam");
+            .context("production unwrap seam")?;
         assert!(!production.test_context);
 
         let assertion = facts
             .risk_seams
             .iter()
             .find(|risk| risk.kind == "assert_macro")
-            .expect("test assertion seam");
+            .context("test assertion seam")?;
         assert!(assertion.test_context);
+        Ok(())
     }
 
-    fn parse_facts(source: &str) -> super::SyntaxFacts {
+    fn parse_facts(source: &str) -> anyhow::Result<super::SyntaxFacts> {
         let mut parser = Parser::new();
         parser
             .set_language(&tree_sitter_rust::LANGUAGE.into())
-            .expect("Rust parser should load");
-        let tree = parser.parse(source, None).expect("source should parse");
-        extract_rust_facts(tree.root_node(), source)
+            .context("Rust parser should load")?;
+        let tree = parser.parse(source, None).context("source should parse")?;
+        Ok(extract_rust_facts(tree.root_node(), source))
     }
 }

@@ -6,13 +6,14 @@
 use crate::grid::{
     DisabledFeature, PRESET_GRID, PRESET_KINDS, PresetKind, preset_plan_for, preset_plan_for_name,
 };
+use anyhow::Context;
 
 // ===========================================================================
 // All preset names are recognized
 // ===========================================================================
 
 #[test]
-fn all_preset_names_round_trip() {
+fn all_preset_names_round_trip() -> anyhow::Result<()> {
     for kind in PresetKind::all() {
         let name = kind.as_str();
         let parsed = PresetKind::from_str(name);
@@ -20,8 +21,9 @@ fn all_preset_names_round_trip() {
             parsed.is_some(),
             "PresetKind::from_str({name:?}) returned None"
         );
-        assert_eq!(parsed.unwrap(), *kind);
+        assert_eq!(parsed.context("missing parsed preset")?, *kind);
     }
+    Ok(())
 }
 
 #[test]
@@ -39,12 +41,13 @@ fn preset_plan_for_name_returns_none_for_unknown() {
 }
 
 #[test]
-fn preset_plan_for_name_matches_preset_plan_for() {
+fn preset_plan_for_name_matches_preset_plan_for() -> anyhow::Result<()> {
     for kind in PresetKind::all() {
         let by_kind = preset_plan_for(*kind);
-        let by_name = preset_plan_for_name(kind.as_str()).unwrap();
+        let by_name = preset_plan_for_name(kind.as_str()).context("missing preset plan")?;
         assert_eq!(by_kind, by_name);
     }
+    Ok(())
 }
 
 // ===========================================================================

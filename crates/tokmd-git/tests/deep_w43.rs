@@ -341,145 +341,150 @@ fn classify_intent_word_boundary_prevents_false_match() {
 // 6. collect_history + rev_exists with real git repos
 // ===========================================================================
 
-fn init_repo(dir: &std::path::Path) {
-    test_git(dir).arg("init").output().unwrap();
+fn init_repo(dir: &std::path::Path) -> anyhow::Result<()> {
+    test_git(dir).arg("init").output()?;
     test_git(dir)
         .args(["config", "user.email", "test@test.com"])
-        .output()
-        .unwrap();
+        .output()?;
     test_git(dir)
         .args(["config", "user.name", "Test User"])
-        .output()
-        .unwrap();
+        .output()?;
+    Ok(())
 }
 
-fn add_commit(dir: &std::path::Path, file: &str, content: &str, msg: &str) {
+fn add_commit(dir: &std::path::Path, file: &str, content: &str, msg: &str) -> anyhow::Result<()> {
     let path = dir.join(file);
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).unwrap();
+        std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&path, content).unwrap();
-    test_git(dir).args(["add", "."]).output().unwrap();
-    test_git(dir).args(["commit", "-m", msg]).output().unwrap();
+    std::fs::write(&path, content)?;
+    test_git(dir).args(["add", "."]).output()?;
+    test_git(dir).args(["commit", "-m", msg]).output()?;
+    Ok(())
 }
 
 #[test]
-fn collect_history_empty_repo() {
+fn collect_history_empty_repo() -> anyhow::Result<()> {
     if !tokmd_git::git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    init_repo(dir.path());
+    let dir = tempfile::tempdir()?;
+    init_repo(dir.path())?;
     // Empty repo with no commits — git log returns nothing
     let result = tokmd_git::collect_history(dir.path(), None, None);
     // On some git versions this succeeds with 0 commits, on others it fails
     if let Ok(commits) = result {
         assert!(commits.is_empty());
     }
+    Ok(())
 }
 
 #[test]
-fn collect_history_single_commit() {
+fn collect_history_single_commit() -> anyhow::Result<()> {
     if !tokmd_git::git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    init_repo(dir.path());
-    add_commit(dir.path(), "main.rs", "fn main() {}", "feat: init");
+    let dir = tempfile::tempdir()?;
+    init_repo(dir.path())?;
+    add_commit(dir.path(), "main.rs", "fn main() {}", "feat: init")?;
 
-    let commits = tokmd_git::collect_history(dir.path(), None, None).unwrap();
+    let commits = tokmd_git::collect_history(dir.path(), None, None)?;
     assert_eq!(commits.len(), 1);
     assert_eq!(commits[0].author, "test@test.com");
     assert_eq!(commits[0].subject, "feat: init");
     assert!(commits[0].files.contains(&"main.rs".to_string()));
     assert!(commits[0].hash.is_some());
     assert!(commits[0].timestamp > 0);
+    Ok(())
 }
 
 #[test]
-fn collect_history_multiple_commits_order() {
+fn collect_history_multiple_commits_order() -> anyhow::Result<()> {
     if !tokmd_git::git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    init_repo(dir.path());
-    add_commit(dir.path(), "a.rs", "1", "first");
-    add_commit(dir.path(), "b.rs", "2", "second");
-    add_commit(dir.path(), "c.rs", "3", "third");
+    let dir = tempfile::tempdir()?;
+    init_repo(dir.path())?;
+    add_commit(dir.path(), "a.rs", "1", "first")?;
+    add_commit(dir.path(), "b.rs", "2", "second")?;
+    add_commit(dir.path(), "c.rs", "3", "third")?;
 
-    let commits = tokmd_git::collect_history(dir.path(), None, None).unwrap();
+    let commits = tokmd_git::collect_history(dir.path(), None, None)?;
     assert_eq!(commits.len(), 3);
     // git log outputs newest first
     assert_eq!(commits[0].subject, "third");
     assert_eq!(commits[1].subject, "second");
     assert_eq!(commits[2].subject, "first");
+    Ok(())
 }
 
 #[test]
-fn collect_history_max_commits_limit() {
+fn collect_history_max_commits_limit() -> anyhow::Result<()> {
     if !tokmd_git::git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    init_repo(dir.path());
+    let dir = tempfile::tempdir()?;
+    init_repo(dir.path())?;
     for i in 0..5 {
         add_commit(
             dir.path(),
             &format!("f{i}.rs"),
             &format!("{i}"),
             &format!("commit {i}"),
-        );
+        )?;
     }
 
     let result = tokmd_git::collect_history(dir.path(), Some(2), None);
     if let Ok(commits) = result {
         assert!(commits.len() <= 2, "max_commits should limit to 2");
     }
+    Ok(())
 }
 
 #[test]
-fn collect_history_max_commit_files_limit() {
+fn collect_history_max_commit_files_limit() -> anyhow::Result<()> {
     if !tokmd_git::git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    init_repo(dir.path());
+    let dir = tempfile::tempdir()?;
+    init_repo(dir.path())?;
     // Create a commit with many files
     for i in 0..10 {
         let path = dir.path().join(format!("file{i}.rs"));
-        std::fs::write(&path, format!("content {i}")).unwrap();
+        std::fs::write(&path, format!("content {i}"))?;
     }
-    test_git(dir.path()).args(["add", "."]).output().unwrap();
+    test_git(dir.path()).args(["add", "."]).output()?;
     test_git(dir.path())
         .args(["commit", "-m", "many files"])
-        .output()
-        .unwrap();
+        .output()?;
 
-    let commits = tokmd_git::collect_history(dir.path(), None, Some(3)).unwrap();
+    let commits = tokmd_git::collect_history(dir.path(), None, Some(3))?;
     assert_eq!(commits.len(), 1);
     assert!(
         commits[0].files.len() <= 3,
         "max_commit_files should limit files per commit"
     );
+    Ok(())
 }
 
 #[test]
-fn collect_history_subdirectory_files() {
+fn collect_history_subdirectory_files() -> anyhow::Result<()> {
     if !tokmd_git::git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    init_repo(dir.path());
+    let dir = tempfile::tempdir()?;
+    init_repo(dir.path())?;
     add_commit(
         dir.path(),
         "src/lib.rs",
         "pub fn hello() {}",
         "feat: add lib",
-    );
+    )?;
 
-    let commits = tokmd_git::collect_history(dir.path(), None, None).unwrap();
+    let commits = tokmd_git::collect_history(dir.path(), None, None)?;
     assert_eq!(commits.len(), 1);
     assert!(commits[0].files.contains(&"src/lib.rs".to_string()));
+    Ok(())
 }
 
 // ===========================================================================
@@ -493,31 +498,34 @@ fn rev_exists_on_nonexistent_dir() {
 }
 
 #[test]
-fn rev_exists_non_repo_directory() {
-    let dir = tempfile::tempdir().unwrap();
+fn rev_exists_non_repo_directory() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     assert!(!tokmd_git::rev_exists(dir.path(), "HEAD"));
+    Ok(())
 }
 
 #[test]
-fn rev_exists_head_after_commit() {
+fn rev_exists_head_after_commit() -> anyhow::Result<()> {
     if !tokmd_git::git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    init_repo(dir.path());
-    add_commit(dir.path(), "f.txt", "x", "init");
+    let dir = tempfile::tempdir()?;
+    init_repo(dir.path())?;
+    add_commit(dir.path(), "f.txt", "x", "init")?;
     assert!(tokmd_git::rev_exists(dir.path(), "HEAD"));
+    Ok(())
 }
 
 #[test]
-fn rev_exists_bogus_ref() {
+fn rev_exists_bogus_ref() -> anyhow::Result<()> {
     if !tokmd_git::git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    init_repo(dir.path());
-    add_commit(dir.path(), "f.txt", "x", "init");
+    let dir = tempfile::tempdir()?;
+    init_repo(dir.path())?;
+    add_commit(dir.path(), "f.txt", "x", "init")?;
     assert!(!tokmd_git::rev_exists(dir.path(), "nonexistent-branch-xyz"));
+    Ok(())
 }
 
 // ===========================================================================
@@ -525,21 +533,23 @@ fn rev_exists_bogus_ref() {
 // ===========================================================================
 
 #[test]
-fn repo_root_returns_some_for_git_repo() {
+fn repo_root_returns_some_for_git_repo() -> anyhow::Result<()> {
     if !tokmd_git::git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    init_repo(dir.path());
-    add_commit(dir.path(), "f.txt", "x", "init");
+    let dir = tempfile::tempdir()?;
+    init_repo(dir.path())?;
+    add_commit(dir.path(), "f.txt", "x", "init")?;
     let root = tokmd_git::repo_root(dir.path());
     assert!(root.is_some(), "repo_root should find git repo");
+    Ok(())
 }
 
 #[test]
-fn repo_root_returns_none_for_non_repo() {
-    let dir = tempfile::tempdir().unwrap();
+fn repo_root_returns_none_for_non_repo() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     assert!(tokmd_git::repo_root(dir.path()).is_none());
+    Ok(())
 }
 
 // ===========================================================================
@@ -557,13 +567,14 @@ fn git_available_returns_bool() {
 // ===========================================================================
 
 #[test]
-fn resolve_base_ref_returns_none_for_explicit_nonexistent() {
+fn resolve_base_ref_returns_none_for_explicit_nonexistent() -> anyhow::Result<()> {
     if !tokmd_git::git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
-    init_repo(dir.path());
-    add_commit(dir.path(), "f.txt", "x", "init");
+    let dir = tempfile::tempdir()?;
+    init_repo(dir.path())?;
+    add_commit(dir.path(), "f.txt", "x", "init")?;
     // Explicit ref (not "main") that doesn't exist → None, no fallback
     assert_eq!(tokmd_git::resolve_base_ref(dir.path(), "v99.99.99"), None);
+    Ok(())
 }

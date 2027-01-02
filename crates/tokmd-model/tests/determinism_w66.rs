@@ -78,7 +78,7 @@ fn sort_file_rows(rows: &mut [FileRow]) {
 // -- 1. Lang rows: different insertion order -> same sorted output --
 
 #[test]
-fn lang_rows_insertion_order_does_not_affect_sorted_output() {
+fn lang_rows_insertion_order_does_not_affect_sorted_output() -> Result<(), serde_json::Error> {
     let mut order_a = vec![
         make_lang_row("Rust", 500),
         make_lang_row("Python", 300),
@@ -97,17 +97,18 @@ fn lang_rows_insertion_order_does_not_affect_sorted_output() {
     sort_lang_rows(&mut order_a);
     sort_lang_rows(&mut order_b);
     sort_lang_rows(&mut order_c);
-    let json_a = serde_json::to_string(&order_a).unwrap();
-    let json_b = serde_json::to_string(&order_b).unwrap();
-    let json_c = serde_json::to_string(&order_c).unwrap();
+    let json_a = serde_json::to_string(&order_a)?;
+    let json_b = serde_json::to_string(&order_b)?;
+    let json_c = serde_json::to_string(&order_c)?;
     assert_eq!(json_a, json_b);
     assert_eq!(json_b, json_c);
+    Ok(())
 }
 
 // -- 2. Module rows: different insertion order -> same sorted output --
 
 #[test]
-fn module_rows_insertion_order_does_not_affect_sorted_output() {
+fn module_rows_insertion_order_does_not_affect_sorted_output() -> Result<(), serde_json::Error> {
     let mut order_a = vec![
         make_module_row("crates/tokmd", 800),
         make_module_row("src", 200),
@@ -120,15 +121,16 @@ fn module_rows_insertion_order_does_not_affect_sorted_output() {
     ];
     sort_module_rows(&mut order_a);
     sort_module_rows(&mut order_b);
-    let json_a = serde_json::to_string(&order_a).unwrap();
-    let json_b = serde_json::to_string(&order_b).unwrap();
+    let json_a = serde_json::to_string(&order_a)?;
+    let json_b = serde_json::to_string(&order_b)?;
     assert_eq!(json_a, json_b);
+    Ok(())
 }
 
 // -- 3. File rows: different insertion order -> same sorted output --
 
 #[test]
-fn file_rows_insertion_order_does_not_affect_sorted_output() {
+fn file_rows_insertion_order_does_not_affect_sorted_output() -> Result<(), serde_json::Error> {
     let mut order_a = vec![
         make_file_row("src/main.rs", "Rust", "src", 120),
         make_file_row("src/lib.rs", "Rust", "src", 80),
@@ -141,9 +143,10 @@ fn file_rows_insertion_order_does_not_affect_sorted_output() {
     ];
     sort_file_rows(&mut order_a);
     sort_file_rows(&mut order_b);
-    let json_a = serde_json::to_string(&order_a).unwrap();
-    let json_b = serde_json::to_string(&order_b).unwrap();
+    let json_a = serde_json::to_string(&order_a)?;
+    let json_b = serde_json::to_string(&order_b)?;
     assert_eq!(json_a, json_b);
+    Ok(())
 }
 
 // -- 4. Module key: path order independence --
@@ -226,7 +229,7 @@ fn btreemap_duplicate_entries_aggregate_deterministically() {
 // -- 8. Children mode Collapse serialization is stable --
 
 #[test]
-fn children_mode_collapse_report_is_stable() {
+fn children_mode_collapse_report_is_stable() -> Result<(), serde_json::Error> {
     let rows = vec![make_lang_row("Rust", 500), make_lang_row("Python", 300)];
     let total = totals_from_rows(&rows);
     let report = LangReport {
@@ -236,15 +239,16 @@ fn children_mode_collapse_report_is_stable() {
         children: ChildrenMode::Collapse,
         top: 0,
     };
-    let json1 = serde_json::to_string(&report).unwrap();
-    let json2 = serde_json::to_string(&report).unwrap();
+    let json1 = serde_json::to_string(&report)?;
+    let json2 = serde_json::to_string(&report)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // -- 9. Children mode Separate serialization is stable --
 
 #[test]
-fn children_mode_separate_report_is_stable() {
+fn children_mode_separate_report_is_stable() -> Result<(), serde_json::Error> {
     let rows = vec![
         make_lang_row("Rust", 500),
         make_lang_row("JavaScript (embedded)", 100),
@@ -257,9 +261,10 @@ fn children_mode_separate_report_is_stable() {
         children: ChildrenMode::Separate,
         top: 0,
     };
-    let json1 = serde_json::to_string(&report).unwrap();
-    let json2 = serde_json::to_string(&report).unwrap();
+    let json1 = serde_json::to_string(&report)?;
+    let json2 = serde_json::to_string(&report)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // -- 10. avg function is deterministic --
@@ -323,7 +328,7 @@ fn export_data_sort_code_desc_then_path_asc() {
 // -- 14. Top-N folding produces Other row deterministically --
 
 #[test]
-fn top_n_folding_is_deterministic() {
+fn top_n_folding_is_deterministic() -> Result<(), serde_json::Error> {
     let mut rows = vec![
         make_lang_row("Rust", 500),
         make_lang_row("Python", 300),
@@ -332,16 +337,16 @@ fn top_n_folding_is_deterministic() {
     ];
     sort_lang_rows(&mut rows);
     let top = 2;
-    let other_code: usize = rows[top..].iter().map(|r| r.code).sum();
-    let other_lines: usize = rows[top..].iter().map(|r| r.lines).sum();
-    let other_files: usize = rows[top..].iter().map(|r| r.files).sum();
+    let other_code: usize = rows.iter().skip(top).map(|r| r.code).sum();
+    let other_lines: usize = rows.iter().skip(top).map(|r| r.lines).sum();
+    let other_files: usize = rows.iter().skip(top).map(|r| r.files).sum();
     let other = LangRow {
         lang: "Other".to_string(),
         code: other_code,
         lines: other_lines,
         files: other_files,
-        bytes: rows[top..].iter().map(|r| r.bytes).sum(),
-        tokens: rows[top..].iter().map(|r| r.tokens).sum(),
+        bytes: rows.iter().skip(top).map(|r| r.bytes).sum(),
+        tokens: rows.iter().skip(top).map(|r| r.tokens).sum(),
         avg_lines: tokmd_model::avg(other_lines, other_files),
     };
     rows.truncate(top);
@@ -354,30 +359,31 @@ fn top_n_folding_is_deterministic() {
         make_lang_row("Rust", 500),
     ];
     sort_lang_rows(&mut rows2);
-    let other_code2: usize = rows2[top..].iter().map(|r| r.code).sum();
-    let other_lines2: usize = rows2[top..].iter().map(|r| r.lines).sum();
-    let other_files2: usize = rows2[top..].iter().map(|r| r.files).sum();
+    let other_code2: usize = rows2.iter().skip(top).map(|r| r.code).sum();
+    let other_lines2: usize = rows2.iter().skip(top).map(|r| r.lines).sum();
+    let other_files2: usize = rows2.iter().skip(top).map(|r| r.files).sum();
     let other2 = LangRow {
         lang: "Other".to_string(),
         code: other_code2,
         lines: other_lines2,
         files: other_files2,
-        bytes: rows2[top..].iter().map(|r| r.bytes).sum(),
-        tokens: rows2[top..].iter().map(|r| r.tokens).sum(),
+        bytes: rows2.iter().skip(top).map(|r| r.bytes).sum(),
+        tokens: rows2.iter().skip(top).map(|r| r.tokens).sum(),
         avg_lines: tokmd_model::avg(other_lines2, other_files2),
     };
     rows2.truncate(top);
     rows2.push(other2);
 
-    let json1 = serde_json::to_string(&rows).unwrap();
-    let json2 = serde_json::to_string(&rows2).unwrap();
+    let json1 = serde_json::to_string(&rows)?;
+    let json2 = serde_json::to_string(&rows2)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // -- 15. Module report with ChildIncludeMode variants --
 
 #[test]
-fn module_report_child_include_mode_serialization_stable() {
+fn module_report_child_include_mode_serialization_stable() -> Result<(), serde_json::Error> {
     for mode in [ChildIncludeMode::Separate, ChildIncludeMode::ParentsOnly] {
         let report = ModuleReport {
             rows: vec![make_module_row("src", 100)],
@@ -394,10 +400,11 @@ fn module_report_child_include_mode_serialization_stable() {
             children: mode,
             top: 0,
         };
-        let json1 = serde_json::to_string(&report).unwrap();
-        let json2 = serde_json::to_string(&report).unwrap();
+        let json1 = serde_json::to_string(&report)?;
+        let json2 = serde_json::to_string(&report)?;
         assert_eq!(json1, json2, "ChildIncludeMode::{mode:?} not stable");
     }
+    Ok(())
 }
 
 // -- 16. Tie-breaking by name when codes are equal --

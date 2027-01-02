@@ -105,19 +105,21 @@ fn populated_substrate() -> RepoSubstrate {
 // =============================================================================
 
 #[test]
-fn deterministic_serialization_empty() {
+fn deterministic_serialization_empty() -> anyhow::Result<()> {
     let s = empty_substrate();
-    let j1 = serde_json::to_string(&s).unwrap();
-    let j2 = serde_json::to_string(&s).unwrap();
+    let j1 = serde_json::to_string(&s)?;
+    let j2 = serde_json::to_string(&s)?;
     assert_eq!(j1, j2);
+    Ok(())
 }
 
 #[test]
-fn deterministic_serialization_populated() {
+fn deterministic_serialization_populated() -> anyhow::Result<()> {
     let s = populated_substrate();
-    let j1 = serde_json::to_string_pretty(&s).unwrap();
-    let j2 = serde_json::to_string_pretty(&s).unwrap();
+    let j1 = serde_json::to_string_pretty(&s)?;
+    let j2 = serde_json::to_string_pretty(&s)?;
     assert_eq!(j1, j2);
+    Ok(())
 }
 
 // =============================================================================
@@ -125,19 +127,21 @@ fn deterministic_serialization_populated() {
 // =============================================================================
 
 #[test]
-fn double_roundtrip_empty() {
-    let json1 = serde_json::to_string(&empty_substrate()).unwrap();
-    let mid: RepoSubstrate = serde_json::from_str(&json1).unwrap();
-    let json2 = serde_json::to_string(&mid).unwrap();
+fn double_roundtrip_empty() -> anyhow::Result<()> {
+    let json1 = serde_json::to_string(&empty_substrate())?;
+    let mid: RepoSubstrate = serde_json::from_str(&json1)?;
+    let json2 = serde_json::to_string(&mid)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 #[test]
-fn double_roundtrip_populated() {
-    let json1 = serde_json::to_string(&populated_substrate()).unwrap();
-    let mid: RepoSubstrate = serde_json::from_str(&json1).unwrap();
-    let json2 = serde_json::to_string(&mid).unwrap();
+fn double_roundtrip_populated() -> anyhow::Result<()> {
+    let json1 = serde_json::to_string(&populated_substrate())?;
+    let mid: RepoSubstrate = serde_json::from_str(&json1)?;
+    let json2 = serde_json::to_string(&mid)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // =============================================================================
@@ -285,7 +289,7 @@ fn reject_lang_summary_code_as_string() {
 // =============================================================================
 
 #[test]
-fn forward_compat_extra_substrate_fields_ignored() {
+fn forward_compat_extra_substrate_fields_ignored() -> anyhow::Result<()> {
     let json = r#"{
         "repo_root": "/repo",
         "files": [],
@@ -296,12 +300,13 @@ fn forward_compat_extra_substrate_fields_ignored() {
         "future_field": "value",
         "future_number": 42
     }"#;
-    let sub: RepoSubstrate = serde_json::from_str(json).unwrap();
+    let sub: RepoSubstrate = serde_json::from_str(json)?;
     assert_eq!(sub.repo_root, "/repo");
+    Ok(())
 }
 
 #[test]
-fn forward_compat_extra_file_fields_ignored() {
+fn forward_compat_extra_file_fields_ignored() -> anyhow::Result<()> {
     let json = r#"{
         "path": "src/lib.rs",
         "lang": "Rust",
@@ -314,14 +319,15 @@ fn forward_compat_extra_file_fields_ignored() {
         "future_complexity": 42,
         "future_tags": ["a"]
     }"#;
-    let file: SubstrateFile = serde_json::from_str(json).unwrap();
+    let file: SubstrateFile = serde_json::from_str(json)?;
     assert_eq!(file.path, "src/lib.rs");
     assert_eq!(file.code, 100);
     assert!(file.in_diff);
+    Ok(())
 }
 
 #[test]
-fn forward_compat_extra_diff_range_fields_ignored() {
+fn forward_compat_extra_diff_range_fields_ignored() -> anyhow::Result<()> {
     let json = r#"{
         "base": "main",
         "head": "dev",
@@ -331,12 +337,13 @@ fn forward_compat_extra_diff_range_fields_ignored() {
         "deletions": 0,
         "future_merge_base": "abc123"
     }"#;
-    let dr: DiffRange = serde_json::from_str(json).unwrap();
+    let dr: DiffRange = serde_json::from_str(json)?;
     assert_eq!(dr.base, "main");
+    Ok(())
 }
 
 #[test]
-fn forward_compat_extra_lang_summary_fields_ignored() {
+fn forward_compat_extra_lang_summary_fields_ignored() -> anyhow::Result<()> {
     let json = r#"{
         "files": 5,
         "code": 200,
@@ -345,9 +352,10 @@ fn forward_compat_extra_lang_summary_fields_ignored() {
         "tokens": 1400,
         "future_avg_complexity": 3.5
     }"#;
-    let ls: LangSummary = serde_json::from_str(json).unwrap();
+    let ls: LangSummary = serde_json::from_str(json)?;
     assert_eq!(ls.files, 5);
     assert_eq!(ls.code, 200);
+    Ok(())
 }
 
 // =============================================================================
@@ -355,9 +363,11 @@ fn forward_compat_extra_lang_summary_fields_ignored() {
 // =============================================================================
 
 #[test]
-fn json_required_keys_present_in_populated_substrate() {
-    let value = serde_json::to_value(populated_substrate()).unwrap();
-    let obj = value.as_object().unwrap();
+fn json_required_keys_present_in_populated_substrate() -> anyhow::Result<()> {
+    let value = serde_json::to_value(populated_substrate())?;
+    let obj = value
+        .as_object()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     for key in [
         "repo_root",
         "files",
@@ -370,32 +380,46 @@ fn json_required_keys_present_in_populated_substrate() {
     }
     // diff_range is optional but present here
     assert!(obj.contains_key("diff_range"));
+    Ok(())
 }
 
 #[test]
-fn json_file_has_all_required_keys() {
-    let value = serde_json::to_value(populated_substrate()).unwrap();
-    let file = value["files"][0].as_object().unwrap();
+fn json_file_has_all_required_keys() -> anyhow::Result<()> {
+    let value = serde_json::to_value(populated_substrate())?;
+    let file = value
+        .get("files")
+        .and_then(|v| v.get(0))
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| anyhow::anyhow!("expected files[0] object"))?;
     for key in [
         "path", "lang", "code", "lines", "bytes", "tokens", "module", "in_diff",
     ] {
         assert!(file.contains_key(key), "file missing key: {key}");
     }
+    Ok(())
 }
 
 #[test]
-fn json_lang_summary_has_all_required_keys() {
-    let value = serde_json::to_value(populated_substrate()).unwrap();
-    let rust = value["lang_summary"]["Rust"].as_object().unwrap();
+fn json_lang_summary_has_all_required_keys() -> anyhow::Result<()> {
+    let value = serde_json::to_value(populated_substrate())?;
+    let rust = value
+        .get("lang_summary")
+        .and_then(|v| v.get("Rust"))
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| anyhow::anyhow!("expected lang_summary.Rust object"))?;
     for key in ["files", "code", "lines", "bytes", "tokens"] {
         assert!(rust.contains_key(key), "lang_summary missing key: {key}");
     }
+    Ok(())
 }
 
 #[test]
-fn json_diff_range_has_all_required_keys() {
-    let value = serde_json::to_value(populated_substrate()).unwrap();
-    let dr = value["diff_range"].as_object().unwrap();
+fn json_diff_range_has_all_required_keys() -> anyhow::Result<()> {
+    let value = serde_json::to_value(populated_substrate())?;
+    let dr = value
+        .get("diff_range")
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| anyhow::anyhow!("expected diff_range object"))?;
     for key in [
         "base",
         "head",
@@ -406,16 +430,21 @@ fn json_diff_range_has_all_required_keys() {
     ] {
         assert!(dr.contains_key(key), "diff_range missing key: {key}");
     }
+    Ok(())
 }
 
 #[test]
-fn json_lang_summary_keys_sorted() {
-    let value = serde_json::to_value(populated_substrate()).unwrap();
-    let summary = value["lang_summary"].as_object().unwrap();
+fn json_lang_summary_keys_sorted() -> anyhow::Result<()> {
+    let value = serde_json::to_value(populated_substrate())?;
+    let summary = value
+        .get("lang_summary")
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| anyhow::anyhow!("expected lang_summary object"))?;
     let keys: Vec<&String> = summary.keys().collect();
     let mut sorted = keys.clone();
     sorted.sort();
     assert_eq!(keys, sorted, "lang_summary keys should be sorted");
+    Ok(())
 }
 
 // =============================================================================
@@ -423,7 +452,7 @@ fn json_lang_summary_keys_sorted() {
 // =============================================================================
 
 #[test]
-fn extreme_usize_values_roundtrip() {
+fn extreme_usize_values_roundtrip() -> anyhow::Result<()> {
     let file = SubstrateFile {
         path: "extreme.rs".to_string(),
         lang: "Rust".to_string(),
@@ -434,16 +463,17 @@ fn extreme_usize_values_roundtrip() {
         module: "".to_string(),
         in_diff: true,
     };
-    let json = serde_json::to_string(&file).unwrap();
-    let back: SubstrateFile = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&file)?;
+    let back: SubstrateFile = serde_json::from_str(&json)?;
     assert_eq!(back.code, usize::MAX);
     assert_eq!(back.lines, usize::MAX);
     assert_eq!(back.bytes, usize::MAX);
     assert_eq!(back.tokens, usize::MAX);
+    Ok(())
 }
 
 #[test]
-fn zero_values_file_roundtrip() {
+fn zero_values_file_roundtrip() -> anyhow::Result<()> {
     let file = SubstrateFile {
         path: "empty.rs".to_string(),
         lang: "Rust".to_string(),
@@ -454,16 +484,17 @@ fn zero_values_file_roundtrip() {
         module: "".to_string(),
         in_diff: false,
     };
-    let json = serde_json::to_string(&file).unwrap();
-    let back: SubstrateFile = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&file)?;
+    let back: SubstrateFile = serde_json::from_str(&json)?;
     assert_eq!(back.code, 0);
     assert_eq!(back.lines, 0);
     assert_eq!(back.bytes, 0);
     assert_eq!(back.tokens, 0);
+    Ok(())
 }
 
 #[test]
-fn extreme_diff_range_roundtrip() {
+fn extreme_diff_range_roundtrip() -> anyhow::Result<()> {
     let dr = DiffRange {
         base: "a".repeat(500),
         head: "b".repeat(500),
@@ -472,10 +503,11 @@ fn extreme_diff_range_roundtrip() {
         insertions: usize::MAX,
         deletions: usize::MAX,
     };
-    let json = serde_json::to_string(&dr).unwrap();
-    let back: DiffRange = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&dr)?;
+    let back: DiffRange = serde_json::from_str(&json)?;
     assert_eq!(back.changed_files.len(), 500);
     assert_eq!(back.commit_count, usize::MAX);
+    Ok(())
 }
 
 // =============================================================================
@@ -483,7 +515,7 @@ fn extreme_diff_range_roundtrip() {
 // =============================================================================
 
 #[test]
-fn empty_strings_roundtrip() {
+fn empty_strings_roundtrip() -> anyhow::Result<()> {
     let sub = RepoSubstrate {
         repo_root: String::new(),
         files: vec![SubstrateFile {
@@ -522,15 +554,18 @@ fn empty_strings_roundtrip() {
         total_bytes: 0,
         total_code_lines: 0,
     };
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert_eq!(back.repo_root, "");
     assert_eq!(back.files[0].path, "");
     assert_eq!(back.files[0].lang, "");
     assert!(back.lang_summary.contains_key(""));
-    let dr = back.diff_range.unwrap();
+    let dr = back
+        .diff_range
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(dr.base, "");
     assert_eq!(dr.changed_files, vec![""]);
+    Ok(())
 }
 
 // =============================================================================
@@ -538,12 +573,13 @@ fn empty_strings_roundtrip() {
 // =============================================================================
 
 #[test]
-fn clone_produces_identical_json() {
+fn clone_produces_identical_json() -> anyhow::Result<()> {
     let original = populated_substrate();
     let cloned = original.clone();
-    let j1 = serde_json::to_string(&original).unwrap();
-    let j2 = serde_json::to_string(&cloned).unwrap();
+    let j1 = serde_json::to_string(&original)?;
+    let j2 = serde_json::to_string(&cloned)?;
     assert_eq!(j1, j2);
+    Ok(())
 }
 
 // =============================================================================
@@ -578,7 +614,7 @@ fn diff_files_count_consistent_with_in_diff_flag() {
 // =============================================================================
 
 #[test]
-fn deserialize_minimal_external_json() {
+fn deserialize_minimal_external_json() -> anyhow::Result<()> {
     let json = r#"{
         "repo_root": "/external/repo",
         "files": [],
@@ -587,14 +623,15 @@ fn deserialize_minimal_external_json() {
         "total_bytes": 0,
         "total_code_lines": 0
     }"#;
-    let sub: RepoSubstrate = serde_json::from_str(json).unwrap();
+    let sub: RepoSubstrate = serde_json::from_str(json)?;
     assert_eq!(sub.repo_root, "/external/repo");
     assert!(sub.files.is_empty());
     assert!(sub.diff_range.is_none());
+    Ok(())
 }
 
 #[test]
-fn deserialize_complete_external_json() {
+fn deserialize_complete_external_json() -> anyhow::Result<()> {
     let json = r#"{
         "repo_root": "/ext",
         "files": [
@@ -635,16 +672,19 @@ fn deserialize_complete_external_json() {
         "total_bytes": 15300,
         "total_code_lines": 510
     }"#;
-    let sub: RepoSubstrate = serde_json::from_str(json).unwrap();
+    let sub: RepoSubstrate = serde_json::from_str(json)?;
     assert_eq!(sub.files.len(), 2);
     assert_eq!(sub.lang_summary.len(), 2);
     assert_eq!(sub.files[0].lang, "Go");
     assert!(sub.files[0].in_diff);
     assert!(!sub.files[1].in_diff);
-    let dr = sub.diff_range.unwrap();
+    let dr = sub
+        .diff_range
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(dr.base, "main");
     assert_eq!(dr.changed_files, vec!["src/main.go"]);
     assert_eq!(sub.total_code_lines, 510);
+    Ok(())
 }
 
 // =============================================================================

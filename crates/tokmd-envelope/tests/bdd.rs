@@ -95,7 +95,7 @@ fn scenario_verdict_default_is_pass() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scenario_verdict_display_consistency() {
+fn scenario_verdict_display_consistency() -> Result<(), Box<dyn std::error::Error>> {
     let cases = [
         (Verdict::Pass, "pass"),
         (Verdict::Fail, "fail"),
@@ -108,9 +108,10 @@ fn scenario_verdict_display_consistency() {
         // Display matches
         assert_eq!(variant.to_string(), expected);
         // Serde JSON value matches
-        let json_val = serde_json::to_value(variant).unwrap();
-        assert_eq!(json_val.as_str().unwrap(), expected);
+        let json_val = serde_json::to_value(variant)?;
+        assert_eq!(json_val.as_str().ok_or("expected JSON string")?, expected);
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -118,7 +119,7 @@ fn scenario_verdict_display_consistency() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scenario_severity_display_consistency() {
+fn scenario_severity_display_consistency() -> Result<(), Box<dyn std::error::Error>> {
     let cases = [
         (FindingSeverity::Error, "error"),
         (FindingSeverity::Warn, "warn"),
@@ -127,9 +128,10 @@ fn scenario_severity_display_consistency() {
 
     for (variant, expected) in cases {
         assert_eq!(variant.to_string(), expected);
-        let json_val = serde_json::to_value(variant).unwrap();
-        assert_eq!(json_val.as_str().unwrap(), expected);
+        let json_val = serde_json::to_value(variant)?;
+        assert_eq!(json_val.as_str().ok_or("expected JSON string")?, expected);
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -137,7 +139,7 @@ fn scenario_severity_display_consistency() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scenario_finding_builder_chain() {
+fn scenario_finding_builder_chain() -> Result<(), Box<dyn std::error::Error>> {
     // Given a finding built with every optional field
     let finding = Finding::new(
         findings::security::CHECK_ID,
@@ -160,7 +162,7 @@ fn scenario_finding_builder_chain() {
     assert_eq!(finding.code, findings::security::ENTROPY_HIGH);
     assert_eq!(finding.severity, FindingSeverity::Error);
     assert!(finding.location.is_some());
-    let loc = finding.location.as_ref().unwrap();
+    let loc = finding.location.as_ref().ok_or("expected Some value")?;
     assert_eq!(loc.path, "finding-fixture.env");
     assert_eq!(loc.line, Some(1));
     assert_eq!(loc.column, Some(1));
@@ -169,6 +171,7 @@ fn scenario_finding_builder_chain() {
     assert!(finding.fingerprint.is_some());
     // Fingerprint is 32 hex chars
     assert_eq!(finding.fingerprint.as_ref().unwrap().len(), 32);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -235,7 +238,7 @@ fn scenario_finding_location_constructors() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scenario_capabilities_no_green_by_omission() {
+fn scenario_capabilities_no_green_by_omission() -> Result<(), Box<dyn std::error::Error>> {
     // Given a report with mixed capability statuses
     let mut caps = BTreeMap::new();
     caps.insert("mutation".into(), CapabilityStatus::available());
@@ -254,7 +257,7 @@ fn scenario_capabilities_no_green_by_omission() {
     .with_capabilities(caps);
 
     // Then each capability has the correct state and reason
-    let caps = report.capabilities.as_ref().unwrap();
+    let caps = report.capabilities.as_ref().ok_or("expected Some value")?;
     assert_eq!(caps.len(), 3);
     assert_eq!(caps["mutation"].status, CapabilityState::Available);
     assert!(caps["mutation"].reason.is_none());
@@ -262,10 +265,11 @@ fn scenario_capabilities_no_green_by_omission() {
     assert_eq!(caps["coverage"].reason.as_deref(), Some("no artifact"));
     assert_eq!(caps["semver"].status, CapabilityState::Skipped);
     assert_eq!(caps["semver"].reason.as_deref(), Some("no API changes"));
+    Ok(())
 }
 
 #[test]
-fn scenario_add_capability_creates_map_lazily() {
+fn scenario_add_capability_creates_map_lazily() -> Result<(), Box<dyn std::error::Error>> {
     // Given a report with no capabilities
     let mut report = SensorReport::new(
         ToolMeta::tokmd("1.0.0", "cockpit"),
@@ -279,9 +283,10 @@ fn scenario_add_capability_creates_map_lazily() {
     report.add_capability("lint", CapabilityStatus::available());
 
     // Then the map is created and populated
-    let caps = report.capabilities.as_ref().unwrap();
+    let caps = report.capabilities.as_ref().ok_or("expected Some value")?;
     assert_eq!(caps.len(), 1);
     assert_eq!(caps["lint"].status, CapabilityState::Available);
+    Ok(())
 }
 
 #[test]
@@ -437,48 +442,53 @@ fn scenario_finding_constants_non_empty() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scenario_optional_fields_skipped_when_none() {
+fn scenario_optional_fields_skipped_when_none() -> Result<(), Box<dyn std::error::Error>> {
     let report = SensorReport::new(
         ToolMeta::tokmd("1.0.0", "test"),
         "2025-01-01T00:00:00Z".into(),
         Verdict::Pass,
         "test".into(),
     );
-    let json = serde_json::to_string(&report).unwrap();
+    let json = serde_json::to_string(&report)?;
 
     // None fields should not appear in serialized JSON
     assert!(!json.contains("\"artifacts\""));
     assert!(!json.contains("\"capabilities\""));
     assert!(!json.contains("\"data\""));
+    Ok(())
 }
 
 #[test]
-fn scenario_finding_optional_fields_skipped_when_none() {
+fn scenario_finding_optional_fields_skipped_when_none() -> Result<(), Box<dyn std::error::Error>> {
     let finding = Finding::new("risk", "hotspot", FindingSeverity::Warn, "T", "M");
-    let json = serde_json::to_string(&finding).unwrap();
+    let json = serde_json::to_string(&finding)?;
 
     assert!(!json.contains("\"location\""));
     assert!(!json.contains("\"evidence\""));
     assert!(!json.contains("\"docs_url\""));
     assert!(!json.contains("\"fingerprint\""));
+    Ok(())
 }
 
 #[test]
-fn scenario_gate_item_optional_fields_skipped_when_none() {
+fn scenario_gate_item_optional_fields_skipped_when_none() -> Result<(), Box<dyn std::error::Error>>
+{
     let item = GateItem::new("test", Verdict::Pass);
-    let json = serde_json::to_string(&item).unwrap();
+    let json = serde_json::to_string(&item)?;
 
     assert!(!json.contains("\"threshold\""));
     assert!(!json.contains("\"actual\""));
     assert!(!json.contains("\"reason\""));
     assert!(!json.contains("\"source\""));
     assert!(!json.contains("\"artifact_path\""));
+    Ok(())
 }
 
 #[test]
-fn scenario_finding_location_optional_fields_skipped() {
+fn scenario_finding_location_optional_fields_skipped() -> Result<(), Box<dyn std::error::Error>> {
     let loc = FindingLocation::path("src/lib.rs");
-    let json = serde_json::to_string(&loc).unwrap();
+    let json = serde_json::to_string(&loc)?;
     assert!(!json.contains("\"line\""));
     assert!(!json.contains("\"column\""));
+    Ok(())
 }

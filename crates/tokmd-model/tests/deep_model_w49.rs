@@ -194,16 +194,25 @@ fn separate_mode_embedded_rows_have_zero_bytes() {
 }
 
 #[test]
-fn separate_vs_collapse_parent_code_consistent() {
+fn separate_vs_collapse_parent_code_consistent() -> Result<(), &'static str> {
     let languages = scan_self();
     let collapse = create_lang_report(&languages, 0, false, ChildrenMode::Collapse);
     let separate = create_lang_report(&languages, 0, false, ChildrenMode::Separate);
-    let c_rust = collapse.rows.iter().find(|r| r.lang == "Rust").unwrap();
-    let s_rust = separate.rows.iter().find(|r| r.lang == "Rust").unwrap();
+    let c_rust = collapse
+        .rows
+        .iter()
+        .find(|r| r.lang == "Rust")
+        .ok_or("Collapse report should include Rust row")?;
+    let s_rust = separate
+        .rows
+        .iter()
+        .find(|r| r.lang == "Rust")
+        .ok_or("Separate report should include Rust row")?;
     // In separate mode the parent row shows only parent stats; in collapse they
     // include children. For a pure-Rust crate (no embedded langs) the values match.
     assert!(c_rust.code > 0);
     assert!(s_rust.code > 0);
+    Ok(())
 }
 
 #[test]

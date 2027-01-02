@@ -6,6 +6,7 @@
 //! reading time, and property-based invariants.
 
 use crate::derived::derive_report;
+use anyhow::Context;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ──────────────────────────────────────────────────────
@@ -277,21 +278,22 @@ mod cocomo {
     }
 
     #[test]
-    fn cocomo_present_for_nonzero_code() {
+    fn cocomo_present_for_nonzero_code() -> anyhow::Result<()> {
         let r = derive_report(
             &export(vec![row("a.rs", "src", "Rust", 1000, 100, 50, 20000, 5000)]),
             None,
         );
-        let c = r.cocomo.as_ref().unwrap();
+        let c = r.cocomo.as_ref().context("missing COCOMO estimate")?;
         assert_eq!(c.mode, "organic");
         assert!((c.kloc - 1.0).abs() < 1e-4);
         assert!(c.effort_pm > 0.0);
         assert!(c.duration_months > 0.0);
         assert!(c.staff > 0.0);
+        Ok(())
     }
 
     #[test]
-    fn cocomo_effort_increases_with_code() {
+    fn cocomo_effort_increases_with_code() -> anyhow::Result<()> {
         let small = derive_report(
             &export(vec![row("a.rs", "src", "Rust", 100, 0, 0, 2000, 500)]),
             None,
@@ -301,21 +303,32 @@ mod cocomo {
             None,
         );
         assert!(
-            large.cocomo.as_ref().unwrap().effort_pm > small.cocomo.as_ref().unwrap().effort_pm
+            large
+                .cocomo
+                .as_ref()
+                .context("missing COCOMO estimate")?
+                .effort_pm
+                > small
+                    .cocomo
+                    .as_ref()
+                    .context("missing COCOMO estimate")?
+                    .effort_pm
         );
+        Ok(())
     }
 
     #[test]
-    fn cocomo_coefficients_are_organic() {
+    fn cocomo_coefficients_are_organic() -> anyhow::Result<()> {
         let r = derive_report(
             &export(vec![row("a.rs", "src", "Rust", 500, 0, 0, 10000, 2500)]),
             None,
         );
-        let c = r.cocomo.unwrap();
+        let c = r.cocomo.context("missing COCOMO estimate")?;
         assert!((c.a - 2.4).abs() < 1e-6);
         assert!((c.b - 1.05).abs() < 1e-6);
         assert!((c.c - 2.5).abs() < 1e-6);
         assert!((c.d - 0.38).abs() < 1e-6);
+        Ok(())
     }
 }
 
@@ -334,36 +347,39 @@ mod context_window {
     }
 
     #[test]
-    fn context_window_fits_when_tokens_below_budget() {
+    fn context_window_fits_when_tokens_below_budget() -> anyhow::Result<()> {
         let r = derive_report(
             &export(vec![row("a.rs", "src", "Rust", 100, 0, 0, 2000, 500)]),
             Some(10000),
         );
-        let cw = r.context_window.unwrap();
+        let cw = r.context_window.context("missing context window")?;
         assert!(cw.fits);
         assert_eq!(cw.total_tokens, 500);
         assert_eq!(cw.window_tokens, 10000);
+        Ok(())
     }
 
     #[test]
-    fn context_window_does_not_fit_when_tokens_exceed_budget() {
+    fn context_window_does_not_fit_when_tokens_exceed_budget() -> anyhow::Result<()> {
         let r = derive_report(
             &export(vec![row("a.rs", "src", "Rust", 100, 0, 0, 2000, 5000)]),
             Some(1000),
         );
-        let cw = r.context_window.unwrap();
+        let cw = r.context_window.context("missing context window")?;
         assert!(!cw.fits);
         assert!(cw.pct > 1.0);
+        Ok(())
     }
 
     #[test]
-    fn context_window_zero_window_pct_is_zero() {
+    fn context_window_zero_window_pct_is_zero() -> anyhow::Result<()> {
         let r = derive_report(
             &export(vec![row("a.rs", "src", "Rust", 100, 0, 0, 2000, 500)]),
             Some(0),
         );
-        let cw = r.context_window.unwrap();
+        let cw = r.context_window.context("missing context window")?;
         assert_eq!(cw.pct, 0.0);
+        Ok(())
     }
 }
 

@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Propagate repository setup errors and check history entries explicitly in Git tests."

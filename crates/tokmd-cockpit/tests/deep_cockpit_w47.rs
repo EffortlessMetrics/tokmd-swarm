@@ -8,6 +8,7 @@
 //! - Empty diff handling
 //! - Determinism: same inputs → same outputs
 
+use anyhow::Context;
 use proptest::prelude::*;
 use tokmd_cockpit::*;
 
@@ -111,14 +112,14 @@ fn receipt_mode_is_cockpit() {
 }
 
 #[test]
-fn receipt_json_roundtrip_preserves_all_fields() {
+fn receipt_json_roundtrip_preserves_all_fields() -> anyhow::Result<()> {
     let stats = vec![
         stat("src/main.rs", 100, 30),
         stat("tests/test_a.rs", 50, 10),
     ];
     let receipt = make_receipt(&stats);
-    let json = serde_json::to_string(&receipt).unwrap();
-    let roundtrip: CockpitReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let roundtrip: CockpitReceipt = serde_json::from_str(&json)?;
 
     assert_eq!(roundtrip.schema_version, receipt.schema_version);
     assert_eq!(roundtrip.mode, receipt.mode);
@@ -132,6 +133,7 @@ fn receipt_json_roundtrip_preserves_all_fields() {
     );
     assert_eq!(roundtrip.code_health.score, receipt.code_health.score);
     assert_eq!(roundtrip.risk.level, receipt.risk.level);
+    Ok(())
 }
 
 #[test]
@@ -146,36 +148,39 @@ fn receipt_base_and_head_refs_preserved() {
 // =========================================================================
 
 #[test]
-fn evidence_overall_status_serializes_correctly() {
+fn evidence_overall_status_serializes_correctly() -> anyhow::Result<()> {
     let mut receipt = make_receipt(&[]);
     receipt.evidence.overall_status = GateStatus::Pass;
-    let json = serde_json::to_string(&receipt).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let parsed: serde_json::Value = serde_json::from_str(&json)?;
     assert_eq!(parsed["evidence"]["overall_status"], "pass");
+    Ok(())
 }
 
 #[test]
-fn evidence_skipped_status_serializes() {
+fn evidence_skipped_status_serializes() -> anyhow::Result<()> {
     let receipt = make_receipt(&[]);
-    let json = serde_json::to_string(&receipt).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let parsed: serde_json::Value = serde_json::from_str(&json)?;
     // mutation gate is Skipped by default
     assert_eq!(parsed["evidence"]["mutation"]["status"], "skipped");
+    Ok(())
 }
 
 #[test]
-fn evidence_fail_status_roundtrips() {
+fn evidence_fail_status_roundtrips() -> anyhow::Result<()> {
     let mut receipt = make_receipt(&[]);
     receipt.evidence.overall_status = GateStatus::Fail;
     receipt.evidence.mutation.meta.status = GateStatus::Fail;
-    let json = serde_json::to_string(&receipt).unwrap();
-    let roundtrip: CockpitReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let roundtrip: CockpitReceipt = serde_json::from_str(&json)?;
     assert_eq!(roundtrip.evidence.overall_status, GateStatus::Fail);
     assert_eq!(roundtrip.evidence.mutation.meta.status, GateStatus::Fail);
+    Ok(())
 }
 
 #[test]
-fn evidence_all_gate_statuses_representable() {
+fn evidence_all_gate_statuses_representable() -> anyhow::Result<()> {
     for status in [
         GateStatus::Pass,
         GateStatus::Fail,
@@ -185,10 +190,11 @@ fn evidence_all_gate_statuses_representable() {
     ] {
         let mut receipt = make_receipt(&[]);
         receipt.evidence.overall_status = status;
-        let json = serde_json::to_string(&receipt).unwrap();
-        let roundtrip: CockpitReceipt = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&receipt)?;
+        let roundtrip: CockpitReceipt = serde_json::from_str(&json)?;
         assert_eq!(roundtrip.evidence.overall_status, status);
     }
+    Ok(())
 }
 
 // =========================================================================
@@ -196,7 +202,7 @@ fn evidence_all_gate_statuses_representable() {
 // =========================================================================
 
 #[test]
-fn evidence_mutation_survivors_tracked() {
+fn evidence_mutation_survivors_tracked() -> anyhow::Result<()> {
     let mut receipt = make_receipt(&[]);
     receipt.evidence.mutation.survivors = vec![
         MutationSurvivor {
@@ -212,18 +218,21 @@ fn evidence_mutation_survivors_tracked() {
     ];
     receipt.evidence.mutation.killed = 8;
 
-    let json = serde_json::to_string(&receipt).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let parsed: serde_json::Value = serde_json::from_str(&json)?;
 
-    let survivors = parsed["evidence"]["mutation"]["survivors"]
+    let survivors = parsed
+        .pointer("/evidence/mutation/survivors")
+        .context("missing /evidence/mutation/survivors")?
         .as_array()
-        .unwrap();
+        .context("survivors must be an array")?;
     assert_eq!(survivors.len(), 2);
     assert_eq!(parsed["evidence"]["mutation"]["killed"], 8);
+    Ok(())
 }
 
 #[test]
-fn evidence_complexity_gate_serializes() {
+fn evidence_complexity_gate_serializes() -> anyhow::Result<()> {
     let mut receipt = make_receipt(&[]);
     receipt.evidence.complexity = Some(ComplexityGate {
         meta: GateMeta {
@@ -252,15 +261,18 @@ fn evidence_complexity_gate_serializes() {
         threshold_exceeded: true,
     });
 
-    let json = serde_json::to_string(&receipt).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
-    let complexity = &parsed["evidence"]["complexity"];
+    let json = serde_json::to_string(&receipt)?;
+    let parsed: serde_json::Value = serde_json::from_str(&json)?;
+    let complexity = parsed
+        .pointer("/evidence/complexity")
+        .context("missing /evidence/complexity")?;
     assert_eq!(complexity["avg_cyclomatic"], 12.5);
     assert_eq!(complexity["max_cyclomatic"], 30);
     assert_eq!(
         complexity["high_complexity_files"][0]["path"],
         "src/complex.rs"
     );
+    Ok(())
 }
 
 // =========================================================================
@@ -335,12 +347,13 @@ fn determinism_same_stats_same_receipt() {
 }
 
 #[test]
-fn determinism_json_output_stable() {
+fn determinism_json_output_stable() -> anyhow::Result<()> {
     let stats = vec![stat("src/lib.rs", 20, 5)];
     let receipt = make_receipt(&stats);
-    let json1 = tokmd_cockpit::render::render_json(&receipt).unwrap();
-    let json2 = tokmd_cockpit::render::render_json(&receipt).unwrap();
+    let json1 = tokmd_cockpit::render::render_json(&receipt)?;
+    let json2 = tokmd_cockpit::render::render_json(&receipt)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 #[test]

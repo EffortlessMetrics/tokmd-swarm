@@ -479,53 +479,58 @@ mod tests {
     // ---- HostFs tests ----
 
     #[test]
-    fn host_fs_read_to_string() {
-        let dir = tempfile::tempdir().unwrap();
+    fn host_fs_read_to_string() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
         let file = dir.path().join("hello.txt");
-        std::fs::write(&file, "hello world").unwrap();
+        std::fs::write(&file, "hello world")?;
 
         let fs = HostFs;
-        assert_eq!(fs.read_to_string(&file).unwrap(), "hello world");
+        assert_eq!(fs.read_to_string(&file)?, "hello world");
+        Ok(())
     }
 
     #[test]
-    fn host_fs_read_bytes() {
-        let dir = tempfile::tempdir().unwrap();
+    fn host_fs_read_bytes() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
         let file = dir.path().join("data.bin");
-        std::fs::write(&file, b"\x00\x01\x02").unwrap();
+        std::fs::write(&file, b"\x00\x01\x02")?;
 
         let fs = HostFs;
-        assert_eq!(fs.read_bytes(&file).unwrap(), vec![0, 1, 2]);
+        assert_eq!(fs.read_bytes(&file)?, vec![0, 1, 2]);
+        Ok(())
     }
 
     #[test]
-    fn host_fs_exists() {
-        let dir = tempfile::tempdir().unwrap();
+    fn host_fs_exists() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
         let file = dir.path().join("exists.txt");
-        std::fs::write(&file, "").unwrap();
+        std::fs::write(&file, "")?;
 
         let fs = HostFs;
         assert!(fs.exists(&file));
         assert!(!fs.exists(&dir.path().join("nope.txt")));
+        Ok(())
     }
 
     #[test]
-    fn host_fs_is_dir() {
-        let dir = tempfile::tempdir().unwrap();
+    fn host_fs_is_dir() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
         let fs = HostFs;
         assert!(fs.is_dir(dir.path()));
         assert!(!fs.is_dir(&dir.path().join("nope")));
+        Ok(())
     }
 
     #[test]
-    fn host_fs_is_file() {
-        let dir = tempfile::tempdir().unwrap();
+    fn host_fs_is_file() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
         let file = dir.path().join("f.txt");
-        std::fs::write(&file, "x").unwrap();
+        std::fs::write(&file, "x")?;
 
         let fs = HostFs;
         assert!(fs.is_file(&file));
         assert!(!fs.is_file(dir.path()));
+        Ok(())
     }
 
     #[test]

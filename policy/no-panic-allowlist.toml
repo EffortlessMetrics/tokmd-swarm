@@ -1,24 +1,5 @@
 # File names are relative to policy/no-panic/. Entries keep schema 0.3.
 schema_version = "0.4"
 parts = [
-    "fuzz.toml",
-    "tokmd-analysis-types.toml",
-    "tokmd-analysis.2.toml",
-    "tokmd-analysis.3.toml",
-    "tokmd-analysis.4.toml",
-    "tokmd-analysis.5.toml",
-    "tokmd-cockpit.toml",
-    "tokmd-envelope.toml",
-    "tokmd-format.toml",
-    "tokmd-gate.toml",
-    "tokmd-git.toml",
-    "tokmd-io-port.toml",
-    "tokmd-model.toml",
-    "tokmd-node.toml",
-    "tokmd-sensor.toml",
-    "tokmd-settings.toml",
-    "tokmd.2.toml",
-    "tokmd.3.toml",
-    "tokmd.4.toml",
-    "tokmd.toml",
+    "workspace.toml",
 ]

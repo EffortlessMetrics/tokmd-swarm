@@ -318,7 +318,8 @@ fn given_license_in_approved_list_when_in_rule_evaluated_then_passes() {
 }
 
 #[test]
-fn given_license_not_in_approved_list_when_in_rule_evaluated_then_fails_with_message() {
+fn given_license_not_in_approved_list_when_in_rule_evaluated_then_fails_with_message()
+-> Result<(), Box<dyn std::error::Error>> {
     let receipt = json!({"license": "AGPL-3.0"});
     let r = PolicyRule {
         name: "approved_license".into(),
@@ -332,11 +333,12 @@ fn given_license_not_in_approved_list_when_in_rule_evaluated_then_fails_with_mes
     };
     let result = eval(&receipt, vec![r]);
     assert!(!result.passed);
-    let rule_result = &result.rule_results[0];
+    let rule_result = result.rule_results.first().ok_or("expected rule result")?;
     assert_eq!(
         rule_result.message.as_deref(),
         Some("License not in approved list")
     );
+    Ok(())
 }
 
 #[test]
@@ -663,7 +665,8 @@ fn given_fail_fast_when_warn_rule_fails_then_does_not_stop() {
 // ============================================================================
 
 #[test]
-fn given_toml_with_all_operators_when_parsed_then_all_rules_load() {
+fn given_toml_with_all_operators_when_parsed_then_all_rules_load()
+-> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 [[rules]]
 name = "gt_check"
@@ -718,16 +721,18 @@ name = "exists_check"
 pointer = "/i"
 op = "exists"
 "#;
-    let config = PolicyConfig::from_toml(toml).unwrap();
+    let config = PolicyConfig::from_toml(toml)?;
     assert_eq!(config.rules.len(), 9);
     assert_eq!(config.rules[0].op, RuleOperator::Gt);
     assert_eq!(config.rules[6].op, RuleOperator::In);
     assert!(config.rules[6].values.is_some());
     assert_eq!(config.rules[8].op, RuleOperator::Exists);
+    Ok(())
 }
 
 #[test]
-fn given_toml_with_negate_and_level_when_parsed_then_fields_set() {
+fn given_toml_with_negate_and_level_when_parsed_then_fields_set()
+-> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 [[rules]]
 name = "negated_warn"
@@ -738,11 +743,12 @@ negate = true
 level = "warn"
 message = "Custom message"
 "#;
-    let config = PolicyConfig::from_toml(toml).unwrap();
-    let r = &config.rules[0];
+    let config = PolicyConfig::from_toml(toml)?;
+    let r = config.rules.first().ok_or("expected parsed rule")?;
     assert!(r.negate);
     assert_eq!(r.level, RuleLevel::Warn);
     assert_eq!(r.message.as_deref(), Some("Custom message"));
+    Ok(())
 }
 
 #[test]
@@ -781,30 +787,34 @@ fn given_string_number_vs_string_threshold_when_eq_then_compares_as_string() {
 // ============================================================================
 
 #[test]
-fn given_passing_rule_when_evaluated_then_actual_is_set_and_message_is_none() {
+fn given_passing_rule_when_evaluated_then_actual_is_set_and_message_is_none()
+-> Result<(), Box<dyn std::error::Error>> {
     let receipt = json!({"tokens": 100});
     let result = eval(
         &receipt,
         vec![rule("check", "/tokens", RuleOperator::Lte, json!(500))],
     );
-    let rr = &result.rule_results[0];
+    let rr = result.rule_results.first().ok_or("expected rule result")?;
     assert!(rr.passed);
     assert_eq!(rr.actual, Some(json!(100)));
     assert!(rr.message.is_none());
+    Ok(())
 }
 
 #[test]
-fn given_failing_rule_with_custom_message_when_evaluated_then_message_is_set() {
+fn given_failing_rule_with_custom_message_when_evaluated_then_message_is_set()
+-> Result<(), Box<dyn std::error::Error>> {
     let receipt = json!({"tokens": 1000});
     let r = PolicyRule {
         message: Some("Token budget exceeded!".into()),
         ..rule("check", "/tokens", RuleOperator::Lte, json!(500))
     };
     let result = eval(&receipt, vec![r]);
-    let rr = &result.rule_results[0];
+    let rr = result.rule_results.first().ok_or("expected rule result")?;
     assert!(!rr.passed);
     assert_eq!(rr.message.as_deref(), Some("Token budget exceeded!"));
     assert_eq!(rr.actual, Some(json!(1000)));
+    Ok(())
 }
 
 // ============================================================================
@@ -812,7 +822,8 @@ fn given_failing_rule_with_custom_message_when_evaluated_then_message_is_set() {
 // ============================================================================
 
 #[test]
-fn given_ratchet_toml_when_parsed_then_config_is_correct() {
+fn given_ratchet_toml_when_parsed_then_config_is_correct() -> Result<(), Box<dyn std::error::Error>>
+{
     let toml = r#"
 fail_fast = false
 allow_missing_baseline = true
@@ -829,7 +840,7 @@ pointer = "/tokens"
 max_value = 1000000.0
 level = "warn"
 "#;
-    let config = tokmd_gate::RatchetConfig::from_toml(toml).unwrap();
+    let config = tokmd_gate::RatchetConfig::from_toml(toml)?;
     assert!(!config.fail_fast);
     assert!(config.allow_missing_baseline);
     assert!(!config.allow_missing_current);
@@ -837,6 +848,7 @@ level = "warn"
     assert_eq!(config.rules[0].max_increase_pct, Some(5.0));
     assert_eq!(config.rules[1].max_value, Some(1_000_000.0));
     assert_eq!(config.rules[1].level, RuleLevel::Warn);
+    Ok(())
 }
 
 // ============================================================================

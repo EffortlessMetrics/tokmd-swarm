@@ -289,57 +289,66 @@ proptest! {
 // =============================================================================
 
 #[test]
-fn default_scan_options_serializes() {
-    let json = serde_json::to_string(&ScanOptions::default()).unwrap();
-    let _: ScanOptions = serde_json::from_str(&json).unwrap();
+fn default_scan_options_serializes() -> Result<(), Box<dyn std::error::Error>> {
+    let json = serde_json::to_string(&ScanOptions::default())?;
+    let _: ScanOptions = serde_json::from_str(&json)?;
+    Ok(())
 }
 
 #[test]
-fn default_scan_settings_serializes() {
-    let json = serde_json::to_string(&ScanSettings::default()).unwrap();
-    let _: ScanSettings = serde_json::from_str(&json).unwrap();
+fn default_scan_settings_serializes() -> Result<(), Box<dyn std::error::Error>> {
+    let json = serde_json::to_string(&ScanSettings::default())?;
+    let _: ScanSettings = serde_json::from_str(&json)?;
+    Ok(())
 }
 
 #[test]
-fn default_lang_settings_serializes() {
-    let json = serde_json::to_string(&LangSettings::default()).unwrap();
-    let _: LangSettings = serde_json::from_str(&json).unwrap();
+fn default_lang_settings_serializes() -> Result<(), Box<dyn std::error::Error>> {
+    let json = serde_json::to_string(&LangSettings::default())?;
+    let _: LangSettings = serde_json::from_str(&json)?;
+    Ok(())
 }
 
 #[test]
-fn default_module_settings_serializes() {
-    let json = serde_json::to_string(&ModuleSettings::default()).unwrap();
-    let _: ModuleSettings = serde_json::from_str(&json).unwrap();
+fn default_module_settings_serializes() -> Result<(), Box<dyn std::error::Error>> {
+    let json = serde_json::to_string(&ModuleSettings::default())?;
+    let _: ModuleSettings = serde_json::from_str(&json)?;
+    Ok(())
 }
 
 #[test]
-fn default_export_settings_serializes() {
-    let json = serde_json::to_string(&ExportSettings::default()).unwrap();
-    let _: ExportSettings = serde_json::from_str(&json).unwrap();
+fn default_export_settings_serializes() -> Result<(), Box<dyn std::error::Error>> {
+    let json = serde_json::to_string(&ExportSettings::default())?;
+    let _: ExportSettings = serde_json::from_str(&json)?;
+    Ok(())
 }
 
 #[test]
-fn default_analyze_settings_serializes() {
-    let json = serde_json::to_string(&AnalyzeSettings::default()).unwrap();
-    let _: AnalyzeSettings = serde_json::from_str(&json).unwrap();
+fn default_analyze_settings_serializes() -> Result<(), Box<dyn std::error::Error>> {
+    let json = serde_json::to_string(&AnalyzeSettings::default())?;
+    let _: AnalyzeSettings = serde_json::from_str(&json)?;
+    Ok(())
 }
 
 #[test]
-fn default_cockpit_settings_serializes() {
-    let json = serde_json::to_string(&CockpitSettings::default()).unwrap();
-    let _: CockpitSettings = serde_json::from_str(&json).unwrap();
+fn default_cockpit_settings_serializes() -> Result<(), Box<dyn std::error::Error>> {
+    let json = serde_json::to_string(&CockpitSettings::default())?;
+    let _: CockpitSettings = serde_json::from_str(&json)?;
+    Ok(())
 }
 
 #[test]
-fn default_diff_settings_serializes() {
-    let json = serde_json::to_string(&DiffSettings::default()).unwrap();
-    let _: DiffSettings = serde_json::from_str(&json).unwrap();
+fn default_diff_settings_serializes() -> Result<(), Box<dyn std::error::Error>> {
+    let json = serde_json::to_string(&DiffSettings::default())?;
+    let _: DiffSettings = serde_json::from_str(&json)?;
+    Ok(())
 }
 
 #[test]
-fn default_toml_config_serializes_to_toml() {
-    let toml_str = toml::to_string(&TomlConfig::default()).unwrap();
-    let _: TomlConfig = toml::from_str(&toml_str).unwrap();
+fn default_toml_config_serializes_to_toml() -> Result<(), Box<dyn std::error::Error>> {
+    let toml_str = toml::to_string(&TomlConfig::default())?;
+    let _: TomlConfig = toml::from_str(&toml_str)?;
+    Ok(())
 }
 
 // =============================================================================
@@ -521,67 +530,75 @@ proptest! {
 /// Deserializing an empty JSON object must yield the same result as Default::default()
 /// for every settings type that uses `#[serde(default)]`.
 #[test]
-fn default_consistency_scan_options() {
-    let from_default = serde_json::to_value(ScanOptions::default()).unwrap();
-    let from_empty: ScanOptions = serde_json::from_str("{}").unwrap();
-    let from_empty_val = serde_json::to_value(from_empty).unwrap();
+fn default_consistency_scan_options() -> Result<(), Box<dyn std::error::Error>> {
+    let from_default = serde_json::to_value(ScanOptions::default())?;
+    let from_empty: ScanOptions = serde_json::from_str("{}")?;
+    let from_empty_val = serde_json::to_value(from_empty)?;
     assert_eq!(from_default, from_empty_val);
+    Ok(())
 }
 
 #[test]
-fn default_consistency_scan_settings() {
-    let from_default = serde_json::to_value(ScanSettings::default()).unwrap();
-    let from_empty: ScanSettings = serde_json::from_str("{}").unwrap();
-    let from_empty_val = serde_json::to_value(from_empty).unwrap();
+fn default_consistency_scan_settings() -> Result<(), Box<dyn std::error::Error>> {
+    let from_default = serde_json::to_value(ScanSettings::default())?;
+    let from_empty: ScanSettings = serde_json::from_str("{}")?;
+    let from_empty_val = serde_json::to_value(from_empty)?;
     assert_eq!(from_default, from_empty_val);
+    Ok(())
 }
 
 #[test]
-fn default_consistency_lang_settings() {
-    let from_default = serde_json::to_value(LangSettings::default()).unwrap();
-    let from_empty: LangSettings = serde_json::from_str("{}").unwrap();
-    let from_empty_val = serde_json::to_value(from_empty).unwrap();
+fn default_consistency_lang_settings() -> Result<(), Box<dyn std::error::Error>> {
+    let from_default = serde_json::to_value(LangSettings::default())?;
+    let from_empty: LangSettings = serde_json::from_str("{}")?;
+    let from_empty_val = serde_json::to_value(from_empty)?;
     assert_eq!(from_default, from_empty_val);
+    Ok(())
 }
 
 #[test]
-fn default_consistency_module_settings() {
-    let from_default = serde_json::to_value(ModuleSettings::default()).unwrap();
-    let from_empty: ModuleSettings = serde_json::from_str("{}").unwrap();
-    let from_empty_val = serde_json::to_value(from_empty).unwrap();
+fn default_consistency_module_settings() -> Result<(), Box<dyn std::error::Error>> {
+    let from_default = serde_json::to_value(ModuleSettings::default())?;
+    let from_empty: ModuleSettings = serde_json::from_str("{}")?;
+    let from_empty_val = serde_json::to_value(from_empty)?;
     assert_eq!(from_default, from_empty_val);
+    Ok(())
 }
 
 #[test]
-fn default_consistency_export_settings() {
-    let from_default = serde_json::to_value(ExportSettings::default()).unwrap();
-    let from_empty: ExportSettings = serde_json::from_str("{}").unwrap();
-    let from_empty_val = serde_json::to_value(from_empty).unwrap();
+fn default_consistency_export_settings() -> Result<(), Box<dyn std::error::Error>> {
+    let from_default = serde_json::to_value(ExportSettings::default())?;
+    let from_empty: ExportSettings = serde_json::from_str("{}")?;
+    let from_empty_val = serde_json::to_value(from_empty)?;
     assert_eq!(from_default, from_empty_val);
+    Ok(())
 }
 
 #[test]
-fn default_consistency_analyze_settings() {
-    let from_default = serde_json::to_value(AnalyzeSettings::default()).unwrap();
-    let from_empty: AnalyzeSettings = serde_json::from_str("{}").unwrap();
-    let from_empty_val = serde_json::to_value(from_empty).unwrap();
+fn default_consistency_analyze_settings() -> Result<(), Box<dyn std::error::Error>> {
+    let from_default = serde_json::to_value(AnalyzeSettings::default())?;
+    let from_empty: AnalyzeSettings = serde_json::from_str("{}")?;
+    let from_empty_val = serde_json::to_value(from_empty)?;
     assert_eq!(from_default, from_empty_val);
+    Ok(())
 }
 
 #[test]
-fn default_consistency_cockpit_settings() {
-    let from_default = serde_json::to_value(CockpitSettings::default()).unwrap();
-    let from_empty: CockpitSettings = serde_json::from_str("{}").unwrap();
-    let from_empty_val = serde_json::to_value(from_empty).unwrap();
+fn default_consistency_cockpit_settings() -> Result<(), Box<dyn std::error::Error>> {
+    let from_default = serde_json::to_value(CockpitSettings::default())?;
+    let from_empty: CockpitSettings = serde_json::from_str("{}")?;
+    let from_empty_val = serde_json::to_value(from_empty)?;
     assert_eq!(from_default, from_empty_val);
+    Ok(())
 }
 
 #[test]
-fn default_consistency_toml_config() {
-    let from_default = toml::to_string(&TomlConfig::default()).unwrap();
-    let from_empty: TomlConfig = toml::from_str("").unwrap();
-    let from_empty_str = toml::to_string(&from_empty).unwrap();
+fn default_consistency_toml_config() -> Result<(), Box<dyn std::error::Error>> {
+    let from_default = toml::to_string(&TomlConfig::default())?;
+    let from_empty: TomlConfig = toml::from_str("")?;
+    let from_empty_str = toml::to_string(&from_empty)?;
     assert_eq!(from_default, from_empty_str);
+    Ok(())
 }
 
 // =============================================================================

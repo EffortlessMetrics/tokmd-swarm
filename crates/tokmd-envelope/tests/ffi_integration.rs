@@ -1,12 +1,13 @@
 use tokmd_envelope::ffi::{EnvelopeExtractError, extract_data_from_json, extract_data_json};
 
 #[test]
-fn extracts_data_from_real_tokmd_core_version_envelope() {
+fn extracts_data_from_real_tokmd_core_version_envelope() -> Result<(), Box<dyn std::error::Error>> {
     let envelope_json = tokmd_core::ffi::run_json("version", "{}");
-    let data = extract_data_from_json(&envelope_json).expect("extract version payload");
+    let data = extract_data_from_json(&envelope_json)?;
 
     assert_eq!(data["schema_version"], tokmd_core::ffi::schema_version());
     assert_eq!(data["version"], tokmd_core::ffi::version());
+    Ok(())
 }
 
 #[test]
@@ -19,25 +20,27 @@ fn propagates_real_tokmd_core_error_envelope() {
 }
 
 #[test]
-fn extract_data_json_returns_valid_json_for_version() {
+fn extract_data_json_returns_valid_json_for_version() -> Result<(), Box<dyn std::error::Error>> {
     let envelope_json = tokmd_core::ffi::run_json("version", "{}");
-    let data_json = extract_data_json(&envelope_json).expect("extract version json string");
+    let data_json = extract_data_json(&envelope_json)?;
 
     // Result must be valid JSON
-    let parsed: serde_json::Value = serde_json::from_str(&data_json).expect("re-parse json");
+    let parsed: serde_json::Value = serde_json::from_str(&data_json)?;
     assert!(parsed.is_object());
     assert!(parsed.get("version").is_some());
+    Ok(())
 }
 
 #[test]
-fn version_envelope_is_deterministic_across_calls() {
+fn version_envelope_is_deterministic_across_calls() -> Result<(), Box<dyn std::error::Error>> {
     let json1 = tokmd_core::ffi::run_json("version", "{}");
     let json2 = tokmd_core::ffi::run_json("version", "{}");
 
-    let data1 = extract_data_from_json(&json1).expect("first extract");
-    let data2 = extract_data_from_json(&json2).expect("second extract");
+    let data1 = extract_data_from_json(&json1)?;
+    let data2 = extract_data_from_json(&json2)?;
 
     assert_eq!(data1, data2);
+    Ok(())
 }
 
 #[test]

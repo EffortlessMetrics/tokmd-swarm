@@ -184,52 +184,53 @@ mod hashing {
     }
 
     #[test]
-    fn scenario_hash_file_matches_hash_bytes() {
+    fn scenario_hash_file_matches_hash_bytes() -> anyhow::Result<()> {
         // Given a file with known content
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("hashtest.bin");
         let content = b"file hash consistency check";
-        File::create(&path).unwrap().write_all(content).unwrap();
+        File::create(&path)?.write_all(content)?;
 
         // When we hash the file and hash bytes directly
-        let file_hash = hash_file(&path, 10000).unwrap();
+        let file_hash = hash_file(&path, 10000)?;
         let bytes_hash = hash_bytes(content);
 
         // Then both match
         assert_eq!(file_hash, bytes_hash);
+        Ok(())
     }
 
     #[test]
-    fn scenario_hash_file_respects_max_bytes() {
+    fn scenario_hash_file_respects_max_bytes() -> anyhow::Result<()> {
         // Given a file with content "abcdefghij"
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("truncated.bin");
-        File::create(&path)
-            .unwrap()
-            .write_all(b"abcdefghij")
-            .unwrap();
+        File::create(&path)?.write_all(b"abcdefghij")?;
 
         // When we hash only the first 5 bytes
-        let truncated = hash_file(&path, 5).unwrap();
-        let full = hash_file(&path, 100).unwrap();
+        let truncated = hash_file(&path, 5)?;
+        let full = hash_file(&path, 100)?;
 
         // Then the truncated hash equals hash_bytes of "abcde"
         assert_eq!(truncated, hash_bytes(b"abcde"));
         // And the full hash differs from the truncated one
         assert_ne!(truncated, full);
+        Ok(())
     }
 
     #[test]
-    fn scenario_one_bit_flip_changes_hash() {
+    fn scenario_one_bit_flip_changes_hash() -> anyhow::Result<()> {
         // Given content that differs by one bit
         let a = b"aaaa";
         let mut b = *a;
-        b[0] ^= 0x01; // flip one bit
+        let [first, ..] = &mut b;
+        *first ^= 0x01; // flip one bit
         // When we hash both
         let ha = hash_bytes(a);
         let hb = hash_bytes(&b);
         // Then hashes are different (avalanche effect)
         assert_ne!(ha, hb);
+        Ok(())
     }
 }
 
@@ -390,90 +391,86 @@ mod file_reading {
     use super::*;
 
     #[test]
-    fn scenario_read_head_returns_first_n_bytes() {
+    fn scenario_read_head_returns_first_n_bytes() -> anyhow::Result<()> {
         // Given a file with content "abcdefghij"
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("head.txt");
-        File::create(&path)
-            .unwrap()
-            .write_all(b"abcdefghij")
-            .unwrap();
+        File::create(&path)?.write_all(b"abcdefghij")?;
         // When we read the first 5 bytes
-        let bytes = read_head(&path, 5).unwrap();
+        let bytes = read_head(&path, 5)?;
         // Then we get "abcde"
         assert_eq!(bytes, b"abcde");
+        Ok(())
     }
 
     #[test]
-    fn scenario_read_head_tail_captures_boundaries() {
+    fn scenario_read_head_tail_captures_boundaries() -> anyhow::Result<()> {
         // Given a 10-byte file "0123456789"
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("ht.txt");
-        File::create(&path)
-            .unwrap()
-            .write_all(b"0123456789")
-            .unwrap();
+        File::create(&path)?.write_all(b"0123456789")?;
         // When we request 6 bytes head+tail
-        let bytes = read_head_tail(&path, 6).unwrap();
+        let bytes = read_head_tail(&path, 6)?;
         // Then we get first 3 + last 3 = "012789"
         assert_eq!(bytes, b"012789");
+        Ok(())
     }
 
     #[test]
-    fn scenario_read_head_tail_zero_bytes_returns_empty() {
+    fn scenario_read_head_tail_zero_bytes_returns_empty() -> anyhow::Result<()> {
         // Given any file
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("zero.txt");
-        File::create(&path).unwrap().write_all(b"content").unwrap();
+        File::create(&path)?.write_all(b"content")?;
         // When we request 0 bytes
-        let bytes = read_head_tail(&path, 0).unwrap();
+        let bytes = read_head_tail(&path, 0)?;
         // Then we get empty
         assert!(bytes.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn scenario_read_head_tail_file_smaller_than_limit() {
+    fn scenario_read_head_tail_file_smaller_than_limit() -> anyhow::Result<()> {
         // Given a 5-byte file
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("small.txt");
-        File::create(&path).unwrap().write_all(b"hello").unwrap();
+        File::create(&path)?.write_all(b"hello")?;
         // When we request 100 bytes
-        let bytes = read_head_tail(&path, 100).unwrap();
+        let bytes = read_head_tail(&path, 100)?;
         // Then we get entire file
         assert_eq!(bytes, b"hello");
+        Ok(())
     }
 
     #[test]
-    fn scenario_read_lines_limits_by_count() {
+    fn scenario_read_lines_limits_by_count() -> anyhow::Result<()> {
         // Given a multi-line file
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("lines.txt");
-        let mut f = File::create(&path).unwrap();
+        let mut f = File::create(&path)?;
         for i in 0..20 {
-            writeln!(f, "line {i}").unwrap();
+            writeln!(f, "line {i}")?;
         }
         // When we request at most 5 lines
-        let lines = read_lines(&path, 5, usize::MAX).unwrap();
+        let lines = read_lines(&path, 5, usize::MAX)?;
         // Then we get exactly 5
         assert_eq!(lines.len(), 5);
         assert_eq!(lines[0], "line 0");
         assert_eq!(lines[4], "line 4");
+        Ok(())
     }
 
     #[test]
-    fn scenario_read_text_capped_handles_truncation_gracefully() {
+    fn scenario_read_text_capped_handles_truncation_gracefully() -> anyhow::Result<()> {
         // Given a file with UTF-8 content
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("utf8.txt");
-        File::create(&path)
-            .unwrap()
-            .write_all("Hello 🌍 World".as_bytes())
-            .unwrap();
+        File::create(&path)?.write_all("Hello 🌍 World".as_bytes())?;
         // When we cap at a byte boundary that splits a multi-byte char
-        let text = read_text_capped(&path, 7).unwrap();
-        // Then it uses lossy conversion (no panic, valid string)
-        assert!(!text.is_empty());
-        assert!(text.starts_with("Hello "));
+        let text = read_text_capped(&path, 7)?;
+        // Then the partial code point is replaced exactly once.
+        assert_eq!(text, "Hello \u{FFFD}");
+        Ok(())
     }
 }
 
@@ -819,39 +816,42 @@ mod file_reading_edge_cases {
     use super::*;
 
     #[test]
-    fn scenario_read_lines_empty_file_returns_no_lines() {
+    fn scenario_read_lines_empty_file_returns_no_lines() -> anyhow::Result<()> {
         // Given an empty file
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("empty.txt");
-        File::create(&path).unwrap();
+        File::create(&path)?;
         // When we read lines
-        let lines = read_lines(&path, 100, usize::MAX).unwrap();
+        let lines = read_lines(&path, 100, usize::MAX)?;
         // Then we get an empty vec
         assert!(lines.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn scenario_read_head_missing_file_returns_error() {
+    fn scenario_read_head_missing_file_returns_error() -> anyhow::Result<()> {
         // Given a path that does not exist
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("nonexistent.txt");
         // When we try to read the head
         let result = read_head(&path, 100);
         // Then an error is returned
         assert!(result.is_err());
+        Ok(())
     }
 
     #[test]
-    fn scenario_read_head_tail_single_byte_max() {
+    fn scenario_read_head_tail_single_byte_max() -> anyhow::Result<()> {
         // Given a multi-byte file
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("data.txt");
-        File::create(&path).unwrap().write_all(b"ABCDEFGH").unwrap();
+        File::create(&path)?.write_all(b"ABCDEFGH")?;
         // When we request max_bytes=1
-        let bytes = read_head_tail(&path, 1).unwrap();
+        let bytes = read_head_tail(&path, 1)?;
         // Then we get exactly 1 byte (the head)
         assert_eq!(bytes.len(), 1);
         assert_eq!(bytes[0], b'A');
+        Ok(())
     }
 }
 
@@ -863,16 +863,17 @@ mod hashing_edge_cases {
     use super::*;
 
     #[test]
-    fn scenario_hash_file_empty_file_matches_empty_bytes() {
+    fn scenario_hash_file_empty_file_matches_empty_bytes() -> anyhow::Result<()> {
         // Given an empty file
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("empty.bin");
-        File::create(&path).unwrap();
+        File::create(&path)?;
         // When we hash the empty file
-        let file_hash = hash_file(&path, 1000).unwrap();
+        let file_hash = hash_file(&path, 1000)?;
         let bytes_hash = hash_bytes(&[]);
         // Then both match
         assert_eq!(file_hash, bytes_hash);
+        Ok(())
     }
 
     #[test]

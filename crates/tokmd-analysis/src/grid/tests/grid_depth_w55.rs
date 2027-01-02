@@ -3,6 +3,7 @@
 use crate::grid::{
     DisabledFeature, PRESET_GRID, PRESET_KINDS, PresetKind, preset_plan_for, preset_plan_for_name,
 };
+use anyhow::Context;
 
 // ── PresetKind basics ───────────────────────────────────────────────
 
@@ -20,12 +21,13 @@ fn preset_kinds_constant_matches_all() {
 }
 
 #[test]
-fn as_str_roundtrip_all_presets() {
+fn as_str_roundtrip_all_presets() -> anyhow::Result<()> {
     for kind in PresetKind::all() {
         let s = kind.as_str();
-        let parsed = PresetKind::from_str(s).unwrap();
+        let parsed = PresetKind::from_str(s).context("invalid preset name")?;
         assert_eq!(parsed, *kind, "roundtrip failed for {s}");
     }
+    Ok(())
 }
 
 #[test]
@@ -87,10 +89,11 @@ fn grid_rows_have_unique_presets() {
 }
 
 #[test]
-fn grid_row_debug_format() {
-    let row = &PRESET_GRID[0];
+fn grid_row_debug_format() -> anyhow::Result<()> {
+    let row = PRESET_GRID.first().context("missing preset row")?;
     let dbg = format!("{:?}", row);
     assert!(dbg.contains("Receipt"));
+    Ok(())
 }
 
 // ── preset_plan_for / preset_plan_for_name ──────────────────────────

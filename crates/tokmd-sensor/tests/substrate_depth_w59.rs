@@ -118,21 +118,31 @@ fn multi_file_totals_are_sum_of_parts() {
 }
 
 #[test]
-fn lang_summary_aggregates_correctly() {
+fn lang_summary_aggregates_correctly() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
     assert_eq!(sub.lang_summary.len(), 3);
 
-    let rust = sub.lang_summary.get("Rust").unwrap();
+    let rust = sub
+        .lang_summary
+        .get("Rust")
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(rust.files, 2);
     assert_eq!(rust.code, 250); // 200 + 50
 
-    let python = sub.lang_summary.get("Python").unwrap();
+    let python = sub
+        .lang_summary
+        .get("Python")
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(python.files, 2);
     assert_eq!(python.code, 230); // 150 + 80
 
-    let ts = sub.lang_summary.get("TypeScript").unwrap();
+    let ts = sub
+        .lang_summary
+        .get("TypeScript")
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(ts.files, 1);
     assert_eq!(ts.code, 300);
+    Ok(())
 }
 
 #[test]
@@ -159,16 +169,20 @@ fn diff_range_none_by_default() {
 }
 
 #[test]
-fn diff_range_when_set() {
+fn diff_range_when_set() -> anyhow::Result<()> {
     let mut sub = multi_lang_substrate();
     sub.diff_range = Some(sample_diff_range());
-    let dr = sub.diff_range.as_ref().unwrap();
+    let dr = sub
+        .diff_range
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(dr.base, "main");
     assert_eq!(dr.head, "feature/w59");
     assert_eq!(dr.changed_files.len(), 2);
     assert_eq!(dr.commit_count, 5);
     assert_eq!(dr.insertions, 42);
     assert_eq!(dr.deletions, 10);
+    Ok(())
 }
 
 // ── diff_files() method tests ────────────────────────────────────
@@ -253,11 +267,11 @@ fn substrate_file_module_root_file() {
 // ── Serde roundtrip tests ────────────────────────────────────────
 
 #[test]
-fn substrate_full_roundtrip() {
+fn substrate_full_roundtrip() -> anyhow::Result<()> {
     let mut sub = multi_lang_substrate();
     sub.diff_range = Some(sample_diff_range());
-    let json = serde_json::to_string_pretty(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert_eq!(back.repo_root, sub.repo_root);
     assert_eq!(back.files.len(), sub.files.len());
     assert_eq!(back.lang_summary.len(), sub.lang_summary.len());
@@ -265,52 +279,57 @@ fn substrate_full_roundtrip() {
     assert_eq!(back.total_tokens, sub.total_tokens);
     assert_eq!(back.total_bytes, sub.total_bytes);
     assert!(back.diff_range.is_some());
+    Ok(())
 }
 
 #[test]
-fn substrate_empty_roundtrip() {
+fn substrate_empty_roundtrip() -> anyhow::Result<()> {
     let sub = empty_substrate();
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert!(back.files.is_empty());
     assert!(back.lang_summary.is_empty());
     assert_eq!(back.total_code_lines, 0);
+    Ok(())
 }
 
 #[test]
-fn substrate_without_diff_omits_field() {
+fn substrate_without_diff_omits_field() -> anyhow::Result<()> {
     let sub = empty_substrate();
-    let json = serde_json::to_string(&sub).unwrap();
+    let json = serde_json::to_string(&sub)?;
     assert!(
         !json.contains("diff_range"),
         "None diff_range should be omitted via skip_serializing_if"
     );
+    Ok(())
 }
 
 #[test]
-fn substrate_with_diff_includes_field() {
+fn substrate_with_diff_includes_field() -> anyhow::Result<()> {
     let mut sub = empty_substrate();
     sub.diff_range = Some(sample_diff_range());
-    let json = serde_json::to_string(&sub).unwrap();
+    let json = serde_json::to_string(&sub)?;
     assert!(json.contains("diff_range"));
     assert!(json.contains("feature/w59"));
+    Ok(())
 }
 
 #[test]
-fn diff_range_roundtrip() {
+fn diff_range_roundtrip() -> anyhow::Result<()> {
     let dr = sample_diff_range();
-    let json = serde_json::to_string(&dr).unwrap();
-    let back: DiffRange = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&dr)?;
+    let back: DiffRange = serde_json::from_str(&json)?;
     assert_eq!(back.base, "main");
     assert_eq!(back.head, "feature/w59");
     assert_eq!(back.changed_files.len(), 2);
     assert_eq!(back.commit_count, 5);
     assert_eq!(back.insertions, 42);
     assert_eq!(back.deletions, 10);
+    Ok(())
 }
 
 #[test]
-fn lang_summary_roundtrip() {
+fn lang_summary_roundtrip() -> anyhow::Result<()> {
     let ls = LangSummary {
         files: 10,
         code: 500,
@@ -318,24 +337,26 @@ fn lang_summary_roundtrip() {
         bytes: 15000,
         tokens: 3750,
     };
-    let json = serde_json::to_string(&ls).unwrap();
-    let back: LangSummary = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&ls)?;
+    let back: LangSummary = serde_json::from_str(&json)?;
     assert_eq!(back.files, 10);
     assert_eq!(back.code, 500);
     assert_eq!(back.lines, 600);
     assert_eq!(back.bytes, 15000);
     assert_eq!(back.tokens, 3750);
+    Ok(())
 }
 
 #[test]
-fn substrate_file_roundtrip() {
+fn substrate_file_roundtrip() -> anyhow::Result<()> {
     let f = make_file_in_diff("src/lib.rs", "Rust", 100);
-    let json = serde_json::to_string(&f).unwrap();
-    let back: SubstrateFile = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&f)?;
+    let back: SubstrateFile = serde_json::from_str(&json)?;
     assert_eq!(back.path, "src/lib.rs");
     assert_eq!(back.lang, "Rust");
     assert_eq!(back.code, 100);
     assert!(back.in_diff);
+    Ok(())
 }
 
 // ── Clone tests ──────────────────────────────────────────────────
@@ -433,7 +454,7 @@ fn substrate_many_languages() {
 }
 
 #[test]
-fn diff_range_empty_changed_files() {
+fn diff_range_empty_changed_files() -> anyhow::Result<()> {
     let dr = DiffRange {
         base: "v1.0".to_string(),
         head: "v2.0".to_string(),
@@ -442,10 +463,11 @@ fn diff_range_empty_changed_files() {
         insertions: 0,
         deletions: 0,
     };
-    let json = serde_json::to_string(&dr).unwrap();
-    let back: DiffRange = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&dr)?;
+    let back: DiffRange = serde_json::from_str(&json)?;
     assert!(back.changed_files.is_empty());
     assert_eq!(back.commit_count, 0);
+    Ok(())
 }
 
 #[test]

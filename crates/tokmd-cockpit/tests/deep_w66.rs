@@ -405,36 +405,39 @@ mod properties {
 
 #[cfg(feature = "git")]
 mod git_tests {
-
+    use anyhow::Context;
     use std::fs;
 
     #[test]
-    fn hash_files_from_paths_deterministic() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("a.rs"), "fn main() {}").unwrap();
-        fs::write(dir.path().join("b.rs"), "fn test() {}").unwrap();
+    fn hash_files_from_paths_deterministic() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::write(dir.path().join("a.rs"), "fn main() {}")?;
+        fs::write(dir.path().join("b.rs"), "fn test() {}")?;
 
-        let h1 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs", "b.rs"])
-            .unwrap();
-        let h2 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["b.rs", "a.rs"])
-            .unwrap();
+        let h1 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs", "b.rs"])?;
+        let h2 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["b.rs", "a.rs"])?;
         assert_eq!(h1, h2, "hash should be order-independent");
         assert_eq!(h1.len(), 64);
+        Ok(())
     }
 
     #[test]
-    fn hash_cargo_lock_absent_returns_none() {
-        let dir = tempfile::tempdir().unwrap();
-        let result = tokmd_cockpit::determinism::hash_cargo_lock(dir.path()).unwrap();
+    fn hash_cargo_lock_absent_returns_none() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let result = tokmd_cockpit::determinism::hash_cargo_lock(dir.path())?;
         assert!(result.is_none());
+        Ok(())
     }
 
     #[test]
-    fn hash_cargo_lock_present_returns_hex() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("Cargo.lock"), "[[package]]\nname=\"x\"").unwrap();
-        let result = tokmd_cockpit::determinism::hash_cargo_lock(dir.path()).unwrap();
-        assert!(result.is_some());
-        assert_eq!(result.unwrap().len(), 64);
+    fn hash_cargo_lock_present_returns_hex() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let bytes = b"[[package]]\nname=\"x\"";
+        fs::write(dir.path().join("Cargo.lock"), bytes)?;
+        let result = tokmd_cockpit::determinism::hash_cargo_lock(dir.path())?;
+        let lock_hash = result.context("missing lockfile hash")?;
+        assert_eq!(lock_hash.len(), 64);
+        assert_eq!(lock_hash, blake3::hash(bytes).to_hex().to_string());
+        Ok(())
     }
 }

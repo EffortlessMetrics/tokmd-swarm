@@ -83,71 +83,77 @@ fn baseline_version_pinned() {
 // ── JSON round-trip ──────────────────────────────────────────────────────
 
 #[test]
-fn analysis_receipt_json_roundtrip() {
+fn analysis_receipt_json_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_analysis_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: AnalysisReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: AnalysisReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, ANALYSIS_SCHEMA_VERSION);
     assert_eq!(back.mode, "analyze");
     assert!(back.derived.is_none());
     assert!(back.git.is_none());
+    Ok(())
 }
 
 #[test]
-fn schema_version_field_in_json() {
+fn schema_version_field_in_json() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_analysis_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let v: Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let v: Value = serde_json::from_str(&json)?;
     assert_eq!(v["schema_version"], ANALYSIS_SCHEMA_VERSION);
+    Ok(())
 }
 
 // ── Enricher output types are serializable ───────────────────────────────
 
 #[test]
-fn archetype_serializable() {
+fn archetype_serializable() -> Result<(), Box<dyn std::error::Error>> {
     let a = Archetype {
         kind: "monorepo".into(),
         evidence: vec!["multiple crates".into()],
     };
-    let json = serde_json::to_string(&a).unwrap();
-    let back: Archetype = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&a)?;
+    let back: Archetype = serde_json::from_str(&json)?;
     assert_eq!(back.kind, "monorepo");
+    Ok(())
 }
 
 #[test]
-fn entropy_report_serializable() {
+fn entropy_report_serializable() -> Result<(), Box<dyn std::error::Error>> {
     let r = EntropyReport { suspects: vec![] };
-    let json = serde_json::to_string(&r).unwrap();
-    let back: EntropyReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&r)?;
+    let back: EntropyReport = serde_json::from_str(&json)?;
     assert!(back.suspects.is_empty());
+    Ok(())
 }
 
 #[test]
-fn import_report_serializable() {
+fn import_report_serializable() -> Result<(), Box<dyn std::error::Error>> {
     let r = ImportReport {
         granularity: "module".into(),
         edges: vec![],
     };
-    let json = serde_json::to_string(&r).unwrap();
-    let back: ImportReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&r)?;
+    let back: ImportReport = serde_json::from_str(&json)?;
     assert_eq!(back.granularity, "module");
+    Ok(())
 }
 
 #[test]
-fn fun_report_serializable() {
+fn fun_report_serializable() -> Result<(), Box<dyn std::error::Error>> {
     let r = FunReport { eco_label: None };
-    let json = serde_json::to_string(&r).unwrap();
-    let back: FunReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&r)?;
+    let back: FunReport = serde_json::from_str(&json)?;
     assert!(back.eco_label.is_none());
+    Ok(())
 }
 
 // ── Derived report defaults are valid ────────────────────────────────────
 
 #[test]
-fn analysis_receipt_with_all_none_enrichers_roundtrips() {
+fn analysis_receipt_with_all_none_enrichers_roundtrips() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_analysis_receipt();
-    let json = serde_json::to_string_pretty(&receipt).unwrap();
-    let v: Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&receipt)?;
+    let v: Value = serde_json::from_str(&json)?;
 
     // All optional enrichers serialize as null
     assert!(v["archetype"].is_null());
@@ -158,14 +164,15 @@ fn analysis_receipt_with_all_none_enrichers_roundtrips() {
     assert!(v["fun"].is_null());
 
     // Can still deserialize back
-    let back: AnalysisReceipt = serde_json::from_str(&json).unwrap();
+    let back: AnalysisReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, ANALYSIS_SCHEMA_VERSION);
+    Ok(())
 }
 
 // ── Preset names are stable strings ──────────────────────────────────────
 
 #[test]
-fn preset_names_stable() {
+fn preset_names_stable() -> Result<(), Box<dyn std::error::Error>> {
     let known_presets = [
         "receipt",
         "estimate",
@@ -190,28 +197,32 @@ fn preset_names_stable() {
     for preset in &known_presets {
         let mut r = sample_analysis_receipt();
         r.args.preset = preset.to_string();
-        let json = serde_json::to_string(&r).unwrap();
-        let v: Value = serde_json::from_str(&json).unwrap();
-        assert_eq!(v["args"]["preset"].as_str().unwrap(), *preset);
+        let json = serde_json::to_string(&r)?;
+        let v: Value = serde_json::from_str(&json)?;
+        assert_eq!(v["args"]["preset"].as_str(), Some(*preset));
     }
+    Ok(())
 }
 
 // ── Backward compatibility: extra fields are ignored ─────────────────────
 
 #[test]
-fn unknown_fields_in_json_are_tolerated() {
+fn unknown_fields_in_json_are_tolerated() -> Result<(), Box<dyn std::error::Error>> {
     let mut receipt = sample_analysis_receipt();
     receipt.args.preset = "receipt".into();
-    let json = serde_json::to_string(&receipt).unwrap();
+    let json = serde_json::to_string(&receipt)?;
 
     // Add an unknown top-level field
-    let mut v: Value = serde_json::from_str(&json).unwrap();
-    v["future_field"] = Value::String("hello".into());
-    let extended_json = serde_json::to_string(&v).unwrap();
+    let mut v: Value = serde_json::from_str(&json)?;
+    v.as_object_mut()
+        .ok_or("expected JSON object")?
+        .insert("future_field".into(), Value::String("hello".into()));
+    let extended_json = serde_json::to_string(&v)?;
 
     // Deserialization should succeed (serde default is to ignore unknown fields)
-    let back: AnalysisReceipt = serde_json::from_str(&extended_json).unwrap();
+    let back: AnalysisReceipt = serde_json::from_str(&extended_json)?;
     assert_eq!(back.schema_version, ANALYSIS_SCHEMA_VERSION);
+    Ok(())
 }
 
 // ── Property tests ───────────────────────────────────────────────────────

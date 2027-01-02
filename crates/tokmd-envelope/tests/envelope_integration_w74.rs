@@ -90,10 +90,11 @@ fn schema_is_sensor_report_v1() {
 }
 
 #[test]
-fn schema_present_in_serialized_json() {
+fn schema_present_in_serialized_json() -> Result<(), Box<dyn std::error::Error>> {
     let r = minimal_report();
-    let json = serde_json::to_string(&r).unwrap();
+    let json = serde_json::to_string(&r)?;
     assert!(json.contains(r#""schema":"sensor.report.v1""#));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -108,11 +109,12 @@ fn generated_at_is_iso8601() {
 }
 
 #[test]
-fn generated_at_preserved_through_roundtrip() {
+fn generated_at_preserved_through_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let r = rich_report();
-    let json = serde_json::to_string(&r).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&r)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.generated_at, "2025-07-04T14:00:00Z");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -120,10 +122,10 @@ fn generated_at_preserved_through_roundtrip() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn minimal_report_roundtrip() {
+fn minimal_report_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let r = minimal_report();
-    let json = serde_json::to_string_pretty(&r).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&r)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
 
     assert_eq!(back.schema, r.schema);
     assert_eq!(back.verdict, Verdict::Pass);
@@ -135,13 +137,14 @@ fn minimal_report_roundtrip() {
     assert!(back.artifacts.is_none());
     assert!(back.capabilities.is_none());
     assert!(back.data.is_none());
+    Ok(())
 }
 
 #[test]
-fn rich_report_roundtrip() {
+fn rich_report_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let r = rich_report();
-    let json = serde_json::to_string(&r).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&r)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
 
     // Verdict
     assert_eq!(back.verdict, Verdict::Warn);
@@ -152,24 +155,25 @@ fn rich_report_roundtrip() {
     assert_eq!(back.tool.mode, "analyze");
 
     // Capabilities
-    let caps = back.capabilities.as_ref().unwrap();
+    let caps = back.capabilities.as_ref().ok_or("expected Some value")?;
     assert_eq!(caps.len(), 3);
     assert_eq!(caps["scan"].status, CapabilityState::Available);
     assert_eq!(caps["git"].status, CapabilityState::Unavailable);
     assert_eq!(caps["coverage"].status, CapabilityState::Skipped);
 
     // Artifacts
-    let arts = back.artifacts.as_ref().unwrap();
+    let arts = back.artifacts.as_ref().ok_or("expected Some value")?;
     assert_eq!(arts.len(), 2);
     assert_eq!(arts[0].artifact_type, "receipt");
     assert_eq!(arts[1].artifact_type, "badge");
 
     // Data payload
-    let data = back.data.as_ref().unwrap();
+    let data = back.data.as_ref().ok_or("expected Some value")?;
     assert_eq!(data["lines_scanned"], 42000);
 
     // Findings
     assert_eq!(back.findings.len(), 2);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -177,15 +181,16 @@ fn rich_report_roundtrip() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn findings_check_id_and_code_preserved() {
+fn findings_check_id_and_code_preserved() -> Result<(), Box<dyn std::error::Error>> {
     let r = rich_report();
-    let json = serde_json::to_string(&r).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&r)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
 
     assert_eq!(back.findings[0].check_id, "risk");
     assert_eq!(back.findings[0].code, "hotspot");
     assert_eq!(back.findings[1].check_id, "contract");
     assert_eq!(back.findings[1].code, "schema_changed");
+    Ok(())
 }
 
 #[test]
@@ -208,17 +213,18 @@ fn finding_fingerprint_is_deterministic() {
 }
 
 #[test]
-fn finding_location_variants_roundtrip() {
+fn finding_location_variants_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let finding = Finding::new("test", "loc", FindingSeverity::Info, "T", "M")
         .with_location(FindingLocation::path_line_column("src/main.rs", 42, 10));
 
-    let json = serde_json::to_string(&finding).unwrap();
-    let back: Finding = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&finding)?;
+    let back: Finding = serde_json::from_str(&json)?;
 
-    let loc = back.location.unwrap();
+    let loc = back.location.ok_or("expected Some value")?;
     assert_eq!(loc.path, "src/main.rs");
     assert_eq!(loc.line, Some(42));
     assert_eq!(loc.column, Some(10));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -226,7 +232,7 @@ fn finding_location_variants_roundtrip() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn gate_results_roundtrip_via_data() {
+fn gate_results_roundtrip_via_data() -> Result<(), Box<dyn std::error::Error>> {
     let gates = GateResults::new(
         Verdict::Fail,
         vec![
@@ -246,13 +252,14 @@ fn gate_results_roundtrip_via_data() {
         "Gate failed".to_string(),
     )
     .with_data(serde_json::json!({
-        "gates": serde_json::to_value(&gates).unwrap(),
+        "gates": serde_json::to_value(&gates)?,
     }));
 
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
-    let data = back.data.unwrap();
-    let back_gates: GateResults = serde_json::from_value(data["gates"].clone()).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
+    let data = back.data.ok_or("expected Some value")?;
+    let gates_val = data.get("gates").ok_or("expected gates key")?.clone();
+    let back_gates: GateResults = serde_json::from_value(gates_val)?;
 
     assert_eq!(back_gates.status, Verdict::Fail);
     assert_eq!(back_gates.items.len(), 2);
@@ -260,4 +267,5 @@ fn gate_results_roundtrip_via_data() {
     assert_eq!(back_gates.items[0].actual, Some(72.0));
     assert_eq!(back_gates.items[1].id, "coverage");
     assert_eq!(back_gates.items[1].source.as_deref(), Some("ci_artifact"));
+    Ok(())
 }

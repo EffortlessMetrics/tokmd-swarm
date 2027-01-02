@@ -9,6 +9,7 @@
 //! - Percentage accuracy and structural invariants
 
 use crate::fingerprint::build_corporate_fingerprint;
+use anyhow::Context;
 use tokmd_git::GitCommit;
 
 fn commit(author: &str) -> GitCommit {
@@ -163,7 +164,7 @@ fn rich_commit_fields_do_not_affect_result() {
 // ===========================================================================
 
 #[test]
-fn mixed_corporate_and_public_percentages_correct() {
+fn mixed_corporate_and_public_percentages_correct() -> anyhow::Result<()> {
     let commits = vec![
         commit("a@corp.io"),
         commit("b@corp.io"),
@@ -172,17 +173,22 @@ fn mixed_corporate_and_public_percentages_correct() {
     ];
     let fp = build_corporate_fingerprint(&commits);
 
-    let corp = fp.domains.iter().find(|d| d.domain == "corp.io").unwrap();
+    let corp = fp
+        .domains
+        .iter()
+        .find(|d| d.domain == "corp.io")
+        .context("missing corp.io domain")?;
     let public = fp
         .domains
         .iter()
         .find(|d| d.domain == "public-email")
-        .unwrap();
+        .context("missing public-email domain")?;
 
     assert_eq!(corp.commits, 3);
     assert!((corp.pct - 0.75).abs() < f32::EPSILON);
     assert_eq!(public.commits, 1);
     assert!((public.pct - 0.25).abs() < f32::EPSILON);
+    Ok(())
 }
 
 // ===========================================================================

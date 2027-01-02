@@ -317,7 +317,7 @@ fn fail_fast_stops_after_first_error() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn policy_from_toml_roundtrip() {
+fn policy_from_toml_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 fail_fast = true
 allow_missing = false
@@ -329,15 +329,16 @@ op = "lte"
 value = 500000
 level = "error"
 "#;
-    let p = PolicyConfig::from_toml(toml).unwrap();
+    let p = PolicyConfig::from_toml(toml)?;
     assert!(p.fail_fast);
     assert!(!p.allow_missing);
     assert_eq!(p.rules.len(), 1);
     assert_eq!(p.rules[0].op, RuleOperator::Lte);
+    Ok(())
 }
 
 #[test]
-fn ratchet_config_from_toml_parses() {
+fn ratchet_config_from_toml_parses() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 fail_fast = true
 allow_missing_baseline = true
@@ -347,11 +348,12 @@ pointer = "/complexity/avg"
 max_increase_pct = 5.0
 level = "error"
 "#;
-    let config = RatchetConfig::from_toml(toml).unwrap();
+    let config = RatchetConfig::from_toml(toml)?;
     assert!(config.fail_fast);
     assert!(config.allow_missing_baseline);
     assert_eq!(config.rules.len(), 1);
     assert_eq!(config.rules[0].max_increase_pct, Some(5.0));
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

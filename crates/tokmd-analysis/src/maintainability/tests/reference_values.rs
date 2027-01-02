@@ -9,6 +9,7 @@
 //! These tests verify known computation results against the formulas.
 
 use crate::maintainability::compute_maintainability_index;
+use anyhow::Context;
 
 /// Helper: manually compute simplified MI for verification.
 fn expected_simplified(cc: f64, loc: f64) -> f64 {
@@ -31,27 +32,34 @@ fn round2(val: f64) -> f64 {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn identity_loc_1_cc_0_no_halstead() {
+fn identity_loc_1_cc_0_no_halstead() -> anyhow::Result<()> {
     // MI = 171 - 0 - 16.2*ln(1) = 171 - 0 = 171.0
-    let mi = compute_maintainability_index(0.0, 1.0, None).unwrap();
+    let mi =
+        compute_maintainability_index(0.0, 1.0, None).context("missing maintainability index")?;
     assert_eq!(mi.score, 171.0);
     assert_eq!(mi.grade, "A");
+    Ok(())
 }
 
 #[test]
-fn identity_volume_1_equals_simplified() {
+fn identity_volume_1_equals_simplified() -> anyhow::Result<()> {
     // ln(1) = 0, so the Halstead term vanishes: full formula = simplified
-    let simplified = compute_maintainability_index(10.0, 100.0, None).unwrap();
-    let full = compute_maintainability_index(10.0, 100.0, Some(1.0)).unwrap();
+    let simplified = compute_maintainability_index(10.0, 100.0, None)
+        .context("missing maintainability index")?;
+    let full = compute_maintainability_index(10.0, 100.0, Some(1.0))
+        .context("missing maintainability index")?;
     assert_eq!(simplified.score, full.score);
+    Ok(())
 }
 
 #[test]
-fn identity_cc_0_removes_complexity_penalty() {
+fn identity_cc_0_removes_complexity_penalty() -> anyhow::Result<()> {
     // MI = 171 - 16.2*ln(LOC), the CC term is zero
-    let mi = compute_maintainability_index(0.0, 50.0, None).unwrap();
+    let mi =
+        compute_maintainability_index(0.0, 50.0, None).context("missing maintainability index")?;
     let expected = round2(171.0 - 16.2 * 50.0_f64.ln());
     assert!((mi.score - expected).abs() < f64::EPSILON);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -59,22 +67,26 @@ fn identity_cc_0_removes_complexity_penalty() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn reference_small_well_maintained_module() {
+fn reference_small_well_maintained_module() -> anyhow::Result<()> {
     // Typical small utility: CC=3, LOC=30, no Halstead
     // MI = 171 - 0.23*3 - 16.2*ln(30) ≈ 171 - 0.69 - 55.10 ≈ 115.21
-    let mi = compute_maintainability_index(3.0, 30.0, None).unwrap();
+    let mi =
+        compute_maintainability_index(3.0, 30.0, None).context("missing maintainability index")?;
     let expected = expected_simplified(3.0, 30.0);
     assert!((mi.score - expected).abs() < f64::EPSILON);
     assert_eq!(mi.grade, "A");
+    Ok(())
 }
 
 #[test]
-fn reference_small_module_with_halstead() {
+fn reference_small_module_with_halstead() -> anyhow::Result<()> {
     // CC=3, LOC=30, V=80
-    let mi = compute_maintainability_index(3.0, 30.0, Some(80.0)).unwrap();
+    let mi = compute_maintainability_index(3.0, 30.0, Some(80.0))
+        .context("missing maintainability index")?;
     let expected = expected_full(3.0, 30.0, 80.0);
     assert!((mi.score - expected).abs() < f64::EPSILON);
     assert_eq!(mi.grade, "A");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -82,22 +94,26 @@ fn reference_small_module_with_halstead() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn reference_moderate_module_simplified() {
+fn reference_moderate_module_simplified() -> anyhow::Result<()> {
     // CC=15, LOC=300
-    let mi = compute_maintainability_index(15.0, 300.0, None).unwrap();
+    let mi = compute_maintainability_index(15.0, 300.0, None)
+        .context("missing maintainability index")?;
     let expected = expected_simplified(15.0, 300.0);
     assert!((mi.score - expected).abs() < f64::EPSILON);
     assert_eq!(mi.grade, "B");
+    Ok(())
 }
 
 #[test]
-fn reference_moderate_module_with_halstead() {
+fn reference_moderate_module_with_halstead() -> anyhow::Result<()> {
     // CC=15, LOC=300, V=1000
-    let mi = compute_maintainability_index(15.0, 300.0, Some(1000.0)).unwrap();
+    let mi = compute_maintainability_index(15.0, 300.0, Some(1000.0))
+        .context("missing maintainability index")?;
     let expected = expected_full(15.0, 300.0, 1000.0);
     assert!((mi.score - expected).abs() < f64::EPSILON);
     // With Halstead, score drops into C territory
     assert_eq!(mi.grade, "C");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -105,21 +121,25 @@ fn reference_moderate_module_with_halstead() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn reference_legacy_high_complexity() {
+fn reference_legacy_high_complexity() -> anyhow::Result<()> {
     // CC=50, LOC=2000, V=8000 — typical legacy monolith file
-    let mi = compute_maintainability_index(50.0, 2000.0, Some(8000.0)).unwrap();
+    let mi = compute_maintainability_index(50.0, 2000.0, Some(8000.0))
+        .context("missing maintainability index")?;
     let expected = expected_full(50.0, 2000.0, 8000.0);
     assert!((mi.score - expected).abs() < f64::EPSILON);
     assert_eq!(mi.grade, "C");
+    Ok(())
 }
 
 #[test]
-fn reference_legacy_simplified_still_low() {
+fn reference_legacy_simplified_still_low() -> anyhow::Result<()> {
     // CC=80, LOC=5000 — even simplified formula yields low score
-    let mi = compute_maintainability_index(80.0, 5000.0, None).unwrap();
+    let mi = compute_maintainability_index(80.0, 5000.0, None)
+        .context("missing maintainability index")?;
     let expected = expected_simplified(80.0, 5000.0);
     assert!((mi.score - expected).abs() < f64::EPSILON);
     assert_eq!(mi.grade, "C");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -127,27 +147,32 @@ fn reference_legacy_simplified_still_low() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn reference_loc_is_e() {
+fn reference_loc_is_e() -> anyhow::Result<()> {
     // LOC = e ≈ 2.71828, ln(e) = 1
     // MI = 171 - 0.23*CC - 16.2*1 = 171 - 0.23*CC - 16.2
     let e = std::f64::consts::E;
-    let mi = compute_maintainability_index(10.0, e, None).unwrap();
+    let mi =
+        compute_maintainability_index(10.0, e, None).context("missing maintainability index")?;
     // avg_loc is rounded to 2 decimals: round(2.71828*100)/100 = 2.72
     // So MI = 171 - 2.3 - 16.2*ln(2.72)
     let loc_rounded = round2(e);
     let expected = expected_simplified(10.0, loc_rounded);
     assert!((mi.score - expected).abs() < f64::EPSILON);
+    Ok(())
 }
 
 #[test]
-fn reference_volume_is_e() {
+fn reference_volume_is_e() -> anyhow::Result<()> {
     // V = e, ln(e) = 1 → Halstead penalty = 5.2 * 1 = 5.2
     let e = std::f64::consts::E;
-    let simplified = compute_maintainability_index(10.0, 100.0, None).unwrap();
-    let full = compute_maintainability_index(10.0, 100.0, Some(e)).unwrap();
+    let simplified = compute_maintainability_index(10.0, 100.0, None)
+        .context("missing maintainability index")?;
+    let full = compute_maintainability_index(10.0, 100.0, Some(e))
+        .context("missing maintainability index")?;
     let diff = simplified.score - full.score;
     // The difference should be approximately 5.2 (the ln(e) coefficient)
     assert!((diff - 5.2).abs() < 0.01);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -155,7 +180,7 @@ fn reference_volume_is_e() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn reference_table_simplified() {
+fn reference_table_simplified() -> anyhow::Result<()> {
     let cases: Vec<(f64, f64, f64, &str)> = vec![
         // (CC, LOC, expected_score, expected_grade)
         (1.0, 10.0, expected_simplified(1.0, 10.0), "A"),
@@ -168,7 +193,7 @@ fn reference_table_simplified() {
 
     for (cc, loc, expected_score, expected_grade) in cases {
         let mi = compute_maintainability_index(cc, loc, None)
-            .unwrap_or_else(|| panic!("None for CC={cc}, LOC={loc}"));
+            .with_context(|| format!("None for CC={cc}, LOC={loc}"))?;
         assert!(
             (mi.score - expected_score).abs() < f64::EPSILON,
             "CC={cc}, LOC={loc}: expected {expected_score}, got {}",
@@ -180,10 +205,11 @@ fn reference_table_simplified() {
             mi.grade
         );
     }
+    Ok(())
 }
 
 #[test]
-fn reference_table_full() {
+fn reference_table_full() -> anyhow::Result<()> {
     let cases: Vec<(f64, f64, f64, f64, &str)> = vec![
         // (CC, LOC, Volume, expected_score, expected_grade)
         (1.0, 10.0, 20.0, expected_full(1.0, 10.0, 20.0), "A"),
@@ -201,7 +227,7 @@ fn reference_table_full() {
 
     for (cc, loc, vol, expected_score, expected_grade) in cases {
         let mi = compute_maintainability_index(cc, loc, Some(vol))
-            .unwrap_or_else(|| panic!("None for CC={cc}, LOC={loc}, V={vol}"));
+            .with_context(|| format!("None for CC={cc}, LOC={loc}, V={vol}"))?;
         assert!(
             (mi.score - expected_score).abs() < f64::EPSILON,
             "CC={cc}, LOC={loc}, V={vol}: expected {expected_score}, got {}",
@@ -213,6 +239,7 @@ fn reference_table_full() {
             mi.grade
         );
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -220,41 +247,49 @@ fn reference_table_full() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn cc_coefficient_is_0_23() {
+fn cc_coefficient_is_0_23() -> anyhow::Result<()> {
     // Increase CC by 1, LOC constant → score should drop by exactly 0.23
-    let mi1 = compute_maintainability_index(10.0, 100.0, None).unwrap();
-    let mi2 = compute_maintainability_index(11.0, 100.0, None).unwrap();
+    let mi1 = compute_maintainability_index(10.0, 100.0, None)
+        .context("missing maintainability index")?;
+    let mi2 = compute_maintainability_index(11.0, 100.0, None)
+        .context("missing maintainability index")?;
     let diff = mi1.score - mi2.score;
     assert!(
         (diff - 0.23).abs() < 0.01,
         "CC coefficient: expected ~0.23 drop, got {diff}"
     );
+    Ok(())
 }
 
 #[test]
-fn halstead_coefficient_is_5_2() {
+fn halstead_coefficient_is_5_2() -> anyhow::Result<()> {
     // Compare volume=e^1 vs volume=e^2 with same CC/LOC
     // Difference in ln(V) is 1, so score difference should be ~5.2
     let e = std::f64::consts::E;
-    let mi1 = compute_maintainability_index(10.0, 100.0, Some(e)).unwrap();
-    let mi2 = compute_maintainability_index(10.0, 100.0, Some(e * e)).unwrap();
+    let mi1 = compute_maintainability_index(10.0, 100.0, Some(e))
+        .context("missing maintainability index")?;
+    let mi2 = compute_maintainability_index(10.0, 100.0, Some(e * e))
+        .context("missing maintainability index")?;
     let diff = mi1.score - mi2.score;
     assert!(
         (diff - 5.2).abs() < 0.01,
         "Halstead coefficient: expected ~5.2 drop, got {diff}"
     );
+    Ok(())
 }
 
 #[test]
-fn loc_coefficient_is_16_2() {
+fn loc_coefficient_is_16_2() -> anyhow::Result<()> {
     // Compare LOC=e vs LOC=e^2 with same CC
     // Difference in ln(LOC) is 1, so score difference should be ~16.2
     let e = std::f64::consts::E;
     let e_rounded = round2(e);
     let e2 = e * e;
     let e2_rounded = round2(e2);
-    let mi1 = compute_maintainability_index(10.0, e, None).unwrap();
-    let mi2 = compute_maintainability_index(10.0, e2, None).unwrap();
+    let mi1 =
+        compute_maintainability_index(10.0, e, None).context("missing maintainability index")?;
+    let mi2 =
+        compute_maintainability_index(10.0, e2, None).context("missing maintainability index")?;
     let diff = mi1.score - mi2.score;
     // Account for LOC rounding: the coefficient applies to rounded LOC
     let expected_diff = 16.2 * (e2_rounded.ln() - e_rounded.ln());
@@ -262,4 +297,5 @@ fn loc_coefficient_is_16_2() {
         (diff - expected_diff).abs() < 0.1,
         "LOC coefficient: expected ~{expected_diff} drop, got {diff}"
     );
+    Ok(())
 }

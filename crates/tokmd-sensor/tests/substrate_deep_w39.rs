@@ -88,15 +88,19 @@ fn substrate_lang_summary_btreemap_order() {
 }
 
 #[test]
-fn substrate_diff_range_present() {
+fn substrate_diff_range_present() -> anyhow::Result<()> {
     let s = sample_substrate();
-    let dr = s.diff_range.as_ref().unwrap();
+    let dr = s
+        .diff_range
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(dr.base, "main");
     assert_eq!(dr.head, "HEAD");
     assert_eq!(dr.commit_count, 5);
     assert_eq!(dr.insertions, 20);
     assert_eq!(dr.deletions, 3);
     assert_eq!(dr.changed_files.len(), 2);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -132,19 +136,20 @@ fn files_for_lang_unknown_returns_empty() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn serde_roundtrip_full() {
+fn serde_roundtrip_full() -> anyhow::Result<()> {
     let s = sample_substrate();
-    let json = serde_json::to_string(&s).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert_eq!(back.repo_root, s.repo_root);
     assert_eq!(back.files.len(), s.files.len());
     assert_eq!(back.total_code_lines, s.total_code_lines);
     assert_eq!(back.lang_summary.len(), s.lang_summary.len());
     assert!(back.diff_range.is_some());
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_no_diff_range() {
+fn serde_roundtrip_no_diff_range() -> anyhow::Result<()> {
     let s = RepoSubstrate {
         repo_root: "/empty".into(),
         files: vec![],
@@ -154,26 +159,28 @@ fn serde_roundtrip_no_diff_range() {
         total_bytes: 0,
         total_code_lines: 0,
     };
-    let json = serde_json::to_string(&s).unwrap();
+    let json = serde_json::to_string(&s)?;
     // diff_range should be omitted via skip_serializing_if
     assert!(!json.contains("\"diff_range\""));
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert!(back.diff_range.is_none());
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_substrate_file() {
+fn serde_roundtrip_substrate_file() -> anyhow::Result<()> {
     let f = make_file("src/main.rs", "Rust", 42, false);
-    let json = serde_json::to_string(&f).unwrap();
-    let back: SubstrateFile = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&f)?;
+    let back: SubstrateFile = serde_json::from_str(&json)?;
     assert_eq!(back.path, "src/main.rs");
     assert_eq!(back.lang, "Rust");
     assert_eq!(back.code, 42);
     assert!(!back.in_diff);
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_lang_summary() {
+fn serde_roundtrip_lang_summary() -> anyhow::Result<()> {
     let ls = LangSummary {
         files: 10,
         code: 500,
@@ -181,14 +188,15 @@ fn serde_roundtrip_lang_summary() {
         bytes: 15000,
         tokens: 1500,
     };
-    let json = serde_json::to_string(&ls).unwrap();
-    let back: LangSummary = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&ls)?;
+    let back: LangSummary = serde_json::from_str(&json)?;
     assert_eq!(back.files, 10);
     assert_eq!(back.tokens, 1500);
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_diff_range() {
+fn serde_roundtrip_diff_range() -> anyhow::Result<()> {
     let dr = DiffRange {
         base: "v1.0.0".into(),
         head: "v2.0.0".into(),
@@ -197,11 +205,12 @@ fn serde_roundtrip_diff_range() {
         insertions: 5,
         deletions: 2,
     };
-    let json = serde_json::to_string(&dr).unwrap();
-    let back: DiffRange = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&dr)?;
+    let back: DiffRange = serde_json::from_str(&json)?;
     assert_eq!(back.base, "v1.0.0");
     assert_eq!(back.head, "v2.0.0");
     assert_eq!(back.changed_files.len(), 1);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -226,7 +235,7 @@ fn empty_repo_substrate() {
 }
 
 #[test]
-fn large_repo_many_files() {
+fn large_repo_many_files() -> anyhow::Result<()> {
     let files: Vec<SubstrateFile> = (0..1000)
         .map(|i| make_file(&format!("src/file_{i}.rs"), "Rust", 100 + i, i % 3 == 0))
         .collect();
@@ -257,10 +266,11 @@ fn large_repo_many_files() {
     assert_eq!(s.diff_files().count(), 334);
 
     // Serde roundtrip for large substrate
-    let json = serde_json::to_string(&s).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert_eq!(back.files.len(), 1000);
     assert_eq!(back.total_code_lines, total_code);
+    Ok(())
 }
 
 #[test]

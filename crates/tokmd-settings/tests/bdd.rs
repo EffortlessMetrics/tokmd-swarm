@@ -172,7 +172,7 @@ mod json_roundtrip {
     use super::*;
 
     #[test]
-    fn scan_options_all_flags_enabled() {
+    fn scan_options_all_flags_enabled() -> Result<(), Box<dyn std::error::Error>> {
         // Given: ScanOptions with every flag turned on
         let opts = ScanOptions {
             excluded: vec!["target".into(), "node_modules".into()],
@@ -185,8 +185,8 @@ mod json_roundtrip {
             treat_doc_strings_as_comments: true,
         };
         // When: serialized to JSON and deserialized back
-        let json = serde_json::to_string(&opts).unwrap();
-        let back: ScanOptions = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&opts)?;
+        let back: ScanOptions = serde_json::from_str(&json)?;
         // Then: all fields match
         assert_eq!(back.excluded, opts.excluded);
         assert!(back.hidden);
@@ -195,10 +195,11 @@ mod json_roundtrip {
         assert!(back.no_ignore_dot);
         assert!(back.no_ignore_vcs);
         assert!(back.treat_doc_strings_as_comments);
+        Ok(())
     }
 
     #[test]
-    fn lang_settings_with_redaction() {
+    fn lang_settings_with_redaction() -> Result<(), Box<dyn std::error::Error>> {
         // Given: LangSettings with all options set
         let s = LangSettings {
             top: 5,
@@ -207,16 +208,17 @@ mod json_roundtrip {
             redact: Some(RedactMode::All),
         };
         // When: round-tripped through JSON
-        let json = serde_json::to_string(&s).unwrap();
-        let back: LangSettings = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&s)?;
+        let back: LangSettings = serde_json::from_str(&json)?;
         // Then: all fields preserved
         assert_eq!(back.top, 5);
         assert!(back.files);
         assert!(matches!(back.redact, Some(RedactMode::All)));
+        Ok(())
     }
 
     #[test]
-    fn module_settings_custom_roots() {
+    fn module_settings_custom_roots() -> Result<(), Box<dyn std::error::Error>> {
         // Given: ModuleSettings with custom roots
         let s = ModuleSettings {
             top: 3,
@@ -226,18 +228,19 @@ mod json_roundtrip {
             redact: Some(RedactMode::Paths),
         };
         // When: round-tripped
-        let json = serde_json::to_string(&s).unwrap();
-        let back: ModuleSettings = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&s)?;
+        let back: ModuleSettings = serde_json::from_str(&json)?;
         // Then: custom values preserved
         assert_eq!(back.top, 3);
         assert_eq!(back.module_roots, vec!["apps", "libs"]);
         assert_eq!(back.module_depth, 4);
         assert!(matches!(back.children, ChildIncludeMode::ParentsOnly));
         assert!(matches!(back.redact, Some(RedactMode::Paths)));
+        Ok(())
     }
 
     #[test]
-    fn export_settings_csv_with_limits() {
+    fn export_settings_csv_with_limits() -> Result<(), Box<dyn std::error::Error>> {
         // Given: ExportSettings for CSV with limits
         let s = ExportSettings {
             format: ExportFormat::Csv,
@@ -251,18 +254,19 @@ mod json_roundtrip {
             strip_prefix: Some("project/".into()),
         };
         // When: round-tripped
-        let json = serde_json::to_string(&s).unwrap();
-        let back: ExportSettings = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&s)?;
+        let back: ExportSettings = serde_json::from_str(&json)?;
         // Then: all fields preserved
         assert!(matches!(back.format, ExportFormat::Csv));
         assert_eq!(back.min_code, 10);
         assert_eq!(back.max_rows, 500);
         assert!(!back.meta);
         assert_eq!(back.strip_prefix, Some("project/".into()));
+        Ok(())
     }
 
     #[test]
-    fn analyze_settings_with_all_limits() {
+    fn analyze_settings_with_all_limits() -> Result<(), Box<dyn std::error::Error>> {
         // Given: AnalyzeSettings with every limit set
         let s = AnalyzeSettings {
             preset: "deep".into(),
@@ -277,8 +281,8 @@ mod json_roundtrip {
             ..Default::default()
         };
         // When: round-tripped
-        let json = serde_json::to_string(&s).unwrap();
-        let back: AnalyzeSettings = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&s)?;
+        let back: AnalyzeSettings = serde_json::from_str(&json)?;
         // Then: all values preserved
         assert_eq!(back.preset, "deep");
         assert_eq!(back.window, Some(128_000));
@@ -289,10 +293,11 @@ mod json_roundtrip {
         assert_eq!(back.max_commits, Some(500));
         assert_eq!(back.max_commit_files, Some(50));
         assert_eq!(back.granularity, "file");
+        Ok(())
     }
 
     #[test]
-    fn cockpit_settings_three_dot_with_baseline() {
+    fn cockpit_settings_three_dot_with_baseline() -> Result<(), Box<dyn std::error::Error>> {
         // Given: CockpitSettings for a PR comparison
         let s = CockpitSettings {
             base: "v2.0.0".into(),
@@ -301,32 +306,34 @@ mod json_roundtrip {
             baseline: Some("baselines/v2.json".into()),
         };
         // When: round-tripped
-        let json = serde_json::to_string(&s).unwrap();
-        let back: CockpitSettings = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&s)?;
+        let back: CockpitSettings = serde_json::from_str(&json)?;
         // Then: all values preserved
         assert_eq!(back.base, "v2.0.0");
         assert_eq!(back.head, "feature/new-api");
         assert_eq!(back.range_mode, "three-dot");
         assert_eq!(back.baseline.as_deref(), Some("baselines/v2.json"));
+        Ok(())
     }
 
     #[test]
-    fn diff_settings_roundtrip() {
+    fn diff_settings_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
         // Given: DiffSettings with tag refs
         let s = DiffSettings {
             from: "v1.0.0".into(),
             to: "v2.0.0".into(),
         };
         // When: round-tripped
-        let json = serde_json::to_string(&s).unwrap();
-        let back: DiffSettings = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&s)?;
+        let back: DiffSettings = serde_json::from_str(&json)?;
         // Then: preserved
         assert_eq!(back.from, "v1.0.0");
         assert_eq!(back.to, "v2.0.0");
+        Ok(())
     }
 
     #[test]
-    fn gate_rule_roundtrip() {
+    fn gate_rule_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
         // Given: a gate rule with all fields
         let rule = GateRule {
             name: "max-files".into(),
@@ -339,8 +346,8 @@ mod json_roundtrip {
             message: Some("Too many files".into()),
         };
         // When: round-tripped
-        let json = serde_json::to_string(&rule).unwrap();
-        let back: GateRule = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&rule)?;
+        let back: GateRule = serde_json::from_str(&json)?;
         // Then: preserved
         assert_eq!(back.name, "max-files");
         assert_eq!(back.pointer, "/summary/total_files");
@@ -349,10 +356,11 @@ mod json_roundtrip {
         assert!(!back.negate);
         assert_eq!(back.level.as_deref(), Some("error"));
         assert_eq!(back.message.as_deref(), Some("Too many files"));
+        Ok(())
     }
 
     #[test]
-    fn gate_rule_with_in_operator() {
+    fn gate_rule_with_in_operator() -> Result<(), Box<dyn std::error::Error>> {
         // Given: a gate rule using the "in" operator with multiple values
         let rule = GateRule {
             name: "language-check".into(),
@@ -365,15 +373,16 @@ mod json_roundtrip {
             message: None,
         };
         // When: round-tripped
-        let json = serde_json::to_string(&rule).unwrap();
-        let back: GateRule = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&rule)?;
+        let back: GateRule = serde_json::from_str(&json)?;
         // Then: preserved
         assert!(back.negate);
-        assert_eq!(back.values.as_ref().unwrap().len(), 2);
+        assert_eq!(back.values.as_ref().ok_or("expected value")?.len(), 2);
+        Ok(())
     }
 
     #[test]
-    fn ratchet_rule_config_roundtrip() {
+    fn ratchet_rule_config_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
         // Given: a ratchet rule with all fields
         let rule = RatchetRuleConfig {
             pointer: "/complexity/avg_cyclomatic".into(),
@@ -383,17 +392,20 @@ mod json_roundtrip {
             description: Some("Cyclomatic complexity must not spike".into()),
         };
         // When: round-tripped
-        let json = serde_json::to_string(&rule).unwrap();
-        let back: RatchetRuleConfig = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&rule)?;
+        let back: RatchetRuleConfig = serde_json::from_str(&json)?;
         // Then: preserved
         assert_eq!(back.pointer, "/complexity/avg_cyclomatic");
-        assert!((back.max_increase_pct.unwrap() - 5.0).abs() < f64::EPSILON);
-        assert!((back.max_value.unwrap() - 25.0).abs() < f64::EPSILON);
+        assert!(
+            (back.max_increase_pct.ok_or("missing max_increase_pct")? - 5.0).abs() < f64::EPSILON
+        );
+        assert!((back.max_value.ok_or("missing max_value")? - 25.0).abs() < f64::EPSILON);
         assert_eq!(back.level.as_deref(), Some("error"));
+        Ok(())
     }
 
     #[test]
-    fn view_profile_roundtrip() {
+    fn view_profile_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
         // Given: a fully populated ViewProfile
         let vp = ViewProfile {
             format: Some("json".into()),
@@ -416,14 +428,14 @@ mod json_roundtrip {
             metric: Some("loc".into()),
         };
         // When: round-tripped
-        let json = serde_json::to_string(&vp).unwrap();
-        let back: ViewProfile = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&vp)?;
+        let back: ViewProfile = serde_json::from_str(&json)?;
         // Then: all fields preserved
         assert_eq!(back.format.as_deref(), Some("json"));
         assert_eq!(back.top, Some(20));
         assert_eq!(back.files, Some(true));
         assert_eq!(
-            back.module_roots.as_ref().unwrap(),
+            back.module_roots.as_ref().ok_or("expected value")?,
             &vec!["src".to_string()]
         );
         assert_eq!(back.module_depth, Some(3));
@@ -431,6 +443,7 @@ mod json_roundtrip {
         assert_eq!(back.max_rows, Some(100));
         assert_eq!(back.compress, Some(true));
         assert_eq!(back.metric.as_deref(), Some("loc"));
+        Ok(())
     }
 }
 
@@ -442,17 +455,18 @@ mod toml_parsing {
     use super::*;
 
     #[test]
-    fn empty_toml_produces_defaults() {
+    fn empty_toml_produces_defaults() -> Result<(), Box<dyn std::error::Error>> {
         // Given: an empty TOML string
         // When: parsed
-        let config = TomlConfig::parse("").unwrap();
+        let config = TomlConfig::parse("")?;
         // Then: all sections use defaults
         assert!(config.scan.hidden.is_none());
         assert!(config.view.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn full_scan_section() {
+    fn full_scan_section() -> Result<(), Box<dyn std::error::Error>> {
         // Given: a TOML with all scan fields
         let toml = r#"
 [scan]
@@ -467,7 +481,7 @@ no_ignore_vcs = false
 doc_comments = true
 "#;
         // When: parsed
-        let config = TomlConfig::parse(toml).unwrap();
+        let config = TomlConfig::parse(toml)?;
         // Then: all fields are present and correct
         assert_eq!(config.scan.paths, Some(vec!["src".into(), "lib".into()]));
         assert_eq!(
@@ -481,10 +495,11 @@ doc_comments = true
         assert_eq!(config.scan.no_ignore_dot, Some(true));
         assert_eq!(config.scan.no_ignore_vcs, Some(false));
         assert_eq!(config.scan.doc_comments, Some(true));
+        Ok(())
     }
 
     #[test]
-    fn module_section() {
+    fn module_section() -> Result<(), Box<dyn std::error::Error>> {
         // Given: TOML with module settings
         let toml = r#"
 [module]
@@ -493,7 +508,7 @@ depth = 3
 children = "collapse"
 "#;
         // When: parsed
-        let config = TomlConfig::parse(toml).unwrap();
+        let config = TomlConfig::parse(toml)?;
         // Then: all module fields correct
         assert_eq!(
             config.module.roots,
@@ -501,10 +516,11 @@ children = "collapse"
         );
         assert_eq!(config.module.depth, Some(3));
         assert_eq!(config.module.children, Some("collapse".into()));
+        Ok(())
     }
 
     #[test]
-    fn export_section() {
+    fn export_section() -> Result<(), Box<dyn std::error::Error>> {
         // Given: TOML with export settings
         let toml = r#"
 [export]
@@ -515,16 +531,17 @@ format = "csv"
 children = "separate"
 "#;
         // When: parsed
-        let config = TomlConfig::parse(toml).unwrap();
+        let config = TomlConfig::parse(toml)?;
         // Then: fields correct
         assert_eq!(config.export.min_code, Some(10));
         assert_eq!(config.export.max_rows, Some(500));
         assert_eq!(config.export.redact, Some("paths".into()));
         assert_eq!(config.export.format, Some("csv".into()));
+        Ok(())
     }
 
     #[test]
-    fn analyze_section_with_limits() {
+    fn analyze_section_with_limits() -> Result<(), Box<dyn std::error::Error>> {
         // Given: TOML with analyze limits
         let toml = r#"
 [analyze]
@@ -540,7 +557,7 @@ granularity = "file"
 format = "json"
 "#;
         // When: parsed
-        let config = TomlConfig::parse(toml).unwrap();
+        let config = TomlConfig::parse(toml)?;
         // Then: all fields present
         assert_eq!(config.analyze.preset, Some("deep".into()));
         assert_eq!(config.analyze.window, Some(128_000));
@@ -551,10 +568,11 @@ format = "json"
         assert_eq!(config.analyze.max_commits, Some(200));
         assert_eq!(config.analyze.max_commit_files, Some(30));
         assert_eq!(config.analyze.granularity, Some("file".into()));
+        Ok(())
     }
 
     #[test]
-    fn context_section() {
+    fn context_section() -> Result<(), Box<dyn std::error::Error>> {
         // Given: TOML with context settings
         let toml = r#"
 [context]
@@ -565,30 +583,32 @@ output = "bundle"
 compress = true
 "#;
         // When: parsed
-        let config = TomlConfig::parse(toml).unwrap();
+        let config = TomlConfig::parse(toml)?;
         // Then: all fields present
         assert_eq!(config.context.budget, Some("100k".into()));
         assert_eq!(config.context.strategy, Some("spread".into()));
         assert_eq!(config.context.rank_by, Some("hotspot".into()));
         assert_eq!(config.context.output, Some("bundle".into()));
         assert_eq!(config.context.compress, Some(true));
+        Ok(())
     }
 
     #[test]
-    fn badge_section() {
+    fn badge_section() -> Result<(), Box<dyn std::error::Error>> {
         // Given: TOML with badge settings
         let toml = r#"
 [badge]
 metric = "languages"
 "#;
         // When: parsed
-        let config = TomlConfig::parse(toml).unwrap();
+        let config = TomlConfig::parse(toml)?;
         // Then: metric is set
         assert_eq!(config.badge.metric, Some("languages".into()));
+        Ok(())
     }
 
     #[test]
-    fn gate_section_with_inline_rules() {
+    fn gate_section_with_inline_rules() -> Result<(), Box<dyn std::error::Error>> {
         // Given: TOML with gate rules
         let toml = r#"
 [gate]
@@ -613,7 +633,7 @@ level = "warn"
 description = "Keep complexity low"
 "#;
         // When: parsed
-        let config = TomlConfig::parse(toml).unwrap();
+        let config = TomlConfig::parse(toml)?;
         // Then: gate fields and inline rules present
         assert_eq!(config.gate.policy, Some("policy.json".into()));
         assert_eq!(config.gate.baseline, Some("baseline.json".into()));
@@ -622,19 +642,27 @@ description = "Keep complexity low"
         assert_eq!(config.gate.allow_missing_baseline, Some(true));
         assert_eq!(config.gate.allow_missing_current, Some(false));
 
-        let rules = config.gate.rules.unwrap();
+        let rules = config.gate.rules.ok_or("expected value")?;
         assert_eq!(rules.len(), 1);
         assert_eq!(rules[0].name, "max-files");
         assert_eq!(rules[0].op, "<=");
 
-        let ratchet = config.gate.ratchet.unwrap();
+        let ratchet = config.gate.ratchet.ok_or("expected value")?;
         assert_eq!(ratchet.len(), 1);
         assert_eq!(ratchet[0].pointer, "/complexity/avg");
-        assert!((ratchet[0].max_increase_pct.unwrap() - 5.0).abs() < f64::EPSILON);
+        assert!(
+            (ratchet[0]
+                .max_increase_pct
+                .ok_or("missing max_increase_pct")?
+                - 5.0)
+                .abs()
+                < f64::EPSILON
+        );
+        Ok(())
     }
 
     #[test]
-    fn multiple_view_profiles() {
+    fn multiple_view_profiles() -> Result<(), Box<dyn std::error::Error>> {
         // Given: TOML with multiple named view profiles
         let toml = r#"
 [view.llm]
@@ -651,27 +679,28 @@ compress = true
 top = 5
 "#;
         // When: parsed
-        let config = TomlConfig::parse(toml).unwrap();
+        let config = TomlConfig::parse(toml)?;
         // Then: all three profiles exist
         assert_eq!(config.view.len(), 3);
 
-        let llm = config.view.get("llm").unwrap();
+        let llm = config.view.get("llm").ok_or("expected value")?;
         assert_eq!(llm.format.as_deref(), Some("json"));
         assert_eq!(llm.top, Some(10));
         assert_eq!(llm.budget.as_deref(), Some("100k"));
 
-        let ci = config.view.get("ci").unwrap();
+        let ci = config.view.get("ci").ok_or("expected value")?;
         assert_eq!(ci.format.as_deref(), Some("tsv"));
         assert_eq!(ci.preset.as_deref(), Some("health"));
         assert_eq!(ci.compress, Some(true));
 
-        let minimal = config.view.get("minimal").unwrap();
+        let minimal = config.view.get("minimal").ok_or("expected value")?;
         assert_eq!(minimal.top, Some(5));
         assert!(minimal.format.is_none());
+        Ok(())
     }
 
     #[test]
-    fn from_file_reads_disk() {
+    fn from_file_reads_disk() -> Result<(), Box<dyn std::error::Error>> {
         // Given: a TOML file on disk
         let content = r#"
 [scan]
@@ -681,16 +710,17 @@ exclude = ["vendor"]
 [module]
 depth = 4
 "#;
-        let mut f = NamedTempFile::new().unwrap();
-        f.write_all(content.as_bytes()).unwrap();
+        let mut f = NamedTempFile::new()?;
+        f.write_all(content.as_bytes())?;
 
         // When: loaded from file
-        let config = TomlConfig::from_file(f.path()).unwrap();
+        let config = TomlConfig::from_file(f.path())?;
 
         // Then: values are correct
         assert_eq!(config.scan.hidden, Some(true));
         assert_eq!(config.scan.exclude, Some(vec!["vendor".into()]));
         assert_eq!(config.module.depth, Some(4));
+        Ok(())
     }
 
     #[test]
@@ -722,62 +752,67 @@ mod partial_deserialization {
     use super::*;
 
     #[test]
-    fn scan_options_from_empty_json() {
+    fn scan_options_from_empty_json() -> Result<(), Box<dyn std::error::Error>> {
         // Given: an empty JSON object
         // When: deserialized as ScanOptions
-        let opts: ScanOptions = serde_json::from_str("{}").unwrap();
+        let opts: ScanOptions = serde_json::from_str("{}")?;
         // Then: defaults are applied
         assert!(opts.excluded.is_empty());
         assert!(!opts.hidden);
+        Ok(())
     }
 
     #[test]
-    fn lang_settings_from_minimal_json() {
+    fn lang_settings_from_minimal_json() -> Result<(), Box<dyn std::error::Error>> {
         // Given: JSON with only 'top' set
         let json = r#"{"top": 5}"#;
         // When: deserialized
-        let s: LangSettings = serde_json::from_str(json).unwrap();
+        let s: LangSettings = serde_json::from_str(json)?;
         // Then: top is 5, rest are defaults
         assert_eq!(s.top, 5);
         assert!(!s.files);
         assert!(matches!(s.children, ChildrenMode::Collapse));
+        Ok(())
     }
 
     #[test]
-    fn export_settings_format_only() {
+    fn export_settings_format_only() -> Result<(), Box<dyn std::error::Error>> {
         // Given: JSON with only format specified
         let json = r#"{"format": "csv"}"#;
         // When: deserialized
-        let s: ExportSettings = serde_json::from_str(json).unwrap();
+        let s: ExportSettings = serde_json::from_str(json)?;
         // Then: format is CSV, rest are defaults
         assert!(matches!(s.format, ExportFormat::Csv));
         assert!(s.meta); // default_meta() = true
         assert_eq!(s.module_depth, 2);
+        Ok(())
     }
 
     #[test]
-    fn analyze_settings_partial() {
+    fn analyze_settings_partial() -> Result<(), Box<dyn std::error::Error>> {
         // Given: JSON with only some limits
         let json = r#"{"preset": "risk", "max_commits": 100}"#;
         // When: deserialized
-        let s: AnalyzeSettings = serde_json::from_str(json).unwrap();
+        let s: AnalyzeSettings = serde_json::from_str(json)?;
         // Then: specified fields set, rest default
         assert_eq!(s.preset, "risk");
         assert_eq!(s.max_commits, Some(100));
         assert!(s.max_files.is_none());
         assert_eq!(s.granularity, "module");
+        Ok(())
     }
 
     #[test]
-    fn scan_settings_flatten_from_json() {
+    fn scan_settings_flatten_from_json() -> Result<(), Box<dyn std::error::Error>> {
         // Given: JSON with flattened scan options
         let json = r#"{"paths": ["src"], "hidden": true, "excluded": ["*.log"]}"#;
         // When: deserialized as ScanSettings (options are flattened)
-        let s: ScanSettings = serde_json::from_str(json).unwrap();
+        let s: ScanSettings = serde_json::from_str(json)?;
         // Then: paths and flattened options both work
         assert_eq!(s.paths, vec!["src"]);
         assert!(s.options.hidden);
         assert_eq!(s.options.excluded, vec!["*.log"]);
+        Ok(())
     }
 }
 
@@ -789,19 +824,20 @@ mod edge_cases {
     use super::*;
 
     #[test]
-    fn paths_with_unicode() {
+    fn paths_with_unicode() -> Result<(), Box<dyn std::error::Error>> {
         // Given: paths containing unicode characters
         let s = ScanSettings::for_paths(vec!["src/日本語".into(), "lib/données".into()]);
         // When: round-tripped
-        let json = serde_json::to_string(&s).unwrap();
-        let back: ScanSettings = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&s)?;
+        let back: ScanSettings = serde_json::from_str(&json)?;
         // Then: unicode preserved
         assert_eq!(back.paths[0], "src/日本語");
         assert_eq!(back.paths[1], "lib/données");
+        Ok(())
     }
 
     #[test]
-    fn paths_with_special_characters() {
+    fn paths_with_special_characters() -> Result<(), Box<dyn std::error::Error>> {
         // Given: paths with spaces, dots, and dashes
         let s = ScanSettings::for_paths(vec![
             "my project/src".into(),
@@ -809,30 +845,32 @@ mod edge_cases {
             "./relative.path".into(),
         ]);
         // When: round-tripped
-        let json = serde_json::to_string(&s).unwrap();
-        let back: ScanSettings = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&s)?;
+        let back: ScanSettings = serde_json::from_str(&json)?;
         // Then: all preserved
         assert_eq!(back.paths.len(), 3);
         assert_eq!(back.paths[0], "my project/src");
+        Ok(())
     }
 
     #[test]
-    fn empty_string_fields() {
+    fn empty_string_fields() -> Result<(), Box<dyn std::error::Error>> {
         // Given: settings with empty strings
         let s = DiffSettings {
             from: "".into(),
             to: "".into(),
         };
         // When: round-tripped
-        let json = serde_json::to_string(&s).unwrap();
-        let back: DiffSettings = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&s)?;
+        let back: DiffSettings = serde_json::from_str(&json)?;
         // Then: empty strings preserved
         assert!(back.from.is_empty());
         assert!(back.to.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn large_numeric_values() {
+    fn large_numeric_values() -> Result<(), Box<dyn std::error::Error>> {
         // Given: AnalyzeSettings with very large values
         let s = AnalyzeSettings {
             max_bytes: Some(u64::MAX),
@@ -844,15 +882,16 @@ mod edge_cases {
             ..Default::default()
         };
         // When: round-tripped
-        let json = serde_json::to_string(&s).unwrap();
-        let back: AnalyzeSettings = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&s)?;
+        let back: AnalyzeSettings = serde_json::from_str(&json)?;
         // Then: values preserved
         assert_eq!(back.max_bytes, Some(u64::MAX));
         assert_eq!(back.max_files, Some(usize::MAX));
+        Ok(())
     }
 
     #[test]
-    fn exclusion_patterns_with_globs() {
+    fn exclusion_patterns_with_globs() -> Result<(), Box<dyn std::error::Error>> {
         // Given: complex glob patterns in exclusions
         let opts = ScanOptions {
             excluded: vec![
@@ -864,16 +903,17 @@ mod edge_cases {
             ..Default::default()
         };
         // When: round-tripped
-        let json = serde_json::to_string(&opts).unwrap();
-        let back: ScanOptions = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&opts)?;
+        let back: ScanOptions = serde_json::from_str(&json)?;
         // Then: all glob patterns preserved exactly
         assert_eq!(back.excluded.len(), 4);
         assert_eq!(back.excluded[0], "**/*.min.js");
         assert_eq!(back.excluded[2], "*.{bak,tmp,swp}");
+        Ok(())
     }
 
     #[test]
-    fn gate_rule_with_json_pointer_special_chars() {
+    fn gate_rule_with_json_pointer_special_chars() -> Result<(), Box<dyn std::error::Error>> {
         // Given: a gate rule with RFC 6901 escaped JSON pointer
         let rule = GateRule {
             name: "special-check".into(),
@@ -886,14 +926,15 @@ mod edge_cases {
             message: None,
         };
         // When: round-tripped
-        let json = serde_json::to_string(&rule).unwrap();
-        let back: GateRule = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&rule)?;
+        let back: GateRule = serde_json::from_str(&json)?;
         // Then: pointer preserved
         assert_eq!(back.pointer, "/a~1b/c~0d");
+        Ok(())
     }
 
     #[test]
-    fn toml_config_roundtrip_through_serialization() {
+    fn toml_config_roundtrip_through_serialization() -> Result<(), Box<dyn std::error::Error>> {
         // Given: a populated TomlConfig
         let config = TomlConfig {
             scan: ScanConfig {
@@ -907,11 +948,12 @@ mod edge_cases {
             ..Default::default()
         };
         // When: serialized to TOML and parsed back
-        let toml_str = toml::to_string(&config).unwrap();
-        let back = TomlConfig::parse(&toml_str).unwrap();
+        let toml_str = toml::to_string(&config)?;
+        let back = TomlConfig::parse(&toml_str)?;
         // Then: values preserved
         assert_eq!(back.scan.hidden, Some(true));
         assert_eq!(back.module.depth, Some(3));
+        Ok(())
     }
 }
 

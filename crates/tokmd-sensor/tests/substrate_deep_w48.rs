@@ -231,47 +231,52 @@ fn lang_summary_btreemap_sorted() {
 // ===========================================================================
 
 #[test]
-fn serde_roundtrip_empty() {
+fn serde_roundtrip_empty() -> anyhow::Result<()> {
     let s = empty_substrate();
-    let json = serde_json::to_string(&s).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert!(back.files.is_empty());
     assert!(back.diff_range.is_none());
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_populated() {
+fn serde_roundtrip_populated() -> anyhow::Result<()> {
     let s = multi_lang_substrate();
-    let json = serde_json::to_string_pretty(&s).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&s)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert_eq!(back.files.len(), 5);
     assert_eq!(back.lang_summary.len(), 4);
     assert_eq!(back.total_code_lines, 470);
     assert!(back.diff_range.is_some());
+    Ok(())
 }
 
 #[test]
-fn double_roundtrip_bytes_identical() {
+fn double_roundtrip_bytes_identical() -> anyhow::Result<()> {
     let s = multi_lang_substrate();
-    let j1 = serde_json::to_string(&s).unwrap();
-    let mid: RepoSubstrate = serde_json::from_str(&j1).unwrap();
-    let j2 = serde_json::to_string(&mid).unwrap();
+    let j1 = serde_json::to_string(&s)?;
+    let mid: RepoSubstrate = serde_json::from_str(&j1)?;
+    let j2 = serde_json::to_string(&mid)?;
     assert_eq!(j1, j2);
+    Ok(())
 }
 
 #[test]
-fn diff_range_none_omitted_from_json() {
+fn diff_range_none_omitted_from_json() -> anyhow::Result<()> {
     let s = empty_substrate();
-    let json = serde_json::to_string(&s).unwrap();
+    let json = serde_json::to_string(&s)?;
     assert!(!json.contains("\"diff_range\""));
+    Ok(())
 }
 
 #[test]
-fn diff_range_some_present_in_json() {
+fn diff_range_some_present_in_json() -> anyhow::Result<()> {
     let s = multi_lang_substrate();
-    let json = serde_json::to_string(&s).unwrap();
+    let json = serde_json::to_string(&s)?;
     assert!(json.contains("\"diff_range\""));
     assert!(json.contains("v1.0.0"));
+    Ok(())
 }
 
 // ===========================================================================

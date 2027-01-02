@@ -278,7 +278,7 @@ fn different_sized_files_have_different_fingerprint_counts() -> Result<()> {
 
 #[test]
 fn cluster_representative_with_asymmetric_star_topology() -> Result<()> {
-    let dir = TempDir::new().unwrap();
+    let dir = TempDir::new()?;
     // All 4 identical files: every node has the same connections,
     // so the representative is the alphabetically-first file.
     let hub_content = source_text(100, 0);

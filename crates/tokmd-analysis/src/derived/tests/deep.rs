@@ -5,6 +5,7 @@
 //! values, very large inputs, and serialization of derived metrics.
 
 use crate::derived::derive_report;
+use anyhow::Context;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
@@ -82,7 +83,7 @@ mod density {
     }
 
     #[test]
-    fn doc_density_by_lang_caps_pure_markdown_at_one() {
+    fn doc_density_by_lang_caps_pure_markdown_at_one() -> anyhow::Result<()> {
         let rows = vec![make_row(
             "docs/guide.md",
             "docs",
@@ -99,12 +100,13 @@ mod density {
             .by_lang
             .iter()
             .find(|row| row.key == "Markdown")
-            .expect("Markdown doc density row");
+            .context("Markdown doc density row")?;
 
         assert_eq!(markdown.numerator, 7110);
         assert_eq!(markdown.denominator, 7110);
         assert_eq!(markdown.denominator - markdown.numerator, 0);
         assert!((markdown.ratio - 1.0).abs() < 0.001);
+        Ok(())
     }
 
     #[test]
@@ -245,72 +247,79 @@ mod cocomo {
     }
 
     #[test]
-    fn cocomo_organic_mode() {
+    fn cocomo_organic_mode() -> anyhow::Result<()> {
         let rows = vec![make_simple_row("src/a.rs", "Rust", 1000)];
         let report = derive_report(&export(rows), None);
-        let cocomo = report.cocomo.unwrap();
+        let cocomo = report.cocomo.context("missing COCOMO estimate")?;
         assert_eq!(cocomo.mode, "organic");
+        Ok(())
     }
 
     #[test]
-    fn cocomo_kloc_matches_code_lines() {
+    fn cocomo_kloc_matches_code_lines() -> anyhow::Result<()> {
         let rows = vec![make_simple_row("src/a.rs", "Rust", 5000)];
         let report = derive_report(&export(rows), None);
-        let cocomo = report.cocomo.unwrap();
+        let cocomo = report.cocomo.context("missing COCOMO estimate")?;
         assert!((cocomo.kloc - 5.0).abs() < 0.001);
+        Ok(())
     }
 
     #[test]
-    fn cocomo_parameters_are_organic() {
+    fn cocomo_parameters_are_organic() -> anyhow::Result<()> {
         let rows = vec![make_simple_row("src/a.rs", "Rust", 1000)];
         let report = derive_report(&export(rows), None);
-        let c = report.cocomo.unwrap();
+        let c = report.cocomo.context("missing COCOMO estimate")?;
         assert!((c.a - 2.4).abs() < 0.001);
         assert!((c.b - 1.05).abs() < 0.001);
         assert!((c.c - 2.5).abs() < 0.001);
         assert!((c.d - 0.38).abs() < 0.001);
+        Ok(())
     }
 
     #[test]
-    fn cocomo_effort_formula_correct() {
+    fn cocomo_effort_formula_correct() -> anyhow::Result<()> {
         let rows = vec![make_simple_row("src/a.rs", "Rust", 10_000)];
         let report = derive_report(&export(rows), None);
-        let c = report.cocomo.unwrap();
+        let c = report.cocomo.context("missing COCOMO estimate")?;
         // effort = a * kloc^b = 2.4 * 10.0^1.05
         let expected_effort = 2.4 * 10.0_f64.powf(1.05);
         assert!((c.effort_pm - expected_effort).abs() < 0.1);
+        Ok(())
     }
 
     #[test]
-    fn cocomo_duration_formula_correct() {
+    fn cocomo_duration_formula_correct() -> anyhow::Result<()> {
         let rows = vec![make_simple_row("src/a.rs", "Rust", 10_000)];
         let report = derive_report(&export(rows), None);
-        let c = report.cocomo.unwrap();
+        let c = report.cocomo.context("missing COCOMO estimate")?;
         let effort = 2.4 * 10.0_f64.powf(1.05);
         let expected_duration = 2.5 * effort.powf(0.38);
         assert!((c.duration_months - expected_duration).abs() < 0.1);
+        Ok(())
     }
 
     #[test]
-    fn cocomo_staff_is_effort_over_duration() {
+    fn cocomo_staff_is_effort_over_duration() -> anyhow::Result<()> {
         let rows = vec![make_simple_row("src/a.rs", "Rust", 10_000)];
         let report = derive_report(&export(rows), None);
-        let c = report.cocomo.unwrap();
+        let c = report.cocomo.context("missing COCOMO estimate")?;
         let expected_staff = c.effort_pm / c.duration_months;
         assert!((c.staff - expected_staff).abs() < 0.1);
+        Ok(())
     }
 
     #[test]
-    fn cocomo_scales_with_kloc() {
+    fn cocomo_scales_with_kloc() -> anyhow::Result<()> {
         let small = derive_report(&export(vec![make_simple_row("a.rs", "Rust", 1000)]), None);
         let large = derive_report(
             &export(vec![make_simple_row("a.rs", "Rust", 100_000)]),
             None,
         );
-        let s = small.cocomo.unwrap();
-        let l = large.cocomo.unwrap();
+        let s = small.cocomo.context("missing COCOMO estimate")?;
+        let l = large.cocomo.context("missing COCOMO estimate")?;
         assert!(l.effort_pm > s.effort_pm);
         assert!(l.duration_months > s.duration_months);
+        Ok(())
     }
 }
 
@@ -497,7 +506,7 @@ mod determinism {
     use super::*;
 
     #[test]
-    fn derive_report_is_deterministic() {
+    fn derive_report_is_deterministic() -> anyhow::Result<()> {
         let rows = vec![
             make_row("src/a.rs", "src", "Rust", 100, 20, 10, 4000, 800),
             make_row("src/b.py", "src", "Python", 200, 40, 20, 8000, 1600),
@@ -505,13 +514,14 @@ mod determinism {
         ];
         let r1 = derive_report(&export(rows.clone()), Some(128000));
         let r2 = derive_report(&export(rows), Some(128000));
-        let j1 = serde_json::to_string(&r1).unwrap();
-        let j2 = serde_json::to_string(&r2).unwrap();
+        let j1 = serde_json::to_string(&r1)?;
+        let j2 = serde_json::to_string(&r2)?;
         assert_eq!(j1, j2);
+        Ok(())
     }
 
     #[test]
-    fn derive_report_deterministic_across_row_orders() {
+    fn derive_report_deterministic_across_row_orders() -> anyhow::Result<()> {
         let rows_a = vec![
             make_simple_row("src/a.rs", "Rust", 100),
             make_simple_row("src/b.py", "Python", 200),
@@ -520,9 +530,10 @@ mod determinism {
             make_simple_row("src/b.py", "Python", 200),
             make_simple_row("src/a.rs", "Rust", 100),
         ];
-        let j1 = serde_json::to_string(&derive_report(&export(rows_a), None)).unwrap();
-        let j2 = serde_json::to_string(&derive_report(&export(rows_b), None)).unwrap();
+        let j1 = serde_json::to_string(&derive_report(&export(rows_a), None))?;
+        let j2 = serde_json::to_string(&derive_report(&export(rows_b), None))?;
         assert_eq!(j1, j2);
+        Ok(())
     }
 
     #[test]
@@ -563,23 +574,25 @@ mod boundary {
     }
 
     #[test]
-    fn context_window_fits_when_tokens_within() {
+    fn context_window_fits_when_tokens_within() -> anyhow::Result<()> {
         let rows = vec![make_row("src/a.rs", "src", "Rust", 100, 0, 0, 4000, 500)];
         let report = derive_report(&export(rows), Some(1000));
-        let cw = report.context_window.unwrap();
+        let cw = report.context_window.context("missing context window")?;
         assert!(cw.fits);
         assert_eq!(cw.window_tokens, 1000);
         assert_eq!(cw.total_tokens, 500);
         assert!((cw.pct - 0.5).abs() < 0.001);
+        Ok(())
     }
 
     #[test]
-    fn context_window_does_not_fit_when_tokens_exceed() {
+    fn context_window_does_not_fit_when_tokens_exceed() -> anyhow::Result<()> {
         let rows = vec![make_row("src/a.rs", "src", "Rust", 100, 0, 0, 4000, 2000)];
         let report = derive_report(&export(rows), Some(1000));
-        let cw = report.context_window.unwrap();
+        let cw = report.context_window.context("missing context window")?;
         assert!(!cw.fits);
         assert!(cw.pct > 1.0);
+        Ok(())
     }
 
     #[test]
@@ -590,11 +603,12 @@ mod boundary {
     }
 
     #[test]
-    fn context_window_zero_tokens_window() {
+    fn context_window_zero_tokens_window() -> anyhow::Result<()> {
         let rows = vec![make_simple_row("src/a.rs", "Rust", 100)];
         let report = derive_report(&export(rows), Some(0));
-        let cw = report.context_window.unwrap();
+        let cw = report.context_window.context("missing context window")?;
         assert_eq!(cw.pct, 0.0);
+        Ok(())
     }
 
     #[test]
@@ -645,12 +659,13 @@ mod large_inputs {
     }
 
     #[test]
-    fn large_file_lines() {
+    fn large_file_lines() -> anyhow::Result<()> {
         let rows = vec![make_simple_row("src/a.rs", "Rust", 1_000_000)];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.totals.code, 1_000_000);
-        let c = report.cocomo.unwrap();
+        let c = report.cocomo.context("missing COCOMO estimate")?;
         assert!((c.kloc - 1000.0).abs() < 0.1);
+        Ok(())
     }
 
     #[test]
@@ -671,22 +686,36 @@ mod serialization {
     use super::*;
 
     #[test]
-    fn derived_report_round_trips_through_json() {
+    fn derived_report_round_trips_through_json() -> anyhow::Result<()> {
         let rows = vec![
             make_row("src/a.rs", "src", "Rust", 100, 20, 10, 4000, 800),
             make_row("src/b.py", "src", "Python", 200, 40, 20, 8000, 1600),
         ];
         let report = derive_report(&export(rows), Some(128000));
-        let json = serde_json::to_string(&report).unwrap();
-        let _: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&report)?;
+        let parsed: tokmd_analysis_types::DerivedReport = serde_json::from_str(&json)?;
+        let totals = parsed.totals;
+        assert_eq!(
+            (totals.files, totals.code, totals.comments, totals.blanks),
+            (2, 300, 60, 30)
+        );
+        assert_eq!(
+            (totals.lines, totals.bytes, totals.tokens),
+            (390, 12000, 2400)
+        );
+        assert_eq!(parsed.max_file.overall.path, "src/b.py");
+        let window = parsed.context_window.context("missing context window")?;
+        assert_eq!((window.window_tokens, window.total_tokens), (128000, 2400));
+        assert!(window.fits);
+        Ok(())
     }
 
     #[test]
-    fn cocomo_serializes_all_fields() {
+    fn cocomo_serializes_all_fields() -> anyhow::Result<()> {
         let rows = vec![make_simple_row("src/a.rs", "Rust", 10_000)];
         let report = derive_report(&export(rows), None);
-        let json = serde_json::to_value(report).unwrap();
-        let cocomo = &json["cocomo"];
+        let json = serde_json::to_value(report)?;
+        let cocomo = json.get("cocomo").context("missing cocomo")?;
         assert!(cocomo["mode"].is_string());
         assert!(cocomo["kloc"].is_f64());
         assert!(cocomo["effort_pm"].is_f64());
@@ -694,14 +723,15 @@ mod serialization {
         assert!(cocomo["staff"].is_f64());
         assert!(cocomo["a"].is_f64());
         assert!(cocomo["b"].is_f64());
+        Ok(())
     }
 
     #[test]
-    fn distribution_serializes_all_fields() {
+    fn distribution_serializes_all_fields() -> anyhow::Result<()> {
         let rows = vec![make_simple_row("src/a.rs", "Rust", 100)];
         let report = derive_report(&export(rows), None);
-        let json = serde_json::to_value(report).unwrap();
-        let dist = &json["distribution"];
+        let json = serde_json::to_value(report)?;
+        let dist = json.get("distribution").context("missing distribution")?;
         assert!(dist["count"].is_u64());
         assert!(dist["min"].is_u64());
         assert!(dist["max"].is_u64());
@@ -710,24 +740,27 @@ mod serialization {
         assert!(dist["p90"].is_f64());
         assert!(dist["p99"].is_f64());
         assert!(dist["gini"].is_f64());
+        Ok(())
     }
 
     #[test]
-    fn context_window_absent_in_json_when_none() {
+    fn context_window_absent_in_json_when_none() -> anyhow::Result<()> {
         let rows = vec![make_simple_row("src/a.rs", "Rust", 100)];
         let report = derive_report(&export(rows), None);
-        let json = serde_json::to_value(report).unwrap();
+        let json = serde_json::to_value(report)?;
         assert!(json.get("context_window").is_some()); // field exists but may be null
+        Ok(())
     }
 
     #[test]
-    fn integrity_present_in_serialization() {
+    fn integrity_present_in_serialization() -> anyhow::Result<()> {
         let rows = vec![make_simple_row("src/a.rs", "Rust", 100)];
         let report = derive_report(&export(rows), None);
-        let json = serde_json::to_value(report).unwrap();
+        let json = serde_json::to_value(report)?;
         assert!(json["integrity"]["algo"].is_string());
         assert!(json["integrity"]["hash"].is_string());
         assert!(json["integrity"]["entries"].is_u64());
+        Ok(())
     }
 }
 

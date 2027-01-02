@@ -7,7 +7,54 @@ use std::fs;
 use std::path::PathBuf;
 
 fn workspace_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
+    // Cargo can reuse this test executable across worktrees. Its runtime
+    // manifest directory identifies the package being tested in this run.
+    let manifest = std::env::var_os("CARGO_MANIFEST_DIR")
+        .map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")), PathBuf::from);
+    manifest.join("..")
+}
+
+#[test]
+fn no_panic_workflow_follows_the_running_cargo_checkout() -> anyhow::Result<()> {
+    use std::process::Command;
+
+    // Keep the child's working directory separate from both checkouts. Only
+    // the workflow in the runtime checkout changes between the two runs.
+    let temp = tempfile::tempdir()?;
+    let manifest = temp.path().join("other checkout/xtask");
+    let workflows = temp.path().join("other checkout/.github/workflows");
+    fs::create_dir_all(&manifest)?;
+    fs::create_dir_all(&workflows)?;
+    let workflow = workflows.join("no-panic-policy.yml");
+    fs::write(&workflow, "run: cargo xtask no-panic-propose\n")?;
+
+    let mut check = Command::new(std::env::current_exe()?);
+    check
+        .args([
+            "--exact",
+            "no_panic_workflow_uses_strict_json_output_artifact",
+            "--nocapture",
+        ])
+        .current_dir(temp.path())
+        .env("CARGO_MANIFEST_DIR", &manifest);
+    let rejected = check.output().context("check the incomplete workflow")?;
+    let stderr = String::from_utf8_lossy(&rejected.stderr);
+    anyhow::ensure!(
+        !rejected.status.success()
+            && stderr.contains("workflow should run the no-panic checker in strict mode"),
+        "W94 did not reject the selected workflow: {rejected:?}"
+    );
+
+    fs::copy(
+        workspace_root().join(".github/workflows/no-panic-policy.yml"),
+        &workflow,
+    )?;
+    let accepted = check.output().context("check the restored workflow")?;
+    anyhow::ensure!(
+        accepted.status.success(),
+        "W94 did not accept the restored workflow: {accepted:?}"
+    );
+    Ok(())
 }
 
 #[test]

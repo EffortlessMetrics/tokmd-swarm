@@ -14,6 +14,7 @@ use crate::grid::{
     DisabledFeature, PRESET_GRID, PRESET_KINDS, PresetKind, PresetPlan, preset_plan_for,
     preset_plan_for_name,
 };
+use anyhow::Context;
 
 // =========================================================================
 // 1. All presets are defined — preset names match documentation
@@ -276,16 +277,17 @@ mod roundtrips {
     }
 
     #[test]
-    fn preset_plan_for_name_matches_preset_plan_for_kind() {
+    fn preset_plan_for_name_matches_preset_plan_for_kind() -> anyhow::Result<()> {
         for kind in PresetKind::all() {
             let by_kind = preset_plan_for(*kind);
-            let by_name = preset_plan_for_name(kind.as_str()).unwrap();
+            let by_name = preset_plan_for_name(kind.as_str()).context("missing preset plan")?;
             assert_eq!(
                 by_kind, by_name,
                 "Plan mismatch between by-kind and by-name for {:?}",
                 kind
             );
         }
+        Ok(())
     }
 }
 

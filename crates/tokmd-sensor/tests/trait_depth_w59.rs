@@ -235,96 +235,106 @@ fn sensor_version_is_stable() {
 }
 
 #[test]
-fn threshold_pass_below_limit() {
+fn threshold_pass_below_limit() -> anyhow::Result<()> {
     let sub = single_file_substrate();
     let settings = ThresholdSettings {
         max_code_lines: 500,
     };
-    let report = ThresholdSensor.run(&settings, &sub).unwrap();
+    let report = ThresholdSensor.run(&settings, &sub)?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn threshold_fail_above_limit() {
+fn threshold_fail_above_limit() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
     let settings = ThresholdSettings {
         max_code_lines: 100,
     };
-    let report = ThresholdSensor.run(&settings, &sub).unwrap();
+    let report = ThresholdSensor.run(&settings, &sub)?;
     assert_eq!(report.verdict, Verdict::Fail);
+    Ok(())
 }
 
 #[test]
-fn threshold_pass_at_exact_boundary() {
+fn threshold_pass_at_exact_boundary() -> anyhow::Result<()> {
     let sub = single_file_substrate(); // 100 lines
     let settings = ThresholdSettings {
         max_code_lines: 100,
     };
-    let report = ThresholdSensor.run(&settings, &sub).unwrap();
+    let report = ThresholdSensor.run(&settings, &sub)?;
     assert_eq!(report.verdict, Verdict::Pass, "equal should pass (not >)");
+    Ok(())
 }
 
 #[test]
-fn threshold_on_empty_substrate() {
+fn threshold_on_empty_substrate() -> anyhow::Result<()> {
     let sub = empty_substrate();
     let settings = ThresholdSettings { max_code_lines: 0 };
-    let report = ThresholdSensor.run(&settings, &sub).unwrap();
+    let report = ThresholdSensor.run(&settings, &sub)?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 // ── Lang-count sensor tests ─────────────────────────────────────
 
 #[test]
-fn lang_count_pass_when_enough() {
+fn lang_count_pass_when_enough() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
     let settings = LangCountSettings { min_languages: 2 };
-    let report = LangCountSensor.run(&settings, &sub).unwrap();
+    let report = LangCountSensor.run(&settings, &sub)?;
     assert_eq!(report.verdict, Verdict::Pass);
     assert_eq!(report.findings.len(), 3); // Rust, Python, TypeScript
+    Ok(())
 }
 
 #[test]
-fn lang_count_warn_when_too_few() {
+fn lang_count_warn_when_too_few() -> anyhow::Result<()> {
     let sub = single_file_substrate();
     let settings = LangCountSettings { min_languages: 5 };
-    let report = LangCountSensor.run(&settings, &sub).unwrap();
+    let report = LangCountSensor.run(&settings, &sub)?;
     assert_eq!(report.verdict, Verdict::Warn);
+    Ok(())
 }
 
 #[test]
-fn lang_count_empty_substrate() {
+fn lang_count_empty_substrate() -> anyhow::Result<()> {
     let sub = empty_substrate();
     let settings = LangCountSettings { min_languages: 1 };
-    let report = LangCountSensor.run(&settings, &sub).unwrap();
+    let report = LangCountSensor.run(&settings, &sub)?;
     assert_eq!(report.verdict, Verdict::Warn);
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 #[test]
-fn lang_count_findings_match_languages() {
+fn lang_count_findings_match_languages() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
     let settings = LangCountSettings { min_languages: 1 };
-    let report = LangCountSensor.run(&settings, &sub).unwrap();
+    let report = LangCountSensor.run(&settings, &sub)?;
     let finding_titles: Vec<&str> = report.findings.iter().map(|f| f.title.as_str()).collect();
     // BTreeMap ensures alphabetical order
     assert_eq!(finding_titles, vec!["Python", "Rust", "TypeScript"]);
+    Ok(())
 }
 
 // ── Diff-aware sensor tests ─────────────────────────────────────
 
 #[test]
-fn diff_sensor_skip_when_no_diff_files() {
+fn diff_sensor_skip_when_no_diff_files() -> anyhow::Result<()> {
     let sub = single_file_substrate(); // no in_diff files
-    let report = DiffSensor.run(&DiffSettings, &sub).unwrap();
+    let report = DiffSensor.run(&DiffSettings, &sub)?;
     assert_eq!(report.verdict, Verdict::Skip);
+    Ok(())
 }
 
 #[test]
-fn diff_sensor_pass_when_diff_files_exist() {
+fn diff_sensor_pass_when_diff_files_exist() -> anyhow::Result<()> {
     let sub = multi_lang_substrate(); // has one in_diff file
-    let report = DiffSensor.run(&DiffSettings, &sub).unwrap();
+    let report = DiffSensor.run(&DiffSettings, &sub)?;
     assert_eq!(report.verdict, Verdict::Pass);
     assert!(report.summary.contains("1 files in diff"));
+    Ok(())
 }
 
 // ── Error path tests ─────────────────────────────────────────────
@@ -340,156 +350,174 @@ fn failing_sensor_returns_error() {
 }
 
 #[test]
-fn failing_sensor_succeeds_when_not_failing() {
+fn failing_sensor_succeeds_when_not_failing() -> anyhow::Result<()> {
     let sub = empty_substrate();
     let settings = FailSettings { should_fail: false };
-    let report = FailingSensor.run(&settings, &sub).unwrap();
+    let report = FailingSensor.run(&settings, &sub)?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 // ── Report envelope correctness ──────────────────────────────────
 
 #[test]
-fn report_has_correct_schema() {
+fn report_has_correct_schema() -> anyhow::Result<()> {
     let sub = single_file_substrate();
     let settings = ThresholdSettings {
         max_code_lines: 1000,
     };
-    let report = ThresholdSensor.run(&settings, &sub).unwrap();
+    let report = ThresholdSensor.run(&settings, &sub)?;
     assert_eq!(report.schema, SENSOR_REPORT_SCHEMA);
+    Ok(())
 }
 
 #[test]
-fn report_tool_meta_matches_sensor() {
+fn report_tool_meta_matches_sensor() -> anyhow::Result<()> {
     let sub = single_file_substrate();
     let settings = ThresholdSettings {
         max_code_lines: 1000,
     };
-    let report = ThresholdSensor.run(&settings, &sub).unwrap();
+    let report = ThresholdSensor.run(&settings, &sub)?;
     assert_eq!(report.tool.name, "threshold");
     assert_eq!(report.tool.version, "1.0.0");
     assert_eq!(report.tool.mode, "check");
+    Ok(())
 }
 
 #[test]
-fn report_findings_empty_by_default() {
+fn report_findings_empty_by_default() -> anyhow::Result<()> {
     let sub = single_file_substrate();
     let settings = ThresholdSettings {
         max_code_lines: 1000,
     };
-    let report = ThresholdSensor.run(&settings, &sub).unwrap();
+    let report = ThresholdSensor.run(&settings, &sub)?;
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 #[test]
-fn report_serde_roundtrip() {
+fn report_serde_roundtrip() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
     let settings = LangCountSettings { min_languages: 1 };
-    let report = LangCountSensor.run(&settings, &sub).unwrap();
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let report = LangCountSensor.run(&settings, &sub)?;
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.verdict, report.verdict);
     assert_eq!(back.findings.len(), report.findings.len());
     assert_eq!(back.schema, SENSOR_REPORT_SCHEMA);
+    Ok(())
 }
 
 #[test]
-fn report_with_artifacts() {
+fn report_with_artifacts() -> anyhow::Result<()> {
     let sub = single_file_substrate();
     let settings = ThresholdSettings {
         max_code_lines: 1000,
     };
-    let report = ThresholdSensor.run(&settings, &sub).unwrap();
+    let report = ThresholdSensor.run(&settings, &sub)?;
     let report = report.with_artifacts(vec![Artifact::receipt("out/receipt.json")]);
     assert!(report.artifacts.is_some());
-    assert_eq!(report.artifacts.as_ref().unwrap().len(), 1);
+    assert_eq!(
+        report
+            .artifacts
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("expected Some"))?
+            .len(),
+        1
+    );
+    Ok(())
 }
 
 #[test]
-fn report_with_capabilities() {
+fn report_with_capabilities() -> anyhow::Result<()> {
     let sub = single_file_substrate();
     let settings = ThresholdSettings {
         max_code_lines: 1000,
     };
-    let mut report = ThresholdSensor.run(&settings, &sub).unwrap();
+    let mut report = ThresholdSensor.run(&settings, &sub)?;
     report.add_capability("git", CapabilityStatus::available());
     report.add_capability("content", CapabilityStatus::unavailable("not compiled"));
-    let caps = report.capabilities.as_ref().unwrap();
+    let caps = report
+        .capabilities
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(caps.len(), 2);
     assert!(caps.contains_key("git"));
     assert!(caps.contains_key("content"));
+    Ok(())
 }
 
 #[test]
-fn report_with_data_payload() {
+fn report_with_data_payload() -> anyhow::Result<()> {
     let sub = single_file_substrate();
     let settings = ThresholdSettings {
         max_code_lines: 1000,
     };
-    let report = ThresholdSensor.run(&settings, &sub).unwrap();
+    let report = ThresholdSensor.run(&settings, &sub)?;
     let report = report.with_data(serde_json::json!({"extra": true}));
     assert!(report.data.is_some());
+    Ok(())
 }
 
 // ── Determinism tests ────────────────────────────────────────────
 
 #[test]
-fn same_inputs_produce_identical_reports() {
+fn same_inputs_produce_identical_reports() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
     let settings = LangCountSettings { min_languages: 1 };
-    let r1 = LangCountSensor.run(&settings, &sub).unwrap();
-    let r2 = LangCountSensor.run(&settings, &sub).unwrap();
-    let j1 = serde_json::to_string(&r1).unwrap();
-    let j2 = serde_json::to_string(&r2).unwrap();
+    let r1 = LangCountSensor.run(&settings, &sub)?;
+    let r2 = LangCountSensor.run(&settings, &sub)?;
+    let j1 = serde_json::to_string(&r1)?;
+    let j2 = serde_json::to_string(&r2)?;
     assert_eq!(j1, j2, "deterministic: same inputs → same JSON");
+    Ok(())
 }
 
 #[test]
-fn finding_order_is_deterministic() {
+fn finding_order_is_deterministic() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
     let settings = LangCountSettings { min_languages: 1 };
-    let r1 = LangCountSensor.run(&settings, &sub).unwrap();
-    let r2 = LangCountSensor.run(&settings, &sub).unwrap();
+    let r1 = LangCountSensor.run(&settings, &sub)?;
+    let r2 = LangCountSensor.run(&settings, &sub)?;
     let titles1: Vec<&str> = r1.findings.iter().map(|f| f.title.as_str()).collect();
     let titles2: Vec<&str> = r2.findings.iter().map(|f| f.title.as_str()).collect();
     assert_eq!(titles1, titles2);
+    Ok(())
 }
 
 // ── Settings serde tests ─────────────────────────────────────────
 
 #[test]
-fn threshold_settings_roundtrip() {
+fn threshold_settings_roundtrip() -> anyhow::Result<()> {
     let s = ThresholdSettings { max_code_lines: 42 };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: ThresholdSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: ThresholdSettings = serde_json::from_str(&json)?;
     assert_eq!(back.max_code_lines, 42);
+    Ok(())
 }
 
 #[test]
-fn diff_settings_unit_struct_roundtrip() {
+fn diff_settings_unit_struct_roundtrip() -> anyhow::Result<()> {
     let s = DiffSettings;
-    let json = serde_json::to_string(&s).unwrap();
+    let json = serde_json::to_string(&s)?;
     assert_eq!(json, "null");
-    let _back: DiffSettings = serde_json::from_str(&json).unwrap();
+    let _back: DiffSettings = serde_json::from_str(&json)?;
+    Ok(())
 }
 
 // ── Multiple sensors on same substrate ───────────────────────────
 
 #[test]
-fn multiple_sensors_share_substrate() {
+fn multiple_sensors_share_substrate() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let r1 = ThresholdSensor
-        .run(
-            &ThresholdSettings {
-                max_code_lines: 1000,
-            },
-            &sub,
-        )
-        .unwrap();
-    let r2 = LangCountSensor
-        .run(&LangCountSettings { min_languages: 1 }, &sub)
-        .unwrap();
-    let r3 = DiffSensor.run(&DiffSettings, &sub).unwrap();
+    let r1 = ThresholdSensor.run(
+        &ThresholdSettings {
+            max_code_lines: 1000,
+        },
+        &sub,
+    )?;
+    let r2 = LangCountSensor.run(&LangCountSettings { min_languages: 1 }, &sub)?;
+    let r3 = DiffSensor.run(&DiffSettings, &sub)?;
 
     // All sensors ran on the same substrate without issues
     assert_eq!(r1.verdict, Verdict::Pass);
@@ -499,10 +527,11 @@ fn multiple_sensors_share_substrate() {
     // Substrate is unchanged (immutable borrow)
     assert_eq!(sub.total_code_lines, 700);
     assert_eq!(sub.lang_summary.len(), 3);
+    Ok(())
 }
 
 #[test]
-fn substrate_with_diff_range_propagates_to_sensors() {
+fn substrate_with_diff_range_propagates_to_sensors() -> anyhow::Result<()> {
     let mut sub = multi_lang_substrate();
     sub.diff_range = Some(DiffRange {
         base: "main".to_string(),
@@ -512,6 +541,7 @@ fn substrate_with_diff_range_propagates_to_sensors() {
         insertions: 10,
         deletions: 3,
     });
-    let report = DiffSensor.run(&DiffSettings, &sub).unwrap();
+    let report = DiffSensor.run(&DiffSettings, &sub)?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }

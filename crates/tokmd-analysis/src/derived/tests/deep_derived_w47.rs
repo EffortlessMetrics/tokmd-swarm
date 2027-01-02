@@ -5,6 +5,7 @@
 //! verification of derived metric bounds.
 
 use crate::derived::derive_report;
+use anyhow::Context;
 use proptest::prelude::*;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
@@ -59,10 +60,10 @@ mod cocomo {
     use super::*;
 
     #[test]
-    fn cocomo_known_1000_lines() {
+    fn cocomo_known_1000_lines() -> anyhow::Result<()> {
         // 1 KLOC → organic COCOMO: effort = 2.4 * 1.0^1.05
         let r = derive_report(&export(vec![simple_row("a.rs", "Rust", 1000)]), None);
-        let c = r.cocomo.as_ref().expect("cocomo present");
+        let c = r.cocomo.as_ref().context("cocomo present")?;
         assert_eq!(c.mode, "organic");
         assert!((c.kloc - 1.0).abs() < 0.001);
         assert!(
@@ -72,13 +73,14 @@ mod cocomo {
         );
         assert!(c.duration_months > 0.0);
         assert!(c.staff > 0.0);
+        Ok(())
     }
 
     #[test]
-    fn cocomo_known_10000_lines() {
+    fn cocomo_known_10000_lines() -> anyhow::Result<()> {
         // 10 KLOC → effort = 2.4 * 10^1.05 ≈ 26.9
         let r = derive_report(&export(vec![simple_row("a.rs", "Rust", 10_000)]), None);
-        let c = r.cocomo.as_ref().unwrap();
+        let c = r.cocomo.as_ref().context("missing COCOMO estimate")?;
         assert!((c.kloc - 10.0).abs() < 0.001);
         let expected_effort = 2.4 * 10.0_f64.powf(1.05);
         assert!(
@@ -86,6 +88,7 @@ mod cocomo {
             "effort ≈ {expected_effort:.2}, got {}",
             c.effort_pm
         );
+        Ok(())
     }
 
     #[test]
@@ -98,15 +101,16 @@ mod cocomo {
     }
 
     #[test]
-    fn cocomo_staff_equals_effort_div_duration() {
+    fn cocomo_staff_equals_effort_div_duration() -> anyhow::Result<()> {
         let r = derive_report(&export(vec![simple_row("a.rs", "Rust", 5000)]), None);
-        let c = r.cocomo.as_ref().unwrap();
+        let c = r.cocomo.as_ref().context("missing COCOMO estimate")?;
         let expected_staff = c.effort_pm / c.duration_months;
         assert!(
             (c.staff - expected_staff).abs() < 0.1,
             "staff = effort/duration: expected {expected_staff:.2}, got {}",
             c.staff
         );
+        Ok(())
     }
 }
 
@@ -255,25 +259,33 @@ mod edge_cases {
     }
 
     #[test]
-    fn context_window_fits_when_tokens_under_budget() {
+    fn context_window_fits_when_tokens_under_budget() -> anyhow::Result<()> {
         let r = derive_report(
             &export(vec![row("a.rs", "src", "Rust", 10, 0, 0, 100, 50)]),
             Some(1000),
         );
-        let cw = r.context_window.as_ref().unwrap();
+        let cw = r
+            .context_window
+            .as_ref()
+            .context("missing context window")?;
         assert!(cw.fits);
         assert_eq!(cw.total_tokens, 50);
         assert_eq!(cw.window_tokens, 1000);
+        Ok(())
     }
 
     #[test]
-    fn context_window_does_not_fit() {
+    fn context_window_does_not_fit() -> anyhow::Result<()> {
         let r = derive_report(
             &export(vec![row("a.rs", "src", "Rust", 10, 0, 0, 100, 2000)]),
             Some(100),
         );
-        let cw = r.context_window.as_ref().unwrap();
+        let cw = r
+            .context_window
+            .as_ref()
+            .context("missing context window")?;
         assert!(!cw.fits);
+        Ok(())
     }
 
     #[test]

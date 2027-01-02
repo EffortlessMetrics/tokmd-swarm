@@ -81,7 +81,7 @@ fn cockpit_settings_defaults() {
 // ── JSON serialization round-trips ───────────────────────────────────────
 
 #[test]
-fn scan_options_json_roundtrip() {
+fn scan_options_json_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let opts = ScanOptions {
         excluded: vec!["target".into(), "node_modules".into()],
         config: ConfigMode::None,
@@ -92,17 +92,18 @@ fn scan_options_json_roundtrip() {
         no_ignore_vcs: true,
         treat_doc_strings_as_comments: true,
     };
-    let json = serde_json::to_string(&opts).unwrap();
-    let back: ScanOptions = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&opts)?;
+    let back: ScanOptions = serde_json::from_str(&json)?;
     assert_eq!(back.excluded, opts.excluded);
     assert!(back.hidden);
     assert!(back.no_ignore_parent);
     assert!(back.no_ignore_vcs);
     assert!(back.treat_doc_strings_as_comments);
+    Ok(())
 }
 
 #[test]
-fn analyze_settings_json_roundtrip() {
+fn analyze_settings_json_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let s = AnalyzeSettings {
         preset: "deep".into(),
         window: Some(128_000),
@@ -115,27 +116,29 @@ fn analyze_settings_json_roundtrip() {
         granularity: "file".into(),
         ..Default::default()
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: AnalyzeSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: AnalyzeSettings = serde_json::from_str(&json)?;
     assert_eq!(back.preset, "deep");
     assert_eq!(back.window, Some(128_000));
     assert_eq!(back.git, Some(true));
+    Ok(())
 }
 
 // ── TOML serialization ──────────────────────────────────────────────────
 
 #[test]
-fn toml_config_roundtrip() {
+fn toml_config_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let config = TomlConfig::default();
-    let toml_str = toml::to_string(&config).unwrap();
-    let back: TomlConfig = toml::from_str(&toml_str).unwrap();
+    let toml_str = toml::to_string(&config)?;
+    let back: TomlConfig = toml::from_str(&toml_str)?;
     // Defaults should survive serialization
     assert!(back.scan.paths.is_none());
     assert!(back.analyze.preset.is_none());
+    Ok(())
 }
 
 #[test]
-fn toml_config_parse_minimal() {
+fn toml_config_parse_minimal() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [scan]
 hidden = true
@@ -143,99 +146,110 @@ hidden = true
 [analyze]
 preset = "health"
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.scan.hidden, Some(true));
     assert_eq!(config.analyze.preset, Some("health".into()));
+    Ok(())
 }
 
 // ── Removing optional fields doesn't break deserialization ───────────────
 
 #[test]
-fn missing_optional_fields_use_defaults() {
+fn missing_optional_fields_use_defaults() -> Result<(), Box<dyn std::error::Error>> {
     // A minimal JSON with only required defaults
     let json = r#"{"excluded":[],"config":"auto","hidden":false,"no_ignore":false,"no_ignore_parent":false,"no_ignore_dot":false,"no_ignore_vcs":false,"treat_doc_strings_as_comments":false}"#;
-    let opts: ScanOptions = serde_json::from_str(json).unwrap();
+    let opts: ScanOptions = serde_json::from_str(json)?;
     assert!(!opts.hidden);
     assert_eq!(opts.config, ConfigMode::Auto);
+    Ok(())
 }
 
 #[test]
-fn empty_json_deserializes_to_defaults_for_scan_options() {
+fn empty_json_deserializes_to_defaults_for_scan_options() -> Result<(), Box<dyn std::error::Error>>
+{
     // ScanOptions has #[serde(default)] on all fields
-    let opts: ScanOptions = serde_json::from_str("{}").unwrap();
+    let opts: ScanOptions = serde_json::from_str("{}")?;
     assert!(opts.excluded.is_empty());
     assert!(!opts.hidden);
     assert_eq!(opts.config, ConfigMode::Auto);
+    Ok(())
 }
 
 #[test]
-fn empty_json_deserializes_to_defaults_for_toml_config() {
-    let config: TomlConfig = toml::from_str("").unwrap();
+fn empty_json_deserializes_to_defaults_for_toml_config() -> Result<(), Box<dyn std::error::Error>> {
+    let config: TomlConfig = toml::from_str("")?;
     assert!(config.scan.paths.is_none());
     assert!(config.analyze.preset.is_none());
     assert!(config.module.roots.is_none());
+    Ok(())
 }
 
 #[test]
-fn partial_analyze_settings_deserializes() {
+fn partial_analyze_settings_deserializes() -> Result<(), Box<dyn std::error::Error>> {
     let json = r#"{"preset":"risk"}"#;
-    let s: AnalyzeSettings = serde_json::from_str(json).unwrap();
+    let s: AnalyzeSettings = serde_json::from_str(json)?;
     assert_eq!(s.preset, "risk");
     // Other fields should get defaults
     assert!(s.window.is_none());
     assert!(s.git.is_none());
     assert_eq!(s.granularity, "module");
+    Ok(())
 }
 
 // ── Serde aliases work correctly ─────────────────────────────────────────
 
 #[test]
-fn config_mode_serde_variants() {
-    let auto: ConfigMode = serde_json::from_str("\"auto\"").unwrap();
+fn config_mode_serde_variants() -> Result<(), Box<dyn std::error::Error>> {
+    let auto: ConfigMode = serde_json::from_str("\"auto\"")?;
     assert_eq!(auto, ConfigMode::Auto);
-    let none: ConfigMode = serde_json::from_str("\"none\"").unwrap();
+    let none: ConfigMode = serde_json::from_str("\"none\"")?;
     assert_eq!(none, ConfigMode::None);
+    Ok(())
 }
 
 #[test]
-fn children_mode_serde_variants() {
-    let collapse: ChildrenMode = serde_json::from_str("\"collapse\"").unwrap();
+fn children_mode_serde_variants() -> Result<(), Box<dyn std::error::Error>> {
+    let collapse: ChildrenMode = serde_json::from_str("\"collapse\"")?;
     assert_eq!(collapse, ChildrenMode::Collapse);
-    let separate: ChildrenMode = serde_json::from_str("\"separate\"").unwrap();
+    let separate: ChildrenMode = serde_json::from_str("\"separate\"")?;
     assert_eq!(separate, ChildrenMode::Separate);
+    Ok(())
 }
 
 #[test]
-fn child_include_mode_serde_variants() {
-    let sep: ChildIncludeMode = serde_json::from_str("\"separate\"").unwrap();
+fn child_include_mode_serde_variants() -> Result<(), Box<dyn std::error::Error>> {
+    let sep: ChildIncludeMode = serde_json::from_str("\"separate\"")?;
     assert_eq!(sep, ChildIncludeMode::Separate);
-    let po: ChildIncludeMode = serde_json::from_str("\"parents-only\"").unwrap();
+    let po: ChildIncludeMode = serde_json::from_str("\"parents-only\"")?;
     assert_eq!(po, ChildIncludeMode::ParentsOnly);
+    Ok(())
 }
 
 #[test]
-fn export_format_serde_variants() {
+fn export_format_serde_variants() -> Result<(), Box<dyn std::error::Error>> {
     for (s, expected) in [
         ("\"jsonl\"", ExportFormat::Jsonl),
         ("\"csv\"", ExportFormat::Csv),
         ("\"json\"", ExportFormat::Json),
         ("\"cyclonedx\"", ExportFormat::Cyclonedx),
     ] {
-        let v: ExportFormat = serde_json::from_str(s).unwrap();
+        let v: ExportFormat = serde_json::from_str(s)?;
         assert_eq!(v, expected);
     }
+    Ok(())
 }
 
 #[test]
-fn redact_mode_serde_variants() {
+fn redact_mode_serde_variants() -> Result<(), Box<dyn std::error::Error>> {
     for (s, expected) in [
         ("\"none\"", RedactMode::None),
         ("\"paths\"", RedactMode::Paths),
         ("\"all\"", RedactMode::All),
     ] {
-        let v: RedactMode = serde_json::from_str(s).unwrap();
+        let v: RedactMode = serde_json::from_str(s)?;
         assert_eq!(v, expected);
     }
+    Ok(())
 }
 
 // ── Property tests ───────────────────────────────────────────────────────

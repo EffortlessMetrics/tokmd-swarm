@@ -1,5 +1,6 @@
 //! Edge-case and cross-language BDD tests for Halstead analysis.
 
+use anyhow::Context;
 use std::path::PathBuf;
 
 use crate::halstead::{
@@ -123,25 +124,26 @@ fn outer() {
 // ── Scenario: Operator counting precision ───────────────────────────
 
 #[test]
-fn given_repeated_distinct_operators_when_tokenized_then_counts_are_exact() {
+fn given_repeated_distinct_operators_when_tokenized_then_counts_are_exact() -> anyhow::Result<()> {
     // 3 distinct operators: let, =, + (let appears 3x, = appears 3x, + appears 2x)
     let code = "let a = 1\nlet b = 2\nlet c = a + b";
     let counts = tokenize_for_halstead(code, "rust");
-    assert_eq!(*counts.operators.get("let").unwrap(), 3);
-    assert_eq!(*counts.operators.get("=").unwrap(), 3);
-    assert_eq!(*counts.operators.get("+").unwrap(), 1);
+    assert_eq!(*counts.operators.get("let").context("missing let")?, 3);
+    assert_eq!(*counts.operators.get("=").context("missing =")?, 3);
+    assert_eq!(*counts.operators.get("+").context("missing +")?, 1);
     assert_eq!(counts.operators.len(), 3, "exactly 3 distinct operators");
     assert_eq!(counts.total_operators, 7);
+    Ok(())
 }
 
 // ── Scenario: per-file byte limit in build_halstead_report ──────────
 
 #[test]
-fn given_small_per_file_limit_when_building_report_then_file_is_truncated() {
-    let dir = tempfile::tempdir().unwrap();
+fn given_small_per_file_limit_when_building_report_then_file_is_truncated() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     // Write a file with operators beyond the first 10 bytes
     let code = "fn long_function_name_here() { let x = 1 + 2 + 3 + 4; }";
-    std::fs::write(dir.path().join("f.rs"), code).unwrap();
+    std::fs::write(dir.path().join("f.rs"), code)?;
 
     let export = make_export(vec![make_row("f.rs", "Rust")]);
     let files = vec![PathBuf::from("f.rs")];
@@ -152,11 +154,20 @@ fn given_small_per_file_limit_when_building_report_then_file_is_truncated() {
     };
     let full = no_limits();
 
-    let tight_m = build_halstead_report(dir.path(), &files, &export, &tight).unwrap();
-    let full_m = build_halstead_report(dir.path(), &files, &export, &full).unwrap();
+    let tight_m = build_halstead_report(dir.path(), &files, &export, &tight)?;
+    let full_m = build_halstead_report(dir.path(), &files, &export, &full)?;
 
-    // Tight limit reads fewer bytes → fewer or equal operators
-    assert!(tight_m.total_operators <= full_m.total_operators);
+    // The ten-byte prefix is "fn long_fu".
+    assert_eq!(
+        (
+            tight_m.total_operators,
+            tight_m.total_operands,
+            tight_m.length
+        ),
+        (1, 1, 2)
+    );
+    assert!(tight_m.total_operators < full_m.total_operators);
+    Ok(())
 }
 
 // ── Scenario: round_f64 boundary values ─────────────────────────────
@@ -195,16 +206,16 @@ fn given_ruby_operators_when_compared_to_rust_then_different_sets() {
 // ── Scenario: build_halstead_report determinism ─────────────────────
 
 #[test]
-fn given_same_files_when_report_built_twice_then_identical_metrics() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.rs"), "fn main() { let x = 1 + 2; }").unwrap();
-    std::fs::write(dir.path().join("b.py"), "def f(x):\n    return x + 1\n").unwrap();
+fn given_same_files_when_report_built_twice_then_identical_metrics() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.rs"), "fn main() { let x = 1 + 2; }")?;
+    std::fs::write(dir.path().join("b.py"), "def f(x):\n    return x + 1\n")?;
 
     let export = make_export(vec![make_row("a.rs", "Rust"), make_row("b.py", "Python")]);
     let files = vec![PathBuf::from("a.rs"), PathBuf::from("b.py")];
 
-    let m1 = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
-    let m2 = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
+    let m1 = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
+    let m2 = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
 
     assert_eq!(m1.distinct_operators, m2.distinct_operators);
     assert_eq!(m1.distinct_operands, m2.distinct_operands);
@@ -215,4 +226,5 @@ fn given_same_files_when_report_built_twice_then_identical_metrics() {
     assert!((m1.volume - m2.volume).abs() < f64::EPSILON);
     assert!((m1.difficulty - m2.difficulty).abs() < f64::EPSILON);
     assert!((m1.effort - m2.effort).abs() < f64::EPSILON);
+    Ok(())
 }
