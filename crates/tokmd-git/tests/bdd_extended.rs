@@ -7,6 +7,7 @@
 
 mod support;
 
+use anyhow::Context;
 use std::path::{Path, PathBuf};
 use support::git_in;
 
@@ -78,12 +79,12 @@ fn make_repo(suffix: &str) -> Option<TempGitRepo> {
     Some(TempGitRepo { path: dir })
 }
 
-fn head_sha(dir: &Path) -> String {
+fn head_sha(dir: &Path) -> anyhow::Result<String> {
     let o = git_in(dir)
         .args(["rev-parse", "HEAD"])
         .output()
-        .expect("rev-parse");
-    String::from_utf8_lossy(&o.stdout).trim().to_string()
+        .context("rev-parse")?;
+    Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
 // ============================================================================
@@ -284,8 +285,8 @@ fn test_given_range_format_with_empty_refs_then_just_dots() {
 // ============================================================================
 
 #[test]
-fn test_given_non_git_dir_when_repo_root_called_then_not_the_dir_itself() {
-    let tmp = tempfile::tempdir().unwrap();
+fn test_given_non_git_dir_when_repo_root_called_then_not_the_dir_itself() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let result = repo_root(tmp.path());
     // The temp dir is not a git repo; if repo_root returns Some, it's a parent repo
     if let Some(root) = result {
@@ -295,6 +296,7 @@ fn test_given_non_git_dir_when_repo_root_called_then_not_the_dir_itself() {
             "temp dir should not be identified as a repo root"
         );
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -302,21 +304,24 @@ fn test_given_non_git_dir_when_repo_root_called_then_not_the_dir_itself() {
 // ============================================================================
 
 #[test]
-fn test_given_fresh_repo_when_rev_exists_head_then_true() {
-    let repo = make_repo("rev-head").expect("repo");
+fn test_given_fresh_repo_when_rev_exists_head_then_true() -> anyhow::Result<()> {
+    let repo = make_repo("rev-head").context("repo")?;
     assert!(rev_exists(&repo.path, "HEAD"));
+    Ok(())
 }
 
 #[test]
-fn test_given_fresh_repo_when_rev_exists_nonsense_then_false() {
-    let repo = make_repo("rev-nonsense").expect("repo");
+fn test_given_fresh_repo_when_rev_exists_nonsense_then_false() -> anyhow::Result<()> {
+    let repo = make_repo("rev-nonsense").context("repo")?;
     assert!(!rev_exists(&repo.path, "this-branch-does-not-exist-at-all"));
+    Ok(())
 }
 
 #[test]
-fn test_given_non_git_dir_when_rev_exists_then_false() {
-    let tmp = tempfile::tempdir().unwrap();
+fn test_given_non_git_dir_when_rev_exists_then_false() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     assert!(!rev_exists(tmp.path(), "HEAD"));
+    Ok(())
 }
 
 // ============================================================================
@@ -324,19 +329,21 @@ fn test_given_non_git_dir_when_rev_exists_then_false() {
 // ============================================================================
 
 #[test]
-fn test_given_explicit_non_main_ref_when_missing_then_returns_none() {
-    let repo = make_repo("resolve-custom").expect("repo");
+fn test_given_explicit_non_main_ref_when_missing_then_returns_none() -> anyhow::Result<()> {
+    let repo = make_repo("resolve-custom").context("repo")?;
     // Requesting a non-"main" ref that doesn't exist should return None
     // without attempting fallback
     let result = resolve_base_ref(&repo.path, "custom-branch-xyz");
     assert_eq!(result, None);
+    Ok(())
 }
 
 #[test]
-fn test_given_head_as_ref_when_resolve_base_ref_then_returns_head() {
-    let repo = make_repo("resolve-head").expect("repo");
+fn test_given_head_as_ref_when_resolve_base_ref_then_returns_head() -> anyhow::Result<()> {
+    let repo = make_repo("resolve-head").context("repo")?;
     let result = resolve_base_ref(&repo.path, "HEAD");
     assert_eq!(result, Some("HEAD".to_string()));
+    Ok(())
 }
 
 // ============================================================================
@@ -344,21 +351,21 @@ fn test_given_head_as_ref_when_resolve_base_ref_then_returns_head() {
 // ============================================================================
 
 #[test]
-fn test_given_repeated_edits_when_history_collected_then_all_commits_present() {
-    let repo = make_repo("repeated-edits").expect("repo");
-    let root = repo_root(&repo.path).unwrap();
+fn test_given_repeated_edits_when_history_collected_then_all_commits_present() -> anyhow::Result<()>
+{
+    let repo = make_repo("repeated-edits").context("repo")?;
+    let root = repo_root(&repo.path).context("repo root")?;
 
     // Modify the same file 3 more times (on top of seed commit)
     for i in 1..=3 {
-        std::fs::write(repo.path.join("seed.txt"), format!("edit {i}")).unwrap();
-        git_in(&repo.path).args(["add", "."]).output().unwrap();
+        std::fs::write(repo.path.join("seed.txt"), format!("edit {i}"))?;
+        git_in(&repo.path).args(["add", "."]).output()?;
         git_in(&repo.path)
             .args(["commit", "-m", &format!("edit {i}")])
-            .output()
-            .unwrap();
+            .output()?;
     }
 
-    let commits = collect_history(&root, None, None).unwrap();
+    let commits = collect_history(&root, None, None)?;
     // 1 seed + 3 edits = 4 commits
     assert_eq!(commits.len(), 4);
 
@@ -371,6 +378,7 @@ fn test_given_repeated_edits_when_history_collected_then_all_commits_present() {
             c.files
         );
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -378,23 +386,24 @@ fn test_given_repeated_edits_when_history_collected_then_all_commits_present() {
 // ============================================================================
 
 #[test]
-fn test_given_commit_with_two_files_when_history_collected_then_both_listed() {
-    let repo = make_repo("two-files").expect("repo");
-    let root = repo_root(&repo.path).unwrap();
+fn test_given_commit_with_two_files_when_history_collected_then_both_listed() -> anyhow::Result<()>
+{
+    let repo = make_repo("two-files").context("repo")?;
+    let root = repo_root(&repo.path).context("repo root")?;
 
-    std::fs::write(repo.path.join("alpha.txt"), "a").unwrap();
-    std::fs::write(repo.path.join("beta.txt"), "b").unwrap();
-    git_in(&repo.path).args(["add", "."]).output().unwrap();
+    std::fs::write(repo.path.join("alpha.txt"), "a")?;
+    std::fs::write(repo.path.join("beta.txt"), "b")?;
+    git_in(&repo.path).args(["add", "."]).output()?;
     git_in(&repo.path)
         .args(["commit", "-m", "add two files"])
-        .output()
-        .unwrap();
+        .output()?;
 
-    let commits = collect_history(&root, None, None).unwrap();
-    let latest = &commits[0];
+    let commits = collect_history(&root, None, None)?;
+    let latest = commits.first().context("expected latest commit")?;
     assert_eq!(latest.subject, "add two files");
     assert!(latest.files.contains(&"alpha.txt".to_string()));
     assert!(latest.files.contains(&"beta.txt".to_string()));
+    Ok(())
 }
 
 // ============================================================================
@@ -402,21 +411,21 @@ fn test_given_commit_with_two_files_when_history_collected_then_both_listed() {
 // ============================================================================
 
 #[test]
-fn test_given_multi_commit_repo_when_max_commits_one_then_one_returned() {
-    let repo = make_repo("max-one").expect("repo");
-    let root = repo_root(&repo.path).unwrap();
+fn test_given_multi_commit_repo_when_max_commits_one_then_one_returned() -> anyhow::Result<()> {
+    let repo = make_repo("max-one").context("repo")?;
+    let root = repo_root(&repo.path).context("repo root")?;
 
     // Add a second commit
-    std::fs::write(repo.path.join("extra.txt"), "x").unwrap();
-    git_in(&repo.path).args(["add", "."]).output().unwrap();
+    std::fs::write(repo.path.join("extra.txt"), "x")?;
+    git_in(&repo.path).args(["add", "."]).output()?;
     git_in(&repo.path)
         .args(["commit", "-m", "second"])
-        .output()
-        .unwrap();
+        .output()?;
 
-    let commits = collect_history(&root, Some(1), None).unwrap();
+    let commits = collect_history(&root, Some(1), None)?;
     assert_eq!(commits.len(), 1);
     assert_eq!(commits[0].subject, "second");
+    Ok(())
 }
 
 // ============================================================================
@@ -424,27 +433,23 @@ fn test_given_multi_commit_repo_when_max_commits_one_then_one_returned() {
 // ============================================================================
 
 #[test]
-fn test_given_only_deletion_when_get_added_lines_then_empty_map() {
-    let repo = make_repo("delete-only").expect("repo");
-    let base = head_sha(&repo.path);
+fn test_given_only_deletion_when_get_added_lines_then_empty_map() -> anyhow::Result<()> {
+    let repo = make_repo("delete-only").context("repo")?;
+    let base = head_sha(&repo.path)?;
 
     // Delete the seed file
-    git_in(&repo.path)
-        .args(["rm", "seed.txt"])
-        .output()
-        .unwrap();
+    git_in(&repo.path).args(["rm", "seed.txt"]).output()?;
     git_in(&repo.path)
         .args(["commit", "-m", "delete seed"])
-        .output()
-        .unwrap();
-    let head = head_sha(&repo.path);
+        .output()?;
+    let head = head_sha(&repo.path)?;
 
-    let result =
-        tokmd_git::get_added_lines(&repo.path, &base, &head, GitRangeMode::TwoDot).unwrap();
+    let result = tokmd_git::get_added_lines(&repo.path, &base, &head, GitRangeMode::TwoDot)?;
     assert!(
         result.is_empty(),
         "deletion-only diff should have no added lines"
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -452,35 +457,29 @@ fn test_given_only_deletion_when_get_added_lines_then_empty_map() {
 // ============================================================================
 
 #[test]
-fn test_given_new_multiline_file_when_get_added_lines_then_all_lines() {
-    let repo = make_repo("multiline-new").expect("repo");
-    let base = head_sha(&repo.path);
+fn test_given_new_multiline_file_when_get_added_lines_then_all_lines() -> anyhow::Result<()> {
+    let repo = make_repo("multiline-new").context("repo")?;
+    let base = head_sha(&repo.path)?;
 
     std::fs::write(
         repo.path.join("multi.txt"),
         "line1\nline2\nline3\nline4\nline5\n",
-    )
-    .unwrap();
-    git_in(&repo.path)
-        .args(["add", "multi.txt"])
-        .output()
-        .unwrap();
+    )?;
+    git_in(&repo.path).args(["add", "multi.txt"]).output()?;
     git_in(&repo.path)
         .args(["commit", "-m", "add multi.txt"])
-        .output()
-        .unwrap();
-    let head = head_sha(&repo.path);
+        .output()?;
+    let head = head_sha(&repo.path)?;
 
-    let result =
-        tokmd_git::get_added_lines(&repo.path, &base, &head, GitRangeMode::TwoDot).unwrap();
+    let result = tokmd_git::get_added_lines(&repo.path, &base, &head, GitRangeMode::TwoDot)?;
     let key = PathBuf::from("multi.txt");
-    assert!(result.contains_key(&key));
-    let lines = &result[&key];
+    let lines = result.get(&key).context("expected multi.txt in result")?;
     // All 5 lines should be present
     for i in 1..=5 {
         assert!(lines.contains(&i), "should contain line {i}");
     }
     assert_eq!(lines.len(), 5);
+    Ok(())
 }
 
 // ============================================================================
@@ -488,12 +487,13 @@ fn test_given_new_multiline_file_when_get_added_lines_then_all_lines() {
 // ============================================================================
 
 #[test]
-fn test_given_same_ref_when_get_added_lines_then_empty() {
-    let repo = make_repo("same-ref").expect("repo");
-    let sha = head_sha(&repo.path);
+fn test_given_same_ref_when_get_added_lines_then_empty() -> anyhow::Result<()> {
+    let repo = make_repo("same-ref").context("repo")?;
+    let sha = head_sha(&repo.path)?;
 
-    let result = tokmd_git::get_added_lines(&repo.path, &sha, &sha, GitRangeMode::TwoDot).unwrap();
+    let result = tokmd_git::get_added_lines(&repo.path, &sha, &sha, GitRangeMode::TwoDot)?;
     assert!(result.is_empty());
+    Ok(())
 }
 
 // ============================================================================
@@ -538,14 +538,15 @@ fn test_given_range_mode_when_cloned_then_equal() {
 // ============================================================================
 
 #[test]
-fn test_given_repo_with_known_author_when_history_collected_then_all_match() {
-    let repo = make_repo("author-check").expect("repo");
-    let root = repo_root(&repo.path).unwrap();
+fn test_given_repo_with_known_author_when_history_collected_then_all_match() -> anyhow::Result<()> {
+    let repo = make_repo("author-check").context("repo")?;
+    let root = repo_root(&repo.path).context("repo root")?;
 
-    let commits = collect_history(&root, None, None).unwrap();
+    let commits = collect_history(&root, None, None)?;
     for c in &commits {
         assert_eq!(c.author, "ext@test.com");
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -553,12 +554,13 @@ fn test_given_repo_with_known_author_when_history_collected_then_all_match() {
 // ============================================================================
 
 #[test]
-fn test_given_any_repo_when_history_collected_then_timestamps_positive() {
-    let repo = make_repo("ts-positive").expect("repo");
-    let root = repo_root(&repo.path).unwrap();
+fn test_given_any_repo_when_history_collected_then_timestamps_positive() -> anyhow::Result<()> {
+    let repo = make_repo("ts-positive").context("repo")?;
+    let root = repo_root(&repo.path).context("repo root")?;
 
-    let commits = collect_history(&root, None, None).unwrap();
+    let commits = collect_history(&root, None, None)?;
     for c in &commits {
         assert!(c.timestamp > 0, "timestamp should be positive");
     }
+    Ok(())
 }
