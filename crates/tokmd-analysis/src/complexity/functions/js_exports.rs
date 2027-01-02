@@ -573,3 +573,13 @@ fn a_jsx_assertion_does_not_change_the_next_callback() {
         check("TSX", &source, &[("Page", 1, 1), ("keep", 2, 2)]);
     }
 }
+
+#[test]
+fn contextual_names_can_be_bare_jsx_callback_parameters() {
+    for parameter in ["as", "satisfies", "async as", "satisfies /* name */"] {
+        let source = format!(
+            "export function Page() {{ return <Box render={{{parameter} => {{ return log(), <b>(UTC): https://example.org</b>; }}}} />; }}\nfunction keep() {{}}"
+        );
+        check("TSX", &source, &[("Page", 1, 1), ("keep", 2, 2)]);
+    }
+}

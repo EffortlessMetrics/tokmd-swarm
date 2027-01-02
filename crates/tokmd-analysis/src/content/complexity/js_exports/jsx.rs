@@ -5,6 +5,7 @@ pub(super) struct Markup {
     typescript: bool,
     member_start: bool,
     block_next: bool,
+    after_contextual_name: bool,
     groups: Vec<Group>,
     stack: Vec<Part>,
 }
@@ -28,6 +29,7 @@ impl Markup {
             typescript: language == "tsx",
             member_start: false,
             block_next: false,
+            after_contextual_name: false,
             groups: Vec::new(),
             stack: Vec::new(),
         })
@@ -57,10 +59,14 @@ impl Markup {
         if let Some(Group::JsxExpression { assertion }) = self.groups.last_mut() {
             match token {
                 b"as" | b"satisfies" => *assertion = true,
+                // An arrow immediately after either word makes it a
+                // parameter name. Comments between tokens are allowed.
+                b"=>" if self.after_contextual_name => *assertion = false,
                 b"?" | b":" | b"," | b";" => *assertion = false,
                 _ => {}
             }
         }
+        self.after_contextual_name = matches!(token, b"as" | b"satisfies");
         // A direct JSX callback starts a statement block. A nested arrow
         // in its parameter type may instead return an object type.
         self.block_next = matches!(token, b")" | b"do" | b"else" | b"try" | b"finally")
