@@ -1,0 +1,3 @@
+component: Release
+kind: fixed
+body: "Route stable GHCR and Action alias promotion through one protected, globally serialized dispatch that verifies finalized release evidence, exact digests and forward-only updates."
