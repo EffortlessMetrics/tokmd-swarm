@@ -359,7 +359,7 @@ fn ratchet_zero_baseline_same_value_passes() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn policy_from_toml_string() {
+fn policy_from_toml_string() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 fail_fast = true
 allow_missing = true
@@ -378,16 +378,17 @@ op = "gte"
 value = 0.1
 level = "warn"
 "#;
-    let p = PolicyConfig::from_toml(toml).unwrap();
+    let p = PolicyConfig::from_toml(toml)?;
     assert!(p.fail_fast);
     assert!(p.allow_missing);
     assert_eq!(p.rules.len(), 2);
     assert_eq!(p.rules[0].op, RuleOperator::Lte);
     assert_eq!(p.rules[1].level, RuleLevel::Warn);
+    Ok(())
 }
 
 #[test]
-fn policy_from_file_roundtrip() {
+fn policy_from_file_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 [[rules]]
 name = "file_check"
@@ -395,14 +396,15 @@ pointer = "/files"
 op = "gt"
 value = 0
 "#;
-    let mut tmp = tempfile::NamedTempFile::new().unwrap();
-    tmp.write_all(toml.as_bytes()).unwrap();
-    tmp.flush().unwrap();
+    let mut tmp = tempfile::NamedTempFile::new()?;
+    tmp.write_all(toml.as_bytes())?;
+    tmp.flush()?;
 
-    let p = PolicyConfig::from_file(tmp.path()).unwrap();
+    let p = PolicyConfig::from_file(tmp.path())?;
     assert_eq!(p.rules.len(), 1);
     assert_eq!(p.rules[0].name, "file_check");
     assert_eq!(p.rules[0].op, RuleOperator::Gt);
+    Ok(())
 }
 
 #[test]
@@ -418,7 +420,7 @@ fn policy_from_toml_invalid_syntax_errors() {
 }
 
 #[test]
-fn ratchet_config_from_toml_string() {
+fn ratchet_config_from_toml_string() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 fail_fast = false
 allow_missing_baseline = true
@@ -430,11 +432,12 @@ max_increase_pct = 15.0
 level = "error"
 description = "Complexity cap"
 "#;
-    let c = RatchetConfig::from_toml(toml).unwrap();
+    let c = RatchetConfig::from_toml(toml)?;
     assert!(!c.fail_fast);
     assert!(c.allow_missing_baseline);
     assert!(!c.allow_missing_current);
     assert_eq!(c.rules[0].description.as_deref(), Some("Complexity cap"));
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -509,32 +512,34 @@ fn gate_result_from_empty_rules() {
 }
 
 #[test]
-fn gate_result_serializes_to_json() {
+fn gate_result_serializes_to_json() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = json!({"v": 10});
     let p = policy(vec![rule("check", "/v", RuleOperator::Lte, json!(100))]);
     let result = evaluate_policy(&receipt, &p);
-    let json_str = serde_json::to_string(&result).unwrap();
-    let parsed: Value = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&result)?;
+    let parsed: Value = serde_json::from_str(&json_str)?;
     assert_eq!(parsed["passed"], json!(true));
     assert!(parsed["rule_results"].is_array());
     assert!(parsed["errors"].is_number());
     assert!(parsed["warnings"].is_number());
+    Ok(())
 }
 
 #[test]
-fn rule_result_contains_actual_and_expected() {
+fn rule_result_contains_actual_and_expected() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = json!({"v": 50});
     let p = policy(vec![rule("check", "/v", RuleOperator::Gt, json!(100))]);
     let result = evaluate_policy(&receipt, &p);
-    let rr = &result.rule_results[0];
+    let rr = result.rule_results.first().ok_or("expected rule result")?;
     assert!(!rr.passed);
     assert_eq!(rr.actual, Some(json!(50)));
     assert!(rr.expected.contains("/v"));
     assert!(rr.expected.contains(">"));
+    Ok(())
 }
 
 #[test]
-fn ratchet_result_serializes_to_json() {
+fn ratchet_result_serializes_to_json() -> Result<(), Box<dyn std::error::Error>> {
     let baseline = json!({"x": 10.0});
     let current = json!({"x": 11.0});
     let config = RatchetConfig {
@@ -544,10 +549,11 @@ fn ratchet_result_serializes_to_json() {
         allow_missing_current: false,
     };
     let result = evaluate_ratchet_policy(&config, &baseline, &current);
-    let json_str = serde_json::to_string(&result).unwrap();
-    let parsed: Value = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&result)?;
+    let parsed: Value = serde_json::from_str(&json_str)?;
     assert_eq!(parsed["passed"], json!(true));
     assert!(parsed["ratchet_results"].is_array());
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -555,7 +561,7 @@ fn ratchet_result_serializes_to_json() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn missing_pointer_strict_fails_rule() {
+fn missing_pointer_strict_fails_rule() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = json!({"a": 1});
     let p = policy(vec![rule(
         "check",
@@ -565,9 +571,15 @@ fn missing_pointer_strict_fails_rule() {
     )]);
     let result = evaluate_policy(&receipt, &p);
     assert!(!result.passed);
-    let rr = &result.rule_results[0];
+    let rr = result.rule_results.first().ok_or("expected rule result")?;
     assert!(!rr.passed);
-    assert!(rr.message.as_ref().unwrap().contains("not found"));
+    assert!(
+        rr.message
+            .as_deref()
+            .ok_or("expected error message")?
+            .contains("not found")
+    );
+    Ok(())
 }
 
 #[test]
@@ -613,13 +625,14 @@ fn negate_exists_means_should_not_exist() {
 }
 
 #[test]
-fn custom_failure_message_propagated() {
+fn custom_failure_message_propagated() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = json!({"v": 999});
     let mut r = rule("check", "/v", RuleOperator::Lte, json!(100));
     r.message = Some("Value exceeds budget!".into());
     let result = evaluate_policy(&receipt, &policy(vec![r]));
-    let rr = &result.rule_results[0];
+    let rr = result.rule_results.first().ok_or("expected rule result")?;
     assert_eq!(rr.message.as_deref(), Some("Value exceeds budget!"));
+    Ok(())
 }
 
 #[test]

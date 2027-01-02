@@ -196,7 +196,7 @@ mod tests {
 
     // ── evaluate_ratchet (strict wrapper) ──────────────────────────────
     #[test]
-    fn passes_when_current_is_within_max_increase() {
+    fn passes_when_current_is_within_max_increase() -> Result<(), Box<dyn std::error::Error>> {
         let rule = make_rule("/metric", Some(10.0), None);
         let baseline = json!({"metric": 100.0});
         let current = json!({"metric": 105.0}); // 5% increase
@@ -205,8 +205,9 @@ mod tests {
         assert!(result.passed);
         assert_eq!(result.baseline_value, Some(100.0));
         assert_eq!(result.current_value, 105.0);
-        let pct = result.change_pct.expect("change_pct should be set");
+        let pct = result.change_pct.ok_or("change_pct should be set")?;
         assert!((pct - 5.0).abs() < 1e-9);
+        Ok(())
     }
 
     #[test]
@@ -361,15 +362,16 @@ mod tests {
     }
 
     #[test]
-    fn negative_change_is_reported_and_passes() {
+    fn negative_change_is_reported_and_passes() -> Result<(), Box<dyn std::error::Error>> {
         let rule = make_rule("/metric", Some(10.0), None);
         let baseline = json!({"metric": 100.0});
         let current = json!({"metric": 80.0});
 
         let result = evaluate_ratchet(&rule, &baseline, &current);
         assert!(result.passed);
-        let pct = result.change_pct.expect("change_pct");
+        let pct = result.change_pct.ok_or("expected change_pct")?;
         assert!(pct < 0.0, "expected negative change_pct, got {pct}");
+        Ok(())
     }
 
     #[test]

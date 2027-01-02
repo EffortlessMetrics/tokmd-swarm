@@ -116,11 +116,12 @@ fn numeric_comparison_on_array_value_fails() {
 // ── Empty policy ─────────────────────────────────────────────────────
 
 #[test]
-fn empty_toml_string_parses_to_default() {
-    let policy = PolicyConfig::from_toml("").unwrap();
+fn empty_toml_string_parses_to_default() -> Result<(), Box<dyn std::error::Error>> {
+    let policy = PolicyConfig::from_toml("")?;
     assert!(policy.rules.is_empty());
     assert!(!policy.fail_fast);
     assert!(!policy.allow_missing);
+    Ok(())
 }
 
 #[test]

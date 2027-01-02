@@ -41,15 +41,16 @@ mod tests {
     }
 
     #[test]
-    fn test_ratchet_acceptable_increase() {
+    fn test_ratchet_acceptable_increase() -> Result<(), Box<dyn std::error::Error>> {
         let baseline = json!({"complexity": {"avg": 10.0}});
         let current = json!({"complexity": {"avg": 10.5}}); // 5% increase
         let rule = make_rule("/complexity/avg", Some(10.0), None);
 
         let result = evaluate_ratchet(&rule, &baseline, &current);
         assert!(result.passed);
-        let pct = result.change_pct.unwrap();
+        let pct = result.change_pct.ok_or("expected change_pct")?;
         assert!((pct - 5.0).abs() < 0.01);
+        Ok(())
     }
 
     #[test]
@@ -363,7 +364,7 @@ mod tests {
     }
 
     #[test]
-    fn test_ratchet_config_from_toml() {
+    fn test_ratchet_config_from_toml() -> Result<(), Box<dyn std::error::Error>> {
         let toml = r#"
 fail_fast = true
 allow_missing_baseline = true
@@ -380,13 +381,14 @@ max_value = 500000
 level = "warn"
 "#;
 
-        let config = RatchetConfig::from_toml(toml).unwrap();
+        let config = RatchetConfig::from_toml(toml)?;
         assert!(config.fail_fast);
         assert!(config.allow_missing_baseline);
         assert_eq!(config.rules.len(), 2);
         assert_eq!(config.rules[0].pointer, "/complexity/avg");
         assert_eq!(config.rules[0].max_increase_pct, Some(10.0));
         assert_eq!(config.rules[1].max_value, Some(500000.0));
+        Ok(())
     }
 
     #[test]
