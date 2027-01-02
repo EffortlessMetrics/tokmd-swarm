@@ -9,7 +9,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -28,7 +28,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -47,7 +47,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -66,7 +66,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -85,7 +85,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -104,7 +104,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -123,7 +123,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -142,7 +142,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -161,7 +161,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -180,7 +180,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -199,7 +199,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -218,7 +218,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -237,7 +237,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -256,7 +256,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -275,7 +275,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -294,7 +294,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -313,7 +313,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -332,7 +332,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -351,7 +351,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -370,7 +370,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -389,7 +389,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -408,7 +408,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -427,7 +427,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -446,7 +446,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -465,7 +465,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -484,7 +484,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -503,7 +503,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -522,7 +522,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -541,7 +541,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -560,7 +560,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -579,7 +579,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -598,7 +598,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -617,7 +617,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -636,7 +636,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -655,7 +655,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -674,7 +674,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -693,7 +693,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -712,7 +712,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -731,7 +731,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -750,7 +750,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -769,7 +769,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -788,7 +788,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -807,7 +807,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -826,7 +826,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -845,7 +845,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -864,7 +864,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -883,7 +883,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -902,7 +902,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -921,7 +921,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -940,7 +940,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -959,7 +959,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -978,7 +978,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -997,7 +997,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1016,7 +1016,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1035,7 +1035,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1054,7 +1054,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1073,7 +1073,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1092,7 +1092,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1111,7 +1111,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1130,7 +1130,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1149,7 +1149,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1168,7 +1168,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1187,7 +1187,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1206,7 +1206,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1225,7 +1225,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1244,7 +1244,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1263,7 +1263,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1282,7 +1282,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1301,7 +1301,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1320,7 +1320,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1339,7 +1339,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1358,7 +1358,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1377,7 +1377,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1396,7 +1396,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1415,7 +1415,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1434,7 +1434,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1453,7 +1453,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1472,7 +1472,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1491,7 +1491,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1510,7 +1510,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1529,7 +1529,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1548,7 +1548,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1567,7 +1567,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1586,7 +1586,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1605,7 +1605,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1624,7 +1624,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1643,7 +1643,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1662,7 +1662,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1681,7 +1681,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1700,7 +1700,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1719,7 +1719,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1738,7 +1738,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1757,7 +1757,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1776,7 +1776,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1795,7 +1795,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1814,7 +1814,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1833,7 +1833,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1852,7 +1852,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1871,7 +1871,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1890,7 +1890,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1909,7 +1909,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1928,7 +1928,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1947,7 +1947,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1966,7 +1966,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -1985,7 +1985,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2004,7 +2004,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2023,7 +2023,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2042,7 +2042,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2061,7 +2061,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2080,7 +2080,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2099,7 +2099,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2118,7 +2118,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2137,7 +2137,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2156,7 +2156,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2175,7 +2175,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2194,7 +2194,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2213,7 +2213,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2232,7 +2232,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2251,7 +2251,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2270,7 +2270,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2289,7 +2289,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2308,7 +2308,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2327,7 +2327,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2346,7 +2346,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2365,7 +2365,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2384,7 +2384,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2403,7 +2403,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2422,7 +2422,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2441,7 +2441,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2460,7 +2460,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2479,7 +2479,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2498,7 +2498,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2517,7 +2517,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2536,7 +2536,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2555,7 +2555,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2574,7 +2574,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2593,7 +2593,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2612,7 +2612,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2631,7 +2631,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2650,7 +2650,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2669,7 +2669,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2688,7 +2688,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2707,7 +2707,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2726,7 +2726,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2745,7 +2745,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2764,7 +2764,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2783,7 +2783,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2802,7 +2802,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2821,7 +2821,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2840,7 +2840,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2859,7 +2859,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2878,7 +2878,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2897,7 +2897,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2916,7 +2916,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2935,7 +2935,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2954,7 +2954,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2973,7 +2973,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -2992,7 +2992,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3011,7 +3011,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3030,7 +3030,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3049,7 +3049,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3068,7 +3068,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3087,7 +3087,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3106,7 +3106,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3125,7 +3125,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3144,7 +3144,7 @@ family = "element_indexing"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "indexing"
@@ -3163,7 +3163,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3182,7 +3182,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3201,7 +3201,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3220,7 +3220,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3239,7 +3239,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3258,7 +3258,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3277,7 +3277,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3296,7 +3296,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3315,7 +3315,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3334,7 +3334,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3353,7 +3353,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3372,7 +3372,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3391,7 +3391,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3410,7 +3410,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3429,7 +3429,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3448,7 +3448,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3467,7 +3467,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3486,7 +3486,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3505,7 +3505,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3524,7 +3524,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3543,7 +3543,7 @@ family = "element_indexing"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "indexing"
@@ -3562,7 +3562,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3581,7 +3581,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3600,7 +3600,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3619,7 +3619,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3638,7 +3638,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3657,7 +3657,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3676,7 +3676,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3695,7 +3695,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3714,7 +3714,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3733,7 +3733,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3752,7 +3752,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3771,7 +3771,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3790,7 +3790,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3809,7 +3809,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3828,7 +3828,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3847,7 +3847,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3866,7 +3866,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3885,7 +3885,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3904,7 +3904,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3923,7 +3923,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3942,7 +3942,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3961,7 +3961,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3980,7 +3980,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -3999,7 +3999,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4018,7 +4018,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4037,7 +4037,7 @@ family = "element_indexing"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "indexing"
@@ -4056,7 +4056,7 @@ family = "element_indexing"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "indexing"
@@ -4075,7 +4075,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4094,7 +4094,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4113,7 +4113,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4132,7 +4132,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4151,7 +4151,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4170,7 +4170,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4189,7 +4189,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4208,7 +4208,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4227,7 +4227,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4246,7 +4246,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4265,7 +4265,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4284,7 +4284,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4303,7 +4303,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4322,7 +4322,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4341,7 +4341,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4360,7 +4360,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4379,7 +4379,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4398,7 +4398,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4417,7 +4417,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4436,7 +4436,7 @@ family = "element_indexing"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "indexing"
@@ -4455,7 +4455,7 @@ family = "element_indexing"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "indexing"
@@ -4474,7 +4474,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4493,7 +4493,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4512,7 +4512,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4531,7 +4531,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4550,7 +4550,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4569,7 +4569,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4588,7 +4588,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4607,7 +4607,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4626,7 +4626,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4645,7 +4645,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4664,7 +4664,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4683,7 +4683,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4702,7 +4702,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4721,7 +4721,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4740,7 +4740,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4759,7 +4759,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4778,7 +4778,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4797,7 +4797,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4816,7 +4816,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4835,7 +4835,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4854,7 +4854,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4873,7 +4873,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4892,7 +4892,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4911,7 +4911,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4930,7 +4930,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4949,7 +4949,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4968,7 +4968,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -4987,7 +4987,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -5006,7 +5006,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -5025,7 +5025,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -5044,7 +5044,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -5063,7 +5063,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -5082,7 +5082,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -5101,7 +5101,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -5120,7 +5120,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -5139,7 +5139,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -5158,7 +5158,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -5177,7 +5177,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -5196,7 +5196,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-analysis-types"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"

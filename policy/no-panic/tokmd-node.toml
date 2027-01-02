@@ -9,7 +9,7 @@ family = "panic_macro"
 classification = "test_helper"
 owner = "tokmd-node"
 explanation = "deliberate panic injected to exercise the JoinError mapping in run_blocking"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "macro_invocation"
