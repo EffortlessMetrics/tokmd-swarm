@@ -19,24 +19,17 @@ use super::{SelectResult, write_bundle_output};
 ///
 /// Streams bundle.txt directly to avoid memory blowup and returns the total
 /// bytes of bundle.txt (the main output).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "policy:clippy-0002 bundle directory writer threads manifest fields at one boundary"
-)]
 pub(crate) fn write_bundle_directory(
     dir: &Path,
     args: &cli::CliContextArgs,
     sources: &super::SourcePaths<'_>,
-    budget: usize,
-    used_tokens: usize,
-    utilization: f64,
-    force: bool,
+    usage: super::BudgetSummary,
     excluded_paths: &[ContextExcludedPath],
     excluded_patterns: &[String],
     select_result: &SelectResult,
 ) -> Result<usize> {
     let selected = &select_result.selected;
-    let generation = crate::bundle_generation::Generation::begin(dir, force)?;
+    let generation = crate::bundle_generation::Generation::begin(dir, args.force)?;
     let stage = generation.path();
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -54,9 +47,9 @@ pub(crate) fn write_bundle_directory(
         generated_at_ms: now_ms,
         tool: ToolInfo::current(),
         mode: "context".to_string(),
-        budget_tokens: budget,
-        used_tokens,
-        utilization_pct: utilization,
+        budget_tokens: usage.budget,
+        used_tokens: usage.used_tokens,
+        utilization_pct: usage.utilization,
         strategy: format!("{:?}", args.strategy).to_lowercase(),
         rank_by: format!("{:?}", args.rank_by).to_lowercase(),
         file_count: selected.len(),
@@ -141,9 +134,9 @@ pub(crate) fn write_bundle_directory(
         generated_at_ms: now_ms,
         tool: ToolInfo::current(),
         mode: "context_bundle".to_string(),
-        budget_tokens: budget,
-        used_tokens,
-        utilization_pct: utilization,
+        budget_tokens: usage.budget,
+        used_tokens: usage.used_tokens,
+        utilization_pct: usage.utilization,
         strategy: format!("{:?}", args.strategy).to_lowercase(),
         rank_by: format!("{:?}", args.rank_by).to_lowercase(),
         file_count: selected.len(),

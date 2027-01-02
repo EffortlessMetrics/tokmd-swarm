@@ -66,16 +66,10 @@ pub(crate) fn write_to_destination(
 }
 
 /// Append a context JSONL log record.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "policy:clippy-0001 context log record captures receipt metadata in one append call"
-)]
 pub(crate) fn append_context_log_record(
     path: &Path,
     args: &cli::CliContextArgs,
-    budget: usize,
-    used_tokens: usize,
-    utilization: f64,
+    usage: super::BudgetSummary,
     file_count: usize,
     total_bytes: usize,
     output_destination: String,
@@ -87,9 +81,9 @@ pub(crate) fn append_context_log_record(
             .unwrap_or_default()
             .as_millis(),
         tool: ToolInfo::current(),
-        budget_tokens: budget,
-        used_tokens,
-        utilization_pct: utilization,
+        budget_tokens: usage.budget,
+        used_tokens: usage.used_tokens,
+        utilization_pct: usage.utilization,
         strategy: format!("{:?}", args.strategy).to_lowercase(),
         rank_by: format!("{:?}", args.rank_by).to_lowercase(),
         file_count,

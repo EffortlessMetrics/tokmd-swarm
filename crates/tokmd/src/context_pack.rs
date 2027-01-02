@@ -26,6 +26,14 @@ pub(crate) use render::{
 pub(crate) use select::{SelectOptions, SelectResult, select_files_with_options};
 pub(crate) use sources::{AmbiguousSource, SourcePaths, git_scores};
 
+/// Token budget usage summary for context bundle and log outputs.
+#[derive(Clone, Copy)]
+pub(crate) struct BudgetSummary {
+    pub(crate) budget: usize,
+    pub(crate) used_tokens: usize,
+    pub(crate) utilization: f64,
+}
+
 /// Report the charge used to select these files, including partial reads.
 pub(crate) fn budget_usage(
     selected: &[tokmd_types::ContextFileRow],
