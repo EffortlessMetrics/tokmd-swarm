@@ -7,8 +7,9 @@ const MAX_INPUT_SIZE: usize = 16 * 1024;
 
 fn read_u64(bytes: &[u8]) -> u64 {
     let mut arr = [0u8; 8];
-    let len = bytes.len().min(8);
-    arr[..len].copy_from_slice(&bytes[..len]);
+    for (dst, src) in arr.iter_mut().zip(bytes.iter()) {
+        *dst = *src;
+    }
     u64::from_le_bytes(arr)
 }
 
