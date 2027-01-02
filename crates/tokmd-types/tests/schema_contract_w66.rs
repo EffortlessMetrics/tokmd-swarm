@@ -215,57 +215,27 @@ fn make_handoff_manifest() -> HandoffManifest {
 
 #[test]
 fn schema_version_is_positive() {
-    #[expect(
-        clippy::assertions_on_constants,
-        reason = "policy:clippy-0018 schema contract tests assert compile-time version constants"
-    )]
-    {
-        assert!(SCHEMA_VERSION > 0);
-    }
+    const { assert!(SCHEMA_VERSION > 0) };
 }
 
 #[test]
 fn context_schema_version_is_positive() {
-    #[expect(
-        clippy::assertions_on_constants,
-        reason = "policy:clippy-0018 schema contract tests assert compile-time version constants"
-    )]
-    {
-        assert!(CONTEXT_SCHEMA_VERSION > 0);
-    }
+    const { assert!(CONTEXT_SCHEMA_VERSION > 0) };
 }
 
 #[test]
 fn context_bundle_schema_version_is_positive() {
-    #[expect(
-        clippy::assertions_on_constants,
-        reason = "policy:clippy-0018 schema contract tests assert compile-time version constants"
-    )]
-    {
-        assert!(CONTEXT_BUNDLE_SCHEMA_VERSION > 0);
-    }
+    const { assert!(CONTEXT_BUNDLE_SCHEMA_VERSION > 0) };
 }
 
 #[test]
 fn cockpit_schema_version_is_positive() {
-    #[expect(
-        clippy::assertions_on_constants,
-        reason = "policy:clippy-0018 schema contract tests assert compile-time version constants"
-    )]
-    {
-        assert!(cockpit::COCKPIT_SCHEMA_VERSION > 0);
-    }
+    const { assert!(cockpit::COCKPIT_SCHEMA_VERSION > 0) };
 }
 
 #[test]
 fn handoff_schema_version_is_positive() {
-    #[expect(
-        clippy::assertions_on_constants,
-        reason = "policy:clippy-0018 schema contract tests assert compile-time version constants"
-    )]
-    {
-        assert!(HANDOFF_SCHEMA_VERSION > 0);
-    }
+    const { assert!(HANDOFF_SCHEMA_VERSION > 0) };
 }
 
 // ===========================================================================

@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Clients pinned to tool schema v1 should check `TOOL_SCHEMA_VERSION = 2`
+- Clients pinned to tool schema v1 or v2 should check `TOOL_SCHEMA_VERSION = 3`
   and the [migration notes](docs/SCHEMA.md#tool-schema-tool_schema_version)
   before regenerating their bindings.
 - `context` budgets full files using their estimated source tokens. File headers

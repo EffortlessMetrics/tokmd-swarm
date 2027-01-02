@@ -14,18 +14,32 @@ struct LangAgg {
     tokens: usize,
 }
 
-pub(crate) fn aggregate_lang_rows(file_rows: &[FileRow], children: ChildrenMode) -> Vec<LangRow> {
-    let parent_lang_by_path: BTreeMap<&str, &str> = file_rows
-        .iter()
-        .filter(|row| row.kind == FileKind::Parent)
-        .map(|row| (row.path.as_str(), row.lang.as_str()))
+// A zero-code language group has no output row. Leave its lines on the
+// parent unless the same embedded language has code somewhere in the input.
+fn reported_child_totals(file_rows: &[FileRow]) -> BTreeMap<&str, (usize, usize)> {
+    let children = file_rows.iter().filter(|row| row.kind == FileKind::Child);
+    let reported: BTreeSet<_> = children
+        .clone()
+        .filter(|row| row.code > 0)
+        .map(|row| row.lang.as_str())
         .collect();
-    let mut child_totals_by_path: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
-    for row in file_rows.iter().filter(|row| row.kind == FileKind::Child) {
-        let entry = child_totals_by_path.entry(row.path.as_str()).or_default();
+    let mut totals = BTreeMap::new();
+    for row in children.filter(|row| reported.contains(row.lang.as_str())) {
+        let entry = totals.entry(row.path.as_str()).or_insert((0, 0));
         entry.0 += row.code;
         entry.1 += row.lines;
     }
+    totals
+}
+
+pub(crate) fn aggregate_lang_rows(file_rows: &[FileRow], children: ChildrenMode) -> Vec<LangRow> {
+    let (parent_paths, child_totals_by_path) = match children {
+        ChildrenMode::Collapse => (
+            crate::rows::parent_paths_from_rows(file_rows),
+            BTreeMap::new(),
+        ),
+        ChildrenMode::Separate => (BTreeSet::new(), reported_child_totals(file_rows)),
+    };
 
     let mut by_lang: BTreeMap<(&str, bool), (LangAgg, BTreeSet<&str>)> = BTreeMap::new();
 
@@ -42,7 +56,7 @@ pub(crate) fn aggregate_lang_rows(file_rows: &[FileRow], children: ChildrenMode)
                 entry.1.insert(row.path.as_str());
             }
             (ChildrenMode::Collapse, FileKind::Child) => {
-                if !parent_lang_by_path.contains_key(row.path.as_str()) {
+                if !parent_paths.contains(row.path.as_str()) {
                     let entry = by_lang
                         .entry((row.lang.as_str(), false))
                         .or_insert_with(|| (LangAgg::default(), BTreeSet::new()));

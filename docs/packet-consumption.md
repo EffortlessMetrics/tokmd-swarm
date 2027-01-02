@@ -33,8 +33,11 @@ review packets.
 5. `syntax.json` — optional advisory parser signals; open referenced entries
    before acting on `review_priority`.
 
-Re-run verification with the `reproduce` commands recorded in `manifest.json`,
-or invoke `tokmd evidence-packet` with the same base, head, preset, and paths.
+Use `tokmd packet generate` to take a new measurement. To inspect received
+files, preserve their manifest and compare their hashes with the sender’s.
+If the layout changed, [write a separate index](evidence-packet.md#regenerate-or-move-a-packet)
+with the original scope and explicit artifact paths. Relative paths in
+this manifest start at the CLI working directory.
 
 ### Cockpit review packet (`.tokmd/review/`)
 

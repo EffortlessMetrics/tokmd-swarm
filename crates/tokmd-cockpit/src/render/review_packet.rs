@@ -13,6 +13,7 @@ use super::bun_ub_sensor::BunUbSensorEvidence;
 use super::comment::render_review_packet_comment_md;
 use super::evidence::review_packet_evidence;
 use super::manifest::{ReviewPacketArtifactContent, review_packet_manifest};
+use super::output::ContainedOutputDir;
 use super::render_json;
 use super::review_map::{render_review_map_md, review_packet_review_map};
 
@@ -62,7 +63,7 @@ pub fn write_review_packet_with_imported_evidence_and_bun_ub_sensor(
     doc_artifacts: Option<&DocArtifactsEvidenceInput>,
     bun_ub_sensor: BunUbSensorEvidence,
 ) -> Result<()> {
-    std::fs::create_dir_all(dir)?;
+    let out = ContainedOutputDir::create(dir)?;
     let review_packet_dir = review_packet_dir_for_reproduction(dir);
     let proof_artifacts = packet_proof_artifacts(proof_evidence)?;
     let packet_proof_inputs: Vec<_> = proof_artifacts
@@ -70,6 +71,24 @@ pub fn write_review_packet_with_imported_evidence_and_bun_ub_sensor(
         .map(|artifact| artifact.input.clone())
         .collect();
     let doc_artifacts = packet_doc_artifacts_input(doc_artifacts)?;
+    let doc_artifacts_json = doc_artifacts.as_ref().map(doc_artifacts_json).transpose()?;
+
+    for path in [
+        "cockpit.json",
+        "evidence.json",
+        "review-map.json",
+        "review-map.md",
+        "comment.md",
+        "manifest.json",
+    ] {
+        out.check_relative(Path::new(path))?;
+    }
+    for artifact in &proof_artifacts {
+        out.check_relative(Path::new(&artifact.path))?;
+    }
+    if doc_artifacts_json.is_some() {
+        out.check_relative(Path::new(DOC_ARTIFACTS_PACKET_PATH))?;
+    }
 
     let cockpit_json = render_json(receipt)?;
     let evidence_json = serde_json::to_string_pretty(&review_packet_evidence(
@@ -98,25 +117,16 @@ pub fn write_review_packet_with_imported_evidence_and_bun_ub_sensor(
         bun_ub_sensor,
     );
 
-    std::fs::write(dir.join("cockpit.json"), &cockpit_json)?;
-    std::fs::write(dir.join("evidence.json"), &evidence_json)?;
-    std::fs::write(dir.join("review-map.json"), &review_map_json)?;
-    std::fs::write(dir.join("review-map.md"), &review_map_md)?;
-    std::fs::write(dir.join("comment.md"), &comment_md)?;
-    if !proof_artifacts.is_empty() {
-        std::fs::create_dir_all(dir.join("proof"))?;
-        for artifact in &proof_artifacts {
-            std::fs::write(dir.join(&artifact.path), &artifact.content)?;
-        }
+    out.write_file(Path::new("cockpit.json"), &cockpit_json)?;
+    out.write_file(Path::new("evidence.json"), &evidence_json)?;
+    out.write_file(Path::new("review-map.json"), &review_map_json)?;
+    out.write_file(Path::new("review-map.md"), &review_map_md)?;
+    out.write_file(Path::new("comment.md"), &comment_md)?;
+    for artifact in &proof_artifacts {
+        out.write_file(Path::new(&artifact.path), &artifact.content)?;
     }
-    let doc_artifacts_json = doc_artifacts.as_ref().map(doc_artifacts_json).transpose()?;
-    if doc_artifacts.is_some() {
-        if let Some(parent) = Path::new(DOC_ARTIFACTS_PACKET_PATH).parent() {
-            std::fs::create_dir_all(dir.join(parent))?;
-        }
-        if let Some(content) = doc_artifacts_json.as_deref() {
-            std::fs::write(dir.join(DOC_ARTIFACTS_PACKET_PATH), content)?;
-        }
+    if let Some(content) = doc_artifacts_json.as_deref() {
+        out.write_file(Path::new(DOC_ARTIFACTS_PACKET_PATH), content)?;
     }
 
     let mut extra_artifacts: Vec<_> = proof_artifacts
@@ -147,8 +157,8 @@ pub fn write_review_packet_with_imported_evidence_and_bun_ub_sensor(
         &comment_md,
         &extra_artifacts,
     );
-    std::fs::write(
-        dir.join("manifest.json"),
+    out.write_file(
+        Path::new("manifest.json"),
         serde_json::to_string_pretty(&manifest)?,
     )?;
 

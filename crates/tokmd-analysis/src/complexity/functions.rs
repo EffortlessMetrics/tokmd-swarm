@@ -1,6 +1,10 @@
 //! Source function counting helpers for complexity reports.
 
+#[cfg(test)]
+mod js_exports;
 mod rust;
+
+use crate::content::complexity::js_exports::Exports;
 
 #[cfg(test)]
 pub(super) use crate::source_complexity::is_rust_fn_start;
@@ -8,12 +12,12 @@ pub(super) use rust::count_rust_functions;
 
 /// Only Rust reports its declarations, the last value, apart from functions with a body.
 pub(super) fn count_functions(lang: &str, text: &str) -> (usize, usize, usize) {
-    let lang = lang.to_lowercase();
-    let source = crate::content::complexity::CodeLines::new(text, &lang);
+    let lang = super::map_language_for_complexity(lang);
+    let source = crate::content::complexity::CodeLines::new(text, lang);
     let lines = source.lines();
-    let (count, max_len) = match lang.as_str() {
+    let (count, max_len) = match lang {
         "rust" => return count_rust_functions(&lines),
-        "javascript" | "typescript" => count_js_functions(&lines),
+        "javascript" | "typescript" | "jsx" | "tsx" => count_js_functions(&lines, lang),
         "python" => count_python_functions(&lines),
         "go" => count_go_functions(&lines),
         "c" | "c++" | "java" | "c#" | "php" => count_c_style_functions(&lines),
@@ -23,27 +27,46 @@ pub(super) fn count_functions(lang: &str, text: &str) -> (usize, usize, usize) {
     (count, max_len, 0)
 }
 
-fn count_js_functions(lines: &[&str]) -> (usize, usize) {
+fn starts_js_function(trimmed: &str) -> bool {
+    trimmed.starts_with("function ")
+        || trimmed.starts_with("async function ")
+        || trimmed.contains("=> {")
+        || (trimmed.contains("(")
+            && trimmed.contains(") {")
+            && !trimmed.starts_with("if ")
+            && !trimmed.starts_with("while ")
+            && !trimmed.starts_with("for ")
+            && !trimmed.starts_with("switch "))
+}
+
+fn count_js_functions(lines: &[&str], language: &str) -> (usize, usize) {
     let mut count = 0;
     let mut max_len = 0;
     let mut in_fn = false;
     let mut fn_start = 0;
     let mut brace_depth = 0usize;
+    let mut resume = 0;
+    let mut exports = Exports::new(language);
 
     for (i, line) in lines.iter().enumerate() {
+        if i < resume {
+            continue;
+        }
+        if let Some(export) = exports.at(lines, i) {
+            if export.name.is_some() {
+                in_fn = false;
+                count += 1;
+                max_len = max_len.max(export.end - i + 1);
+            }
+            // An example inside an ordinary function can share a line
+            // with its real closing brace. Preserve ordinary brace handling.
+            if !in_fn {
+                resume = export.end + 1;
+                continue;
+            }
+        }
         let trimmed = line.trim();
-
-        let is_fn_start = trimmed.starts_with("function ")
-            || trimmed.starts_with("async function ")
-            || trimmed.contains("=> {")
-            || (trimmed.contains("(")
-                && trimmed.contains(") {")
-                && !trimmed.starts_with("if ")
-                && !trimmed.starts_with("while ")
-                && !trimmed.starts_with("for ")
-                && !trimmed.starts_with("switch "));
-
-        if !in_fn && is_fn_start {
+        if !in_fn && starts_js_function(trimmed) {
             count += 1;
             in_fn = true;
             fn_start = i;

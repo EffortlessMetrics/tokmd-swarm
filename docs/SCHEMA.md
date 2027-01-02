@@ -44,7 +44,7 @@ them. Consumers should match the top-level `schema` string first, then read nest
 | **Envelope** | `"sensor.report.v1"` | `SENSOR_REPORT_SCHEMA` | ecosystem envelope |
 | **Baseline** | 1 | `BASELINE_VERSION` | complexity/determinism baselines |
 | **Handoff** | 5 | `HANDOFF_SCHEMA_VERSION` | `handoff` manifest |
-| **Tool** | 2 | `TOOL_SCHEMA_VERSION` | `tools` definition |
+| **Tool** | 3 | `TOOL_SCHEMA_VERSION` | `tools` definition |
 
 ### Version Changelog
 
@@ -90,6 +90,7 @@ them. Consumers should match the top-level `schema` string first, then read nest
 
 | Version | Changes |
 |---------|---------|
+| **3** | `packet` requires `command` set to `"generate"` and a nonempty `paths` array, and exposes `packet generate` options instead of an empty parameter list. |
 | **2** | Repeated arguments have string items. JSON Schema path defaults are arrays. Boolean flags accept native JSON booleans. |
 | **1** | Initial LLM tool definition schemas (OpenAI, Anthropic, JSON Schema) |
 
@@ -102,6 +103,16 @@ The `jsonschema` and raw `clap` envelopes carry the tool schema version.
 When supplying `diff.refs`, pass exactly two strings. The named
 `from` and `to` pair is a separate invocation. Required path arrays need
 at least one item. The CLI still checks relationships between arguments.
+
+When migrating a tool client from version 2 to version 3, regenerate
+bindings when `schema_version` changes from `2` to `3`. Versions 1 and 2
+published an empty parameter list for `packet`, so cached v2 bindings
+could omit `command` and `paths` and send `{}`. Version 3 requires
+`command` set to `"generate"` and a nonempty `paths` array, and exposes
+the `packet generate` options. Pass `command` immediately after `packet`,
+followed by options and then the paths. Map the string `out` to
+`--output-dir` (`--out` is an alias). Keep `context_budget` as a string.
+Pass `no_syntax: true` to skip optional syntax evidence.
 
 Only `jsonschema` renders JSON defaults. The raw `clap` dump retains the
 first CLI default as text and records the fixed `positional_arity` for
@@ -131,7 +142,7 @@ envelopes and omit defaults. The version is independent of data receipts.
 - **Envelope**: `crates/tokmd-envelope/src/lib.rs` - `pub const SENSOR_REPORT_SCHEMA: &str = "sensor.report.v1";` (back-compat alias `ENVELOPE_SCHEMA` in `tokmd-analysis-types`)
 - **Baseline**: `crates/tokmd-analysis-types/src/baseline.rs` - `pub const BASELINE_VERSION: u32 = 1;`
 - **Handoff**: `crates/tokmd-types/src/context.rs` - `pub const HANDOFF_SCHEMA_VERSION: u32 = 5;`
-- **Tool**: `crates/tokmd/src/tool_schema.rs` - `pub const TOOL_SCHEMA_VERSION: u32 = 2;`
+- **Tool**: `crates/tokmd/src/tool_schema.rs` - `pub const TOOL_SCHEMA_VERSION: u32 = 3;`
 - **Context**: `crates/tokmd-types/src/context.rs` - `pub const CONTEXT_SCHEMA_VERSION: u32 = 4;`
 - **Context Bundle**: `crates/tokmd-types/src/context.rs` - `pub const CONTEXT_BUNDLE_SCHEMA_VERSION: u32 = 2;`
 
@@ -253,6 +264,27 @@ Stable post-release inspection with `--component-manifest` takes a
 [v3 receipt](release-status-components.schema.json). Only live, verified
 readback can set both authentication and completion. Offline v2 fixtures
 cannot supply producer identities for this mode.
+
+## Stable release evidence
+
+`tokmd.release_consumer_smoke.v2.json` records the repository, resolved
+`source_commit`, tag, expected version, release kind, run ID and attempt.
+Each of the ten required observations repeats those values. The evidence
+covers the checksum and provenance checks, SHA-256 of each release asset,
+five platform downloads, the WASM bundle, Nix version, the Action's binary
+download and the exact container digest. Only successful producer jobs,
+successful retrieval and one matching passed entry per surface yield
+`overall: passed`. Version 1 receipts lack this identity and remain historical.
+
+`tokmd.release_finalization.v1.json` records `status`, source commit and tree,
+tag, version, run ID and attempt, release ID, member list, release asset hashes,
+container digest and the immutable publisher and consumer artifact IDs,
+names and digests. The five booleans `release_created`, `assets_complete`,
+`registry_complete`, `consumer_verified` and `latest` record confirmed
+observations. A failed run can have partial evidence and a `reason`. A false
+flag means the state remains unverified, including when readback fails after
+a write. Only `status: passed` with all five flags true establishes completion.
+These operator receipts leave the product's public schemas unchanged.
 
 ## Publication receipt
 

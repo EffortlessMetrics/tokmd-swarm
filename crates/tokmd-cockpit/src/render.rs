@@ -12,6 +12,7 @@ mod comment;
 mod evidence;
 mod manifest;
 mod markdown;
+mod output;
 mod proof_summary;
 mod review_map;
 mod review_map_proof;

@@ -21,9 +21,10 @@ pub(super) fn extract_function_details(lang: &str, text: &str) -> Vec<FunctionCo
     let source = crate::content::complexity::CodeLines::new(text, mapped_lang);
     let lines = source.lines();
 
-    let fn_spans: Vec<(usize, usize, String)> = match lang.to_lowercase().as_str() {
+    let fn_spans: Vec<(usize, usize, String)> = match mapped_lang {
         "rust" => detect_fn_spans_rust(&lines),
-        "javascript" | "typescript" => detect_fn_spans_js(&lines),
+        "javascript" => detect_fn_spans_js(&lines),
+        "typescript" | "jsx" | "tsx" => javascript::detect_js_spans(&lines, mapped_lang),
         "python" => detect_fn_spans_python(&lines),
         "go" => detect_fn_spans_go(&lines),
         "c" | "c++" | "java" | "c#" | "php" => detect_fn_spans_c_style(&lines),
@@ -59,12 +60,12 @@ pub(super) fn extract_function_details(lang: &str, text: &str) -> Vec<FunctionCo
                 None
             };
 
-            let signature = if mapped_lang == "rust" {
-                crate::source_complexity::rust_signature(signature).unwrap_or(signature)
+            let param_count = if mapped_lang == "rust" {
+                rust::parameter_count(&fn_text, &name)
             } else {
-                signature
+                let count = count_params(signature);
+                (count > 0).then_some(count)
             };
-            let param_count = count_params(signature);
 
             Some(FunctionComplexityDetail {
                 name,
@@ -74,11 +75,7 @@ pub(super) fn extract_function_details(lang: &str, text: &str) -> Vec<FunctionCo
                 cyclomatic,
                 cognitive,
                 max_nesting,
-                param_count: if param_count > 0 {
-                    Some(param_count)
-                } else {
-                    None
-                },
+                param_count,
             })
         })
         .collect()
@@ -116,7 +113,7 @@ fn count_params(line: &str) -> usize {
 fn estimate_cyclomatic_inline(lang: &str, text: &str) -> usize {
     let mut complexity = 1usize;
     let keywords: &[&str] = match lang {
-        "javascript" | "typescript" => {
+        "javascript" | "typescript" | "jsx" | "tsx" => {
             &["if ", "case ", "while ", "for ", "?", "&&", "||", "catch "]
         }
         "python" => &["if ", "elif ", "while ", "for ", "except ", " and ", " or "],

@@ -10,6 +10,69 @@ use anyhow::{Context, Result, ensure};
 use docs::{check_documented_version, read_json, read_text, workspace_root};
 use std::{fs, path::PathBuf};
 
+fn check_cli_recipe_test(source: &str) -> Result<()> {
+    // The guide's unqualified --exact filter requires a single enabled test at crate root.
+    let file = syn::parse_file(source)?;
+    let gate = syn::parse_file(r#"#![cfg(feature = "analysis")]"#)?;
+    ensure!(
+        file.attrs
+            .iter()
+            .filter(|attr| !attr.path().is_ident("doc"))
+            .eq(&gate.attrs),
+        "the CLI test target must require analysis alone"
+    );
+
+    let unit: syn::ItemFn =
+        syn::parse_str("#[test] fn help_lang_mentions_format_and_children() {}")?;
+    let mut fallible = unit.sig.clone();
+    fallible.output = syn::parse_str("-> anyhow::Result<()>")?;
+    let mut matches = file.items.iter().filter_map(|item| match item {
+        syn::Item::Fn(test) if test.sig.ident == unit.sig.ident => Some(test),
+        _ => None,
+    });
+    let test = matches.next().context("missing CLI recipe test")?;
+    ensure!(
+        matches.next().is_none()
+            && test
+                .attrs
+                .iter()
+                .filter(|attr| !attr.path().is_ident("doc"))
+                .eq(&unit.attrs)
+            && (test.sig == unit.sig || test.sig == fallible),
+        "the CLI recipe must name one runnable, unconditionally registered test"
+    );
+    Ok(())
+}
+
+#[test]
+fn contributor_cli_recipe_checks_registration_for_both_return_types() -> Result<()> {
+    let gate = r#"#![cfg(feature = "analysis")]"#;
+    let unit = "#[test]\nfn help_lang_mentions_format_and_children() {}";
+    let fallible =
+        "#[test]\nfn help_lang_mentions_format_and_children() -> anyhow::Result<()> { Ok(()) }";
+    for test in [unit, fallible] {
+        check_cli_recipe_test(&format!("{gate}\n//! CLI help\n{test}"))?;
+        for invalid in [
+            format!("/*\n{test}\n*/"),
+            format!("mod nested {{\n{test}\n}}"),
+            format!("#[ignore]\n{test}"),
+            format!("#[cfg(any())]\n{test}"),
+            format!("#![cfg(any())]\n{test}"),
+            format!("{test}\n{test}"),
+            test.replace("#[test]", ""),
+            test.replace("help_lang", "renamed"),
+            test.replace("children()", "children(arg: u32)"),
+        ] {
+            ensure!(
+                check_cli_recipe_test(&format!("{gate}\n{invalid}")).is_err(),
+                "accepted an unavailable test: {invalid}"
+            );
+        }
+        ensure!(check_cli_recipe_test(test).is_err());
+    }
+    Ok(())
+}
+
 #[test]
 fn contributor_cli_recipe_selects_an_enabled_exact_test() -> Result<()> {
     let root = workspace_root()?;
@@ -43,15 +106,7 @@ fn contributor_cli_recipe_selects_an_enabled_exact_test() -> Result<()> {
         "list and execute the same locked package, target, feature and exact test"
     );
 
-    // These are independent source landmarks, not names inferred from the docs:
-    // a renamed test or changed feature gate must trigger a recipe update.
-    let source = fs::read_to_string(root.join("crates/tokmd/tests/cli_error_help_w73.rs"))?
-        .replace("\r\n", "\n");
-    ensure!(source.starts_with("#![cfg(feature = \"analysis\")]"));
-    ensure!(
-        source.contains("\n#[test]\nfn help_lang_mentions_format_and_children() {"),
-        "the CLI recipe must still name a registered test"
-    );
+    check_cli_recipe_test(&read_text("crates/tokmd/tests/cli_error_help_w73.rs")?)?;
     let manifest: toml::Value =
         toml::from_str(&fs::read_to_string(root.join("crates/tokmd/Cargo.toml"))?)?;
     ensure!(

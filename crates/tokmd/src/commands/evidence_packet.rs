@@ -41,16 +41,25 @@ impl Artifact {
     }
 }
 
-struct Inputs {
+struct GenerationSettings<'a> {
+    global: &'a cli::GlobalArgs,
+    profile: Option<&'a str>,
+}
+
+struct Inputs<'a> {
     analyze_md: Artifact,
     analyze_json: Artifact,
     context_md: Artifact,
     syntax: Artifact,
-    generated: bool,
+    generation: Option<GenerationSettings<'a>>,
 }
 
-impl Inputs {
-    fn new(args: &cli::EvidencePacketArgs, stage: Option<&Path>) -> Self {
+impl<'a> Inputs<'a> {
+    fn new(
+        args: &cli::EvidencePacketArgs,
+        generated: Option<(&Path, GenerationSettings<'a>)>,
+    ) -> Self {
+        let (stage, generation) = generated.unzip();
         let dir = args.output.parent().unwrap_or_else(|| Path::new("."));
         let resolve = |path: Option<&Path>, name| Artifact::new(dir, stage, path, name);
         Self {
@@ -58,7 +67,7 @@ impl Inputs {
             analyze_json: resolve(args.analyze_json.as_deref(), "analyze.json"),
             context_md: resolve(args.context_md.as_deref(), "context.md"),
             syntax: resolve(args.syntax_json.as_deref(), "syntax.json"),
-            generated: stage.is_some(),
+            generation,
         }
     }
 }
@@ -72,8 +81,11 @@ pub(crate) fn handle(args: cli::EvidencePacketArgs) -> Result<()> {
 pub(super) fn stage_manifest(
     args: &cli::EvidencePacketArgs,
     stage: &Path,
+    global: &cli::GlobalArgs,
+    profile: Option<&str>,
 ) -> Result<EvidencePacketManifest> {
-    let manifest = build_manifest(args, Inputs::new(args, Some(stage)))?;
+    let settings = GenerationSettings { global, profile };
+    let manifest = build_manifest(args, Inputs::new(args, Some((stage, settings))))?;
     // A failed check on newly built evidence must leave the last known
     // generation intact. Only the standalone index reports failures on disk.
     check_status(&manifest)?;
@@ -104,7 +116,7 @@ fn check_status(manifest: &EvidencePacketManifest) -> Result<()> {
 
 fn build_manifest(
     args: &cli::EvidencePacketArgs,
-    inputs: Inputs,
+    inputs: Inputs<'_>,
 ) -> Result<EvidencePacketManifest> {
     let cwd = std::env::current_dir().context("failed to resolve current directory")?;
     let preset = preset_to_string(args.preset);
@@ -113,11 +125,12 @@ fn build_manifest(
         analyze_json,
         context_md,
         syntax,
-        generated,
+        generation,
     } = inputs;
     // Only standalone indexing may discover optional evidence by convention.
-    let syntax_json =
-        (args.syntax_json.is_some() || (!generated && syntax.source.is_file())).then_some(syntax);
+    let syntax_json = (args.syntax_json.is_some()
+        || (generation.is_none() && syntax.source.is_file()))
+    .then_some(syntax);
 
     let mut warnings = Vec::new();
     let mut errors = Vec::new();
@@ -130,7 +143,7 @@ fn build_manifest(
 
     // Generation preflights its selected checkout before scanning. An
     // independent index operation records validation errors in the manifest.
-    if !generated {
+    if generation.is_none() {
         validate_refs(&cwd, None, &args.base, &args.head, &mut errors);
     }
     require_artifact("analyze_md", &analyze_md, &mut errors);
@@ -194,18 +207,21 @@ fn build_manifest(
         warnings,
         errors,
         non_claims: non_claims_for_preset(preset),
-        reproduce: reproduce_commands(
-            args,
-            preset,
-            &paths,
-            PacketArtifactPaths {
-                analyze_md: &analyze_md.label,
-                analyze_json: &analyze_json.label,
-                context_md: &context_md.label,
-                syntax_json: syntax_json.as_ref().map(|path| path.label.as_path()),
-            },
-            &cwd,
-        ),
+        reproduce: match generation {
+            Some(settings) => vec![generation_command(args, settings, preset, &cwd)?],
+            None => reproduce_commands(
+                args,
+                preset,
+                &paths,
+                PacketArtifactPaths {
+                    analyze_md: &analyze_md.label,
+                    analyze_json: &analyze_json.label,
+                    context_md: &context_md.label,
+                    syntax_json: syntax_json.as_ref().map(|path| path.label.as_path()),
+                },
+                &cwd,
+            ),
+        },
     })
 }
 
@@ -691,6 +707,81 @@ fn non_claims_for_preset(preset: &str) -> Vec<String> {
     }
 }
 
+/// Replaying the generator keeps analysis, context and syntax on the same
+/// selection. Standalone analyze --output-dir writes different filenames.
+fn generation_command(
+    args: &cli::EvidencePacketArgs,
+    settings: GenerationSettings<'_>,
+    preset: &str,
+    cwd: &Path,
+) -> Result<String> {
+    // Keep each path and repeated exclusion a single literal POSIX shell word.
+    fn word(value: &str) -> String {
+        if !value.is_empty()
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_@%+=:,./-".contains(&b))
+        {
+            value.to_owned()
+        } else {
+            format!("'{}'", value.replace('\'', "'\\''"))
+        }
+    }
+
+    let GenerationSettings { global, profile } = settings;
+    let out = args.output.parent().unwrap_or_else(|| Path::new("."));
+    let syntax = if args.syntax_json.is_some() {
+        "--syntax"
+    } else {
+        "--no-syntax"
+    };
+    let config = match global.config {
+        cli::ConfigMode::Auto => "auto",
+        cli::ConfigMode::None => "none",
+    };
+    let mut command = format!(
+        "tokmd packet generate --preset {preset} --base={} --head={} \
+         --output-dir={} --context-budget={} {syntax} --config={config}",
+        word(&args.base),
+        word(&args.head),
+        word(&scope_label(out, cwd)?),
+        word(&args.context_budget),
+    );
+    if let Some(name) = profile {
+        command.push_str(" --profile=");
+        command.push_str(&word(name));
+    }
+    for (enabled, option) in [
+        (global.hidden, "--hidden"),
+        (global.no_ignore, "--no-ignore"),
+        (global.no_ignore_parent, "--no-ignore-parent"),
+        (global.no_ignore_dot, "--no-ignore-dot"),
+        (global.no_ignore_vcs, "--no-ignore-vcs"),
+        (
+            global.treat_doc_strings_as_comments,
+            "--treat-doc-strings-as-comments",
+        ),
+        (global.no_progress, "--no-progress"),
+    ] {
+        if enabled {
+            command.push(' ');
+            command.push_str(option);
+        }
+    }
+    for pattern in &global.excluded {
+        command.push_str(" --exclude=");
+        command.push_str(&word(pattern));
+    }
+    command.push_str(" --");
+    // Portable labels identify the packet scope. Analysis also measures
+    // path depth, so replay the actual CLI operands, including any roots.
+    for path in &args.paths {
+        command.push(' ');
+        command.push_str(&word(tokmd_io_port::validate_source_path(path)?));
+    }
+    Ok(command)
+}
+
 fn reproduce_commands(
     args: &cli::EvidencePacketArgs,
     preset: &str,
@@ -894,7 +985,7 @@ mod tests {
         for name in ["analyze.md", "context.md", "analyze.json"] {
             std::fs::write(generation.path().join(name), "broken")?;
         }
-        let error = stage_manifest(&args, generation.path())
+        let error = stage_manifest(&args, generation.path(), &cli::GlobalArgs::default(), None)
             .err()
             .context("accepted invalid JSON")?;
         assert!(error.to_string().contains("failed to parse analyze_json"));

@@ -1459,7 +1459,7 @@ proof = [
   "cargo test --locked -p tokmd-scan --test scan_contract_w64 --verbose",
   "cargo test --locked -p tokmd-scan --lib roots:: --verbose",
   "cargo test --locked -p tokmd-scan --test deep --test error_cases --test error_boundary --test error_edge_w73 --test error_handling --test scan_depth_w63 --verbose",
-  "cargo test --locked -p tokmd-model --test module_conservation --verbose",
+  "cargo test --locked -p tokmd-model --test model_tests --test module_conservation --verbose",
   "cargo test --locked -p tokmd-model --test from_rows_api_w78 --verbose",
   "cargo test -p tokmd-scan ignore --verbose",
   "cargo test -p tokmd-scan normalize --verbose",
@@ -3130,6 +3130,7 @@ paths = [
   "crates/tokmd/src/commands/context.rs",
   "crates/tokmd/src/commands/handoff.rs",
   "crates/tokmd/src/commands/handoff/**",
+  "crates/tokmd/schemas/evidence-packet.schema.json",
   "crates/tokmd/tests/context*.rs",
   "crates/tokmd/tests/context_destinations/**",
   "crates/tokmd/tests/deep_context_handoff_w51.rs",
@@ -3278,6 +3279,23 @@ kind = "non_rust"
 paths = ["README.md"]
 proof = ["cargo xtask docs --check"]
 reason = "The project README is a user-facing documentation surface; README-only edits should route to documentation checks instead of appearing as unknown files."
+mutation = false
+coverage = false
+
+[[scope]]
+name = "contributor_cli_recipe"
+kind = "rust"
+paths = [
+  "docs/contributor-guide.md",
+  "crates/tokmd/Cargo.toml",
+  "crates/tokmd/tests/cli_error_help_w73.rs",
+]
+packages = ["tokmd", "xtask"]
+proof = [
+  "cargo test --locked -p xtask --test docs_w43 contributor_cli_recipe --verbose",
+  "cargo test --locked -p tokmd --test cli_error_help_w73 --features analysis help_lang_mentions_format_and_children -- --exact",
+]
+reason = "Changes to the contributor recipe, feature declaration or CLI test can leave the exact command running zero tests. Check registration and run the documented case."
 mutation = false
 coverage = false
 
@@ -3967,6 +3985,8 @@ paths = [
   "scripts/release-consumer-smoke-browser.spec.mjs",
   "scripts/release_consumer_smoke_aggregate.py",
   "scripts/release_consumer_smoke_aggregate_test.py",
+  "scripts/release_finalization.py",
+  "scripts/release_finalization_test.py",
 ]
 proof = [
   "actionlint .github/workflows/release.yml .github/workflows/recover-stable-crates.yml",
@@ -3974,6 +3994,7 @@ proof = [
   "actionlint .github/workflows/release-consumer-smoke.yml",
   "node --check scripts/release-consumer-smoke-browser.spec.mjs",
   "python3 -m unittest scripts/release_consumer_smoke_aggregate_test.py",
+  "python3 -m unittest scripts/release_finalization_test.py",
   "cargo xtask ci-lane-whitelist --strict",
   "cargo xtask proof-policy --check",
 ]

@@ -249,12 +249,8 @@ fn zero_vocabulary_yields_zero_volume() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[expect(
-    clippy::approx_constant,
-    reason = "policy:clippy-0025 halstead deep test uses literal float operands"
-)]
 fn round_f64_basic() {
-    assert_eq!(round_f64(3.14159, 2), 3.14);
+    assert_eq!(round_f64(3.24159, 2), 3.24);
     assert_eq!(round_f64(2.005, 2), 2.01); // banker's rounding in IEEE 754
     assert_eq!(round_f64(0.0, 4), 0.0);
     assert_eq!(round_f64(1.23456789, 4), 1.2346);

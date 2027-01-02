@@ -27,7 +27,7 @@ fn test_tools_jsonschema_output_parses() -> anyhow::Result<()> {
     // Check envelope metadata
     assert_eq!(
         parsed.get("schema_version").and_then(Value::as_u64),
-        Some(2)
+        Some(3)
     );
     assert_eq!(parsed.get("name").and_then(Value::as_str), Some("tokmd"));
     assert!(
@@ -183,7 +183,7 @@ fn test_tools_clap_format() -> anyhow::Result<()> {
     // Clap format should have our internal structure
     assert_eq!(
         parsed.get("schema_version").and_then(Value::as_u64),
-        Some(2)
+        Some(3)
     );
     assert!(
         parsed

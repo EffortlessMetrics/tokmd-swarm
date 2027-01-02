@@ -15,15 +15,25 @@ use crate::cli;
 use crate::commands::{analyze, context, evidence_packet};
 use crate::{export_bundle, progress};
 
-pub(crate) fn handle(args: cli::PacketArgs, global: &cli::GlobalArgs) -> Result<()> {
+pub(crate) fn handle(
+    args: cli::PacketArgs,
+    global: &cli::GlobalArgs,
+    profile: Option<&str>,
+) -> Result<()> {
     match args.command {
-        cli::PacketCommand::Generate(generate) => generate_packet(generate, global),
+        cli::PacketCommand::Generate(generate) => generate_packet(generate, global, profile),
     }
 }
 
-fn generate_packet(args: cli::PacketGenerateArgs, global: &cli::GlobalArgs) -> Result<()> {
-    evidence_packet::check_generation_refs(&args)?;
+fn generate_packet(
+    args: cli::PacketGenerateArgs,
+    global: &cli::GlobalArgs,
+    profile: Option<&str>,
+) -> Result<()> {
     let dir = &args.out;
+    tokmd_io_port::validate_source_path(dir)
+        .context("packet output directory must be valid UTF-8")?;
+    evidence_packet::check_generation_refs(&args)?;
     crate::receipt_input::ensure_available(dir)?;
     let mut members = Vec::new();
     for name in bundle_generation::packet_members() {
@@ -86,7 +96,7 @@ fn generate_packet(args: cli::PacketGenerateArgs, global: &cli::GlobalArgs) -> R
         context_budget: args.context_budget.clone(),
         paths: args.paths.clone(),
     };
-    let manifest = evidence_packet::stage_manifest(&packet_args, stage)?;
+    let manifest = evidence_packet::stage_manifest(&packet_args, stage, global, profile)?;
     generation.publish_packet(with_syntax)?;
     // Announce the final path only after the whole generation has been installed.
     progress::stage_notice(format_args!("Wrote {}", dir.join("context.md").display()));
