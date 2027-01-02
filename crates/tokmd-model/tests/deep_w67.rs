@@ -209,24 +209,26 @@ fn lang_report_rows_sorted_desc_by_code() {
 }
 
 #[test]
-fn lang_report_tied_rows_sorted_by_name() {
+fn lang_report_tied_rows_sorted_by_name() -> Result<(), Box<dyn std::error::Error>> {
     // Create a synthetic scenario with tied code counts
-    let dir = tempfile::TempDir::new().unwrap();
-    std::fs::write(dir.path().join("alpha.py"), "x = 1\n").unwrap();
-    std::fs::write(dir.path().join("beta.rb"), "x = 1\n").unwrap();
+    let dir = tempfile::TempDir::new()?;
+    std::fs::write(dir.path().join("alpha.py"), "x = 1\n")?;
+    std::fs::write(dir.path().join("beta.rb"), "x = 1\n")?;
 
-    let langs = scan_path(dir.path().to_str().unwrap());
+    let path_str = dir.path().to_str().ok_or("non-UTF-8 temp dir path")?;
+    let langs = scan_path(path_str);
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
-    for window in report.rows.windows(2) {
-        if window[0].code == window[1].code {
+    for (a, b) in report.rows.iter().zip(report.rows.iter().skip(1)) {
+        if a.code == b.code {
             assert!(
-                window[0].lang <= window[1].lang,
+                a.lang <= b.lang,
                 "tied rows must be sorted by name: {} vs {}",
-                window[0].lang,
-                window[1].lang,
+                a.lang,
+                b.lang,
             );
         }
     }
+    Ok(())
 }
 
 #[test]

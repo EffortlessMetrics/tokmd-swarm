@@ -39,11 +39,12 @@ fn contract_read_bytes_exact() {
 }
 
 #[test]
-fn contract_read_bytes_matches_read_to_string_for_utf8() {
+fn contract_read_bytes_matches_read_to_string_for_utf8() -> Result<(), Box<dyn std::error::Error>> {
     let fs = sample_fs();
-    let as_string = fs.read_to_string(Path::new("src/main.rs")).unwrap();
-    let as_bytes = fs.read_bytes(Path::new("src/main.rs")).unwrap();
+    let as_string = fs.read_to_string(Path::new("src/main.rs"))?;
+    let as_bytes = fs.read_bytes(Path::new("src/main.rs"))?;
     assert_eq!(as_bytes, as_string.as_bytes());
+    Ok(())
 }
 
 #[test]

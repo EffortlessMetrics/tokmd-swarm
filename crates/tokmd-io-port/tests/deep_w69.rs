@@ -154,30 +154,33 @@ fn w69_memfs_overwrite() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn w69_hostfs_read_to_string() {
-    let dir = tempfile::tempdir().unwrap();
+fn w69_hostfs_read_to_string() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
     let f = dir.path().join("hi.txt");
-    std::fs::write(&f, "hi").unwrap();
-    assert_eq!(HostFs.read_to_string(&f).unwrap(), "hi");
+    std::fs::write(&f, "hi")?;
+    assert_eq!(HostFs.read_to_string(&f)?, "hi");
+    Ok(())
 }
 
 #[test]
-fn w69_hostfs_read_bytes() {
-    let dir = tempfile::tempdir().unwrap();
+fn w69_hostfs_read_bytes() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
     let f = dir.path().join("bin");
-    std::fs::write(&f, [1, 2, 3]).unwrap();
-    assert_eq!(HostFs.read_bytes(&f).unwrap(), vec![1, 2, 3]);
+    std::fs::write(&f, [1, 2, 3])?;
+    assert_eq!(HostFs.read_bytes(&f)?, vec![1, 2, 3]);
+    Ok(())
 }
 
 #[test]
-fn w69_hostfs_exists_and_predicates() {
-    let dir = tempfile::tempdir().unwrap();
+fn w69_hostfs_exists_and_predicates() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
     let f = dir.path().join("x.txt");
-    std::fs::write(&f, "").unwrap();
+    std::fs::write(&f, "")?;
     assert!(HostFs.exists(&f));
     assert!(HostFs.is_file(&f));
     assert!(!HostFs.is_dir(&f));
     assert!(HostFs.is_dir(dir.path()));
+    Ok(())
 }
 
 #[test]

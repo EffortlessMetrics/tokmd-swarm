@@ -140,7 +140,7 @@ mod tests {
     }
 
     #[test]
-    fn separate_subtracts_child_lines_from_parent_and_labels_child() {
+    fn separate_subtracts_child_lines_from_parent_and_labels_child() -> Result<(), &'static str> {
         let rows = [
             row("docs/mixed.md", "Markdown", FileKind::Parent, 10, 20),
             row("docs/mixed.md", "Rust", FileKind::Child, 4, 5),
@@ -150,11 +150,11 @@ mod tests {
         let parent = aggregated
             .iter()
             .find(|row| row.lang == "Markdown")
-            .expect("separate aggregation should keep parent row");
+            .ok_or("separate aggregation should keep parent row")?;
         let child = aggregated
             .iter()
             .find(|row| row.lang == "Rust (embedded)")
-            .expect("separate aggregation should label child row");
+            .ok_or("separate aggregation should label child row")?;
 
         assert_eq!(parent.code, 6);
         assert_eq!(parent.lines, 15);
@@ -164,6 +164,7 @@ mod tests {
         assert_eq!(child.lines, 5);
         assert_eq!(child.bytes, 0);
         assert_eq!(child.tokens, 0);
+        Ok(())
     }
 
     #[test]

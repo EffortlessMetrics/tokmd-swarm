@@ -149,8 +149,7 @@ fn scenario_lang_rows_sorted_desc_code_then_asc_name() {
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
 
     // Then rows are sorted descending by code, ties broken ascending by name
-    for pair in report.rows.windows(2) {
-        let (a, b) = (&pair[0], &pair[1]);
+    for (a, b) in report.rows.iter().zip(report.rows.iter().skip(1)) {
         assert!(
             a.code > b.code || (a.code == b.code && a.lang <= b.lang),
             "Sort violation: ({}, {}) should come before ({}, {})",
@@ -171,8 +170,7 @@ fn scenario_module_rows_sorted_desc_code_then_asc_module() {
     let report = create_module_report(&langs, &[], 2, ChildIncludeMode::ParentsOnly, 0);
 
     // Then rows are sorted descending by code, ties broken ascending by module name
-    for pair in report.rows.windows(2) {
-        let (a, b) = (&pair[0], &pair[1]);
+    for (a, b) in report.rows.iter().zip(report.rows.iter().skip(1)) {
         assert!(
             a.code > b.code || (a.code == b.code && a.module <= b.module),
             "Sort violation: ({}, {}) should come before ({}, {})",
@@ -193,8 +191,7 @@ fn scenario_export_rows_sorted_desc_code_then_asc_path() {
     let data = create_export_data(&langs, &[], 2, ChildIncludeMode::ParentsOnly, None, 0, 0);
 
     // Then rows are sorted descending by code, ties broken ascending by path
-    for pair in data.rows.windows(2) {
-        let (a, b) = (&pair[0], &pair[1]);
+    for (a, b) in data.rows.iter().zip(data.rows.iter().skip(1)) {
         assert!(
             a.code > b.code || (a.code == b.code && a.path <= b.path),
             "Sort violation: ({}, {}) should come before ({}, {})",
