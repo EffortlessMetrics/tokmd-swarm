@@ -194,7 +194,7 @@ pub(crate) fn dispatch(
         #[cfg(feature = "analysis")]
         cli::Commands::Render(args) => render::handle(args),
         #[cfg(feature = "analysis")]
-        cli::Commands::Packet(args) => packet::handle(args, global),
+        cli::Commands::Packet(args) => packet::handle(args, global, cli.profile.as_deref()),
         #[cfg(not(feature = "analysis"))]
         _ => anyhow::bail!("analysis feature is not enabled"),
     };

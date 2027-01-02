@@ -57,12 +57,12 @@ Required fields:
 | `head` | string | Requested head ref. |
 | `paths` | array of strings | Requested changed paths or review scope. |
 | `status` | string | Packet status: `complete`, `partial`, or `failed`. |
-| `artifacts` | object | Relative packet artifact paths. |
+| `artifacts` | object | Artifact paths as seen from the producer’s working directory. |
 | `review_priority` | array | Optional first-read items derived from packet artifacts. |
 | `warnings` | array | Non-fatal packet warnings. |
 | `errors` | array | Fatal packet or artifact errors. |
 | `non_claims` | array of strings | Claims this packet explicitly does not make. |
-| `reproduce` | array of strings | Commands to regenerate the artifacts. |
+| `reproduce` | array of strings | Suggested commands for the recorded scope. See [Regenerate or move a packet](#regenerate-or-move-a-packet). |
 
 Recommended artifact keys:
 
@@ -101,10 +101,13 @@ evidence and its review priorities.
 
 ## Example
 
+This example shows the current source build. Keep the binary hash with the
+packet because different builds can report the same version.
+
 ```json
 {
   "schema": "tokmd.evidence-packet/v1",
-  "tokmd_version": "1.14.0",
+  "tokmd_version": "1.15.0",
   "preset": "bun-ub",
   "base": "origin/main",
   "head": "HEAD",
@@ -135,11 +138,7 @@ evidence and its review priorities.
     "bun-ub packages review evidence; it does not prove UB exists or is absent"
   ],
   "reproduce": [
-    "tokmd analyze --preset bun-ub --format md --effort-base-ref origin/main --effort-head-ref HEAD --no-progress --output-dir sensors/tokmd src/runtime/api",
-    "tokmd analyze --preset bun-ub --format json --effort-base-ref origin/main --effort-head-ref HEAD --no-progress --output-dir sensors/tokmd src/runtime/api",
-    "tokmd context --budget 64000 --output sensors/tokmd/context.md src/runtime/api",
-    "tokmd syntax --no-progress src/runtime/api > sensors/tokmd/syntax.json",
-    "tokmd evidence-packet --base origin/main --head HEAD src/runtime/api"
+    "tokmd packet generate --preset bun-ub --base=origin/main --head=HEAD --output-dir=sensors/tokmd --context-budget=64000 --syntax --config=auto -- src/runtime/api"
   ]
 }
 ```
@@ -173,6 +172,59 @@ source or an artifact, including the optional `syntax.json` location. A linked
 destination or a pending `.tokmd-bundle-stage` reservation also stops publication.
 If another writer is active, wait for it to finish. Preserve the staging directory
 and its backups if the previous writer reported a recovery failure.
+
+## Regenerate or move a packet
+
+**To take a new measurement**, inspect the command in `reproduce` first.
+A packet from this generator records one `tokmd packet generate` command,
+including the scan flags, exclusions, explicit profile, syntax choice and
+context budget. It uses POSIX shell quoting. Supply the same argument values
+in your shell. Use the same binary, configuration, environment, working
+directory and checkout, including local edits. Check the resolved commits
+if either ref can move.
+
+The manifest lists paths relative to the working directory. The command
+retains the actual input arguments because an absolute path can change
+module names and nesting measurements. For a packet you plan to share, use
+relative inputs and inspect the command for local paths and profile names.
+Choose an unused output directory to keep the previous packet intact. Its
+name must be valid UTF-8.
+
+Older packets and standalone indexes can list individual commands. In
+particular, `tokmd analyze --output-dir` writes `analysis.md` and
+`analysis.json`. The generator writes `analyze.md` and `analyze.json`.
+An old file can hide a missing output. Read each command before running it
+and never run commands from a received manifest automatically.
+
+**To inspect a copy**, keep the original manifest. Resolve relative artifact
+paths from the directory where the producer ran the CLI. For example, a
+manifest at `sensors/tokmd/manifest.json` can refer to
+`sensors/tokmd/analyze.json` from the checkout root. Joining those two
+directories would repeat `sensors/tokmd`. Older absolute paths can still
+open the producer's files after the copy moves.
+
+If the layout changed, compare the copied files with the sender's hashes.
+Then run the indexer from the corresponding directory in the receiving
+checkout. This example uses the scope above, a copy at `../incoming` and
+a fresh directory for the new index. Substitute the verified refs, preset,
+budget and paths for your packet.
+
+```sh
+packet=../incoming
+check=$(mktemp -d) || exit 1
+tokmd evidence-packet \
+  --base origin/main --head HEAD --preset bun-ub --context-budget 64000 \
+  --analyze-md "$packet/analyze.md" --analyze-json "$packet/analyze.json" \
+  --context-md "$packet/context.md" --syntax-json "$packet/syntax.json" \
+  --output "$check/manifest.json" -- src/runtime/api
+```
+
+Omit `--syntax-json` if the sender skipped syntax. If syntax was requested
+and the file is missing, keep the argument so the warning stays visible.
+Open each new artifact path and each referenced syntax signal. Check
+`status`, `warnings` and `errors` even on exit zero. Reindexing checks
+the supplied evidence against the request. It cannot establish which
+checkout produced the bytes or fill gaps in a partial measurement.
 
 ## Windows (PowerShell)
 
@@ -259,8 +311,8 @@ Do not attach a packet marked `complete` when the real state is `partial` or
 
 1. Generate `analyze.md`, `analyze.json`, and `context.md` from the same base,
    head, and paths recorded in `manifest.json`.
-2. Write paths relative to the repository root or packet root, not absolute
-   machine-local paths.
+2. Run the CLI from the repository root for the standard layout. Record
+   the working directory with the packet if you run from a subdirectory.
 3. Record ref-resolution failures as `failed` packets, or do not attach a
    packet at all.
 4. Preserve warnings from `analyze.json`; do not hide them in Markdown-only
