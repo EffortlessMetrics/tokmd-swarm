@@ -583,3 +583,23 @@ fn contextual_names_can_be_bare_jsx_callback_parameters() {
         check("TSX", &source, &[("Page", 1, 1), ("keep", 2, 2)]);
     }
 }
+
+#[test]
+fn dialect_lookup_preserves_markup_aliases_and_unknown_names() {
+    use crate::complexity::{is_complexity_lang, map_language_for_complexity};
+
+    for (name, canonical) in [
+        ("JsX", "jsx"),
+        ("TsX", "tsx"),
+        ("JavaScript", "javascript"),
+        ("TypeScript", "typescript"),
+        ("CPP", "c++"),
+        ("CSharp", "c#"),
+    ] {
+        let mapped = map_language_for_complexity(name);
+        assert_eq!(mapped, canonical);
+        assert!(is_complexity_lang(mapped));
+    }
+    assert_eq!(map_language_for_complexity("JsExtended"), "JsExtended");
+    assert!(!is_complexity_lang("JsExtended"));
+}

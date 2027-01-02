@@ -23,6 +23,25 @@ enum Part {
     Expr(usize),
 }
 
+impl Part {
+    // A component can take type arguments, as in <Select<Item> />.
+    fn type_argument(&mut self, ch: u8, input: &mut &[u8]) -> bool {
+        let Self::Tag(depth) = self else { return false };
+        match ch {
+            b'<' => *depth += 1,
+            // An arrow inside a type argument does not end its list.
+            b'=' if *depth > 0 => {
+                if let Some(after) = input.strip_prefix(b">") {
+                    *input = after;
+                }
+            }
+            b'>' if *depth > 0 => *depth -= 1,
+            _ => return false,
+        }
+        true
+    }
+}
+
 impl Markup {
     pub(super) fn new(language: &str) -> Option<Self> {
         matches!(language, "jsx" | "tsx").then_some(Self {
@@ -39,21 +58,7 @@ impl Markup {
         if !self.typescript {
             return;
         }
-        // In TSX a colon can finish a call or construct signature inside
-        // a type member list. A comma in an array or call cannot introduce
-        // such a member. Restore the enclosing group on every close.
-        match token {
-            b"(" | b"[" => self.groups.push(Group::ExpressionsOrStatements),
-            b"{" if matches!(self.stack.last(), Some(Part::Expr(1))) => {
-                self.groups.push(Group::JsxExpression { assertion: false })
-            }
-            b"{" if self.block_next => self.groups.push(Group::ExpressionsOrStatements),
-            b"{" => self.groups.push(Group::Members),
-            b")" | b"]" | b"}" => {
-                self.groups.pop();
-            }
-            _ => {}
-        }
+        self.observe_group(token);
         // A type assertion in an attribute can itself be a function type.
         // Keep it scoped to this expression and this conditional arm.
         if let Some(Group::JsxExpression { assertion }) = self.groups.last_mut() {
@@ -77,6 +82,24 @@ impl Markup {
                 ));
         self.member_start = matches!(self.groups.last(), Some(Group::Members))
             && matches!(token, b"{" | b"," | b";" | b"new");
+    }
+
+    fn observe_group(&mut self, token: &[u8]) {
+        // In TSX a colon can finish a call or construct signature inside
+        // a type member list. A comma in an array or call cannot introduce
+        // such a member. Restore the enclosing group on every close.
+        match token {
+            b"(" | b"[" => self.groups.push(Group::ExpressionsOrStatements),
+            b"{" if matches!(self.stack.last(), Some(Part::Expr(1))) => {
+                self.groups.push(Group::JsxExpression { assertion: false })
+            }
+            b"{" if self.block_next => self.groups.push(Group::ExpressionsOrStatements),
+            b"{" => self.groups.push(Group::Members),
+            b")" | b"]" | b"}" => {
+                self.groups.pop();
+            }
+            _ => {}
+        }
     }
 
     pub(super) fn enter_body(&mut self) {
@@ -110,28 +133,39 @@ impl Markup {
                     self.stack.pop();
                 }
             }
-            // A component can take type arguments, as in <Select<Item> />.
-            Some(Part::Tag(depth)) if ch == b'<' => *depth += 1,
-            // An arrow inside a type argument does not end the argument list.
-            Some(Part::Tag(depth)) if *depth > 0 && ch == b'=' => {
-                if let Some(after) = tail.strip_prefix(b">") {
-                    *input = after;
-                }
-            }
-            Some(Part::Tag(depth)) if ch == b'>' && *depth > 0 => *depth -= 1,
-            Some(part @ Part::Tag(_)) => match ch {
-                b'/' if tail.starts_with(b">") => *part = Part::Closing,
-                b'>' => *part = Part::Text,
-                b'{' => return self.begin_expression(),
-                b'\'' | b'"' => return false,
-                _ => {}
-            },
+            Some(Part::Tag(_)) => return self.in_tag(ch, input),
             Some(part @ Part::Text) => match ch {
                 b'<' if tail.starts_with(b"/") => *part = Part::Closing,
                 b'<' => self.stack.push(Part::Tag(0)),
                 b'{' => return self.begin_expression(),
                 _ => {}
             },
+            Some(Part::Expr(_)) | None => {
+                return self.embedded_code(ch, tail, expression, following);
+            }
+        }
+        true
+    }
+
+    fn in_tag(&mut self, ch: u8, input: &mut &[u8]) -> bool {
+        let Some(part) = self.stack.last_mut() else {
+            return false;
+        };
+        if part.type_argument(ch, input) {
+            return true;
+        }
+        match ch {
+            b'/' if input.starts_with(b">") => *part = Part::Closing,
+            b'>' => *part = Part::Text,
+            b'{' => return self.begin_expression(),
+            b'\'' | b'"' => return false,
+            _ => {}
+        }
+        true
+    }
+
+    fn embedded_code(&mut self, ch: u8, tail: &[u8], expression: bool, following: &[&str]) -> bool {
+        match self.stack.last_mut() {
             Some(Part::Expr(depth)) if ch == b'{' => {
                 *depth += 1;
                 return false;
@@ -219,11 +253,7 @@ fn call_signature(mut text: impl Iterator<Item = u8>, member_start: bool) -> boo
         match ch {
             b'(' => depth += 1,
             b')' if depth == 1 => {
-                return match text.next() {
-                    Some(b'=') => text.next() == Some(b'>'),
-                    Some(b':') => member_start,
-                    _ => false,
-                };
+                return signature_suffix(text, member_start);
             }
             b')' => depth -= 1,
             b':' => typed = true,
@@ -235,4 +265,12 @@ fn call_signature(mut text: impl Iterator<Item = u8>, member_start: bool) -> boo
         }
     }
     false
+}
+
+fn signature_suffix(mut text: impl Iterator<Item = u8>, member_start: bool) -> bool {
+    match text.next() {
+        Some(b'=') => text.next() == Some(b'>'),
+        Some(b':') => member_start,
+        _ => false,
+    }
 }

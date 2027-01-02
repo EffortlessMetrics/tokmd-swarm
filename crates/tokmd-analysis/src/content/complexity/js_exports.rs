@@ -55,34 +55,19 @@ impl Exports {
             });
         }
 
+        Some(self.read_declaration(lines, start, name))
+    }
+
+    fn read_declaration<'a>(&mut self, lines: &[&str], start: usize, name: &'a str) -> Export<'a> {
         let mut signature = Signature::default();
         let mut depth = 0usize;
         for (i, text) in lines.iter().enumerate().skip(start) {
             // Semicolon-free overloads cannot borrow another function's body.
-            if i > start
-                && !self.lexer.outside_code()
-                && (export_name(text).is_some()
-                    || depth == 0
-                        && signature.nested.is_empty()
-                        && signature.can_end
-                        && matches!(
-                            text.split_whitespace().next(),
-                            Some(
-                                "export"
-                                    | "function"
-                                    | "class"
-                                    | "const"
-                                    | "let"
-                                    | "var"
-                                    | "interface"
-                                    | "type"
-                            )
-                        ))
-            {
-                return Some(Export {
+            if i > start && !self.lexer.outside_code() && signature.ends_before(text, depth) {
+                return Export {
                     name: None,
                     end: i - 1,
-                });
+                };
             }
             self.next = i + 1;
             let following = lines.get(i + 1..).unwrap_or_default();
@@ -96,7 +81,7 @@ impl Exports {
                         depth = 1;
                     } else if token == b";" && signature.nested.is_empty() {
                         self.lexer.finish(input, following);
-                        return Some(Export { name: None, end: i });
+                        return Export { name: None, end: i };
                     }
                 } else if token == b"{" {
                     depth += 1;
@@ -104,20 +89,20 @@ impl Exports {
                     depth -= 1;
                     if depth == 0 {
                         self.lexer.finish(input, following);
-                        return Some(Export {
+                        return Export {
                             name: Some(name),
                             end: i,
-                        });
+                        };
                     }
                 }
             }
         }
         // An incomplete declaration is not an implementation. Consume the
         // rest once, including pathological unterminated input.
-        Some(Export {
+        Export {
             name: None,
             end: lines.len().saturating_sub(1),
-        })
+        }
     }
 }
 
@@ -138,26 +123,29 @@ fn type_alias(text: &str) -> bool {
         && text.contains('=')
 }
 
-pub(crate) fn export_name(text: &str) -> Option<&str> {
+fn function_identifier(text: &str) -> Option<&str> {
     let mut tokens = text.split_whitespace();
     if tokens.next()? != "export" {
         return None;
     }
     let mut word = tokens.next()?;
-    if word == "default" {
-        word = tokens.next()?;
-    }
-    if word == "async" {
-        word = tokens.next()?;
+    for modifier in ["default", "async"] {
+        if word == modifier {
+            word = tokens.next()?;
+        }
     }
     let ident = match word {
         "function" | "function*" => tokens.next()?,
         _ => word.strip_prefix("function*")?,
     };
-    let ident = match ident {
-        "*" => tokens.next()?,
-        _ => ident.trim_start_matches('*'),
-    };
+    match ident {
+        "*" => tokens.next(),
+        _ => Some(ident.trim_start_matches('*')),
+    }
+}
+
+pub(crate) fn export_name(text: &str) -> Option<&str> {
+    let ident = function_identifier(text)?;
     let first = ident.chars().next()?;
     if !first.is_alphabetic() && !matches!(first, '_' | '$') {
         return None;
@@ -175,6 +163,26 @@ struct Signature {
 }
 
 impl Signature {
+    fn ends_before(&self, line: &str, depth: usize) -> bool {
+        export_name(line).is_some()
+            || depth == 0
+                && self.nested.is_empty()
+                && self.can_end
+                && matches!(
+                    line.split_whitespace().next(),
+                    Some(
+                        "export"
+                            | "function"
+                            | "class"
+                            | "const"
+                            | "let"
+                            | "var"
+                            | "interface"
+                            | "type"
+                    )
+                )
+    }
+
     fn opens_body(&mut self, token: &[u8]) -> bool {
         if self.nested.is_empty() {
             if token == b"{" && self.parameters && self.can_end {
@@ -184,6 +192,15 @@ impl Signature {
                 self.parameters = true;
             }
         }
+        self.observe_delimiter(token);
+        self.can_end = !matches!(
+            token,
+            b":" | b"|" | b"&" | b"?" | b"," | b"=>" | b"is" | b"keyof" | b"extends" | b"readonly"
+        );
+        false
+    }
+
+    fn observe_delimiter(&mut self, token: &[u8]) {
         match token {
             b"(" => self.nested.push(b')'),
             b"[" => self.nested.push(b']'),
@@ -196,11 +213,6 @@ impl Signature {
             }
             _ => {}
         }
-        self.can_end = !matches!(
-            token,
-            b":" | b"|" | b"&" | b"?" | b"," | b"=>" | b"is" | b"keyof" | b"extends" | b"readonly"
-        );
-        false
     }
 }
 
@@ -232,19 +244,7 @@ impl Lexer {
             let source = *input;
             *input = tail;
             if let Some(open) = self.open {
-                if open == b'*' {
-                    if ch == b'*'
-                        && let Some(end) = tail.strip_prefix(b"/")
-                    {
-                        *input = end;
-                        self.open = None;
-                    }
-                } else if ch == b'\\' {
-                    *input = tail.get(1..).unwrap_or_default();
-                } else if ch == open {
-                    self.open = None;
-                    self.pattern_allowed = false;
-                    // A string may itself be the complete return type.
+                if self.consume_literal(open, ch, input) {
                     return Some(b"literal");
                 }
                 continue;
@@ -260,72 +260,123 @@ impl Lexer {
                 continue;
             }
             if ch == b'/' {
-                if tail.starts_with(b"/") {
-                    *input = &[];
-                    break;
-                }
-                if let Some(rest) = tail.strip_prefix(b"*") {
-                    self.open = Some(b'*');
-                    *input = rest;
+                if self.comment(input) {
                     continue;
                 }
-                if self.pattern_allowed && !self.unmatched.contains(&ch) {
-                    if let Some(rest) = after_pattern(tail) {
-                        *input = rest;
-                        self.pattern_allowed = false;
-                        return Some(b"literal");
-                    }
-                    self.unmatched.push(ch);
+                if self.pattern(input) {
+                    return Some(b"literal");
                 }
             }
             if matches!(ch, b'\'' | b'"' | b'\x60') {
-                // A stray apostrophe in JSX text cannot start a quoted
-                // string that crosses an unescaped line break.
-                if ch != b'\x60' {
-                    if self.unmatched.contains(&ch) {
-                        continue;
-                    }
-                    if !ends_or_continues(ch, tail) {
-                        self.unmatched.push(ch);
-                        continue;
-                    }
-                }
-                self.open = Some(ch);
+                self.begin_quote(ch, tail);
                 continue;
             }
-            let n = if source.starts_with(b"...") {
-                3
-            } else if source.starts_with(b"=>")
-                || source.starts_with(b"++")
-                || source.starts_with(b"--")
-            {
-                2
-            } else {
-                source
-                    .iter()
-                    .take_while(|c| c.is_ascii_alphanumeric() || matches!(**c, b'_' | b'$' | 128..))
-                    .count()
-                    .max(1)
-            };
-            let (token, rest) = source.split_at_checked(n)?;
-            *input = rest;
-            // Treat "readonly" after a property access as a member name.
-            let member =
-                self.after_dot && (ch.is_ascii_alphabetic() || matches!(ch, b'_' | b'$' | 128..));
-            self.after_dot = token == b".";
-            let token = if member { b"member".as_slice() } else { token };
-            // Prefix negation and increment preserve an expression start.
-            // TS postfix assertions and postfix increments preserve a value.
-            if !matches!(token, b"!" | b"++" | b"--") {
-                self.pattern_allowed = starts_expression(token);
-            }
-            if let Some(jsx) = &mut self.jsx {
-                jsx.observe(token);
-            }
-            return Some(token);
+            return self.code_token(ch, source, input);
         }
         self.unmatched.clear();
         None
+    }
+
+    // Consume a byte of a block comment or string. Only the end of a string
+    // contributes a literal token to the declaration.
+    fn consume_literal(&mut self, open: u8, ch: u8, input: &mut &[u8]) -> bool {
+        let tail = *input;
+        if open == b'*' {
+            if ch == b'*'
+                && let Some(end) = tail.strip_prefix(b"/")
+            {
+                *input = end;
+                self.open = None;
+            }
+        } else if ch == b'\\' {
+            *input = tail.get(1..).unwrap_or_default();
+        } else if ch == open {
+            self.open = None;
+            self.pattern_allowed = false;
+            // A string may itself be the complete return type.
+            return true;
+        }
+
+        false
+    }
+
+    fn comment(&mut self, input: &mut &[u8]) -> bool {
+        if input.starts_with(b"/") {
+            *input = &[];
+        } else if let Some(rest) = input.strip_prefix(b"*") {
+            self.open = Some(b'*');
+            *input = rest;
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn pattern(&mut self, input: &mut &[u8]) -> bool {
+        if !self.pattern_allowed || self.unmatched.contains(&b'/') {
+            return false;
+        }
+        if let Some(rest) = after_pattern(input) {
+            *input = rest;
+            self.pattern_allowed = false;
+            return true;
+        }
+        self.unmatched.push(b'/');
+        false
+    }
+
+    fn begin_quote(&mut self, ch: u8, tail: &[u8]) {
+        // A stray apostrophe in JSX text cannot start a quoted
+        // string that crosses an unescaped line break.
+        if ch != b'\x60' {
+            if self.unmatched.contains(&ch) {
+                return;
+            }
+            if !ends_or_continues(ch, tail) {
+                self.unmatched.push(ch);
+                return;
+            }
+        }
+        self.open = Some(ch);
+    }
+
+    fn code_token<'a>(
+        &mut self,
+        ch: u8,
+        source: &'a [u8],
+        input: &mut &'a [u8],
+    ) -> Option<&'a [u8]> {
+        let (token, rest) = source.split_at_checked(token_width(source))?;
+        *input = rest;
+        // Treat "readonly" after a property access as a member name.
+        let member =
+            self.after_dot && (ch.is_ascii_alphabetic() || matches!(ch, b'_' | b'$' | 128..));
+        self.after_dot = token == b".";
+        let token = if member { b"member".as_slice() } else { token };
+        // Prefix negation and increment preserve an expression start.
+        // TS postfix assertions and postfix increments preserve a value.
+        if !matches!(token, b"!" | b"++" | b"--") {
+            self.pattern_allowed = starts_expression(token);
+        }
+        if let Some(jsx) = &mut self.jsx {
+            jsx.observe(token);
+        }
+
+        Some(token)
+    }
+}
+
+fn token_width(source: &[u8]) -> usize {
+    if source.starts_with(b"...") {
+        3
+    } else if source.starts_with(b"=>") || source.starts_with(b"++") || source.starts_with(b"--") {
+        2
+    } else {
+        source
+            .iter()
+            .take_while(|c| c.is_ascii_alphanumeric() || matches!(**c, b'_' | b'$' | 128..))
+            .count()
+            .max(1)
     }
 }
 

@@ -27,6 +27,18 @@ pub(super) fn count_functions(lang: &str, text: &str) -> (usize, usize, usize) {
     (count, max_len, 0)
 }
 
+fn starts_js_function(trimmed: &str) -> bool {
+    trimmed.starts_with("function ")
+        || trimmed.starts_with("async function ")
+        || trimmed.contains("=> {")
+        || (trimmed.contains("(")
+            && trimmed.contains(") {")
+            && !trimmed.starts_with("if ")
+            && !trimmed.starts_with("while ")
+            && !trimmed.starts_with("for ")
+            && !trimmed.starts_with("switch "))
+}
+
 fn count_js_functions(lines: &[&str], language: &str) -> (usize, usize) {
     let mut count = 0;
     let mut max_len = 0;
@@ -54,17 +66,7 @@ fn count_js_functions(lines: &[&str], language: &str) -> (usize, usize) {
             }
         }
         let trimmed = line.trim();
-        let is_fn_start = trimmed.starts_with("function ")
-            || trimmed.starts_with("async function ")
-            || trimmed.contains("=> {")
-            || (trimmed.contains("(")
-                && trimmed.contains(") {")
-                && !trimmed.starts_with("if ")
-                && !trimmed.starts_with("while ")
-                && !trimmed.starts_with("for ")
-                && !trimmed.starts_with("switch "));
-
-        if !in_fn && is_fn_start {
+        if !in_fn && starts_js_function(trimmed) {
             count += 1;
             in_fn = true;
             fn_start = i;

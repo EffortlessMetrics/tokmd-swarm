@@ -20,24 +20,8 @@ pub(in crate::content::complexity) fn extract_function_name(
             }
         }
         "javascript" | "js" | "typescript" | "ts" | "jsx" | "tsx" => {
-            if let Some(name) = crate::content::complexity::js_exports::export_name(line) {
-                return name.to_owned();
-            }
-            if let Some((_, after_func)) = line.split_once("function ") {
-                return extract_identifier(after_func);
-            }
-            if let Some((_, after_const)) = line.split_once("const ") {
-                return extract_identifier(after_const);
-            }
-            if let Some((_, after_let)) = line.split_once("let ") {
-                return extract_identifier(after_let);
-            }
-            let trimmed = line.trim();
-            if let Some((before_paren, _)) = trimmed.split_once('(') {
-                let words: Vec<&str> = before_paren.split_whitespace().collect();
-                if let Some(last) = words.last() {
-                    return (*last).to_string();
-                }
+            if let Some(name) = js_function_name(line) {
+                return name;
             }
         }
         "go" => {
@@ -49,6 +33,19 @@ pub(in crate::content::complexity) fn extract_function_name(
     }
 
     "unknown".to_string()
+}
+
+fn js_function_name(line: &str) -> Option<String> {
+    if let Some(name) = crate::content::complexity::js_exports::export_name(line) {
+        return Some(name.to_owned());
+    }
+    for prefix in ["function ", "const ", "let "] {
+        if let Some((_, rest)) = line.split_once(prefix) {
+            return Some(extract_identifier(rest));
+        }
+    }
+    let (before, _) = line.split_once('(')?;
+    before.split_whitespace().next_back().map(str::to_owned)
 }
 
 /// Extract identifier from start of string.
