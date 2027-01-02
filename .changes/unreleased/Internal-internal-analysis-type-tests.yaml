@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Propagate setup and decoding errors in tests of analysis types, schemas and effort estimates."

@@ -17,7 +17,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
-    fn effort_assumptions_roundtrip_preserves_overrides() {
+    fn effort_assumptions_roundtrip_preserves_overrides() -> Result<(), Box<dyn std::error::Error>>
+    {
         let assumptions = EffortAssumptions {
             notes: vec!["Generated code excluded".to_string()],
             overrides: BTreeMap::from([
@@ -26,10 +27,11 @@ mod tests {
             ]),
         };
 
-        let json = serde_json::to_string(&assumptions).unwrap();
-        let back: EffortAssumptions = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&assumptions)?;
+        let back: EffortAssumptions = serde_json::from_str(&json)?;
 
         assert_eq!(back.notes, assumptions.notes);
         assert_eq!(back.overrides, assumptions.overrides);
+        Ok(())
     }
 }

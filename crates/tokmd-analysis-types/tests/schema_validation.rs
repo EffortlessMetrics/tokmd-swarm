@@ -104,9 +104,10 @@ fn baseline_version_matches_expected() {
 // =============================================================================
 
 #[test]
-fn analysis_receipt_json_contains_required_envelope_fields() {
+fn analysis_receipt_json_contains_required_envelope_fields()
+-> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_analysis_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
+    let json: Value = serde_json::to_value(receipt)?;
 
     assert_eq!(json["schema_version"], ANALYSIS_SCHEMA_VERSION);
     assert!(json["generated_at_ms"].is_number());
@@ -115,29 +116,32 @@ fn analysis_receipt_json_contains_required_envelope_fields() {
     assert_eq!(json["mode"], "analyze");
     assert!(json["status"].is_string());
     assert!(json["warnings"].is_array());
+    Ok(())
 }
 
 #[test]
-fn analysis_receipt_json_contains_source_fields() {
+fn analysis_receipt_json_contains_source_fields() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_analysis_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
-    let source = &json["source"];
+    let json: Value = serde_json::to_value(receipt)?;
+    let source = json.get("source").ok_or("missing source")?;
 
     assert!(source["inputs"].is_array());
     assert!(source["module_roots"].is_array());
     assert!(source["module_depth"].is_number());
     assert!(source["children"].is_string());
+    Ok(())
 }
 
 #[test]
-fn analysis_receipt_json_contains_args_fields() {
+fn analysis_receipt_json_contains_args_fields() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_analysis_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
-    let args = &json["args"];
+    let json: Value = serde_json::to_value(receipt)?;
+    let args = json.get("args").ok_or("missing args")?;
 
     assert_eq!(args["preset"], "receipt");
     assert_eq!(args["format"], "json");
     assert!(args["import_granularity"].is_string());
+    Ok(())
 }
 
 // =============================================================================
@@ -145,10 +149,10 @@ fn analysis_receipt_json_contains_args_fields() {
 // =============================================================================
 
 #[test]
-fn analysis_receipt_roundtrip() {
+fn analysis_receipt_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_analysis_receipt();
-    let json_str = serde_json::to_string(&receipt).unwrap();
-    let deserialized: AnalysisReceipt = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&receipt)?;
+    let deserialized: AnalysisReceipt = serde_json::from_str(&json_str)?;
 
     assert_eq!(deserialized.schema_version, receipt.schema_version);
     assert_eq!(deserialized.generated_at_ms, receipt.generated_at_ms);
@@ -157,13 +161,15 @@ fn analysis_receipt_roundtrip() {
     assert_eq!(deserialized.tool.version, receipt.tool.version);
     assert_eq!(deserialized.args.preset, receipt.args.preset);
     assert_eq!(deserialized.source.inputs, receipt.source.inputs);
+    Ok(())
 }
 
 #[test]
-fn analysis_receipt_roundtrip_preserves_null_optional_fields() {
+fn analysis_receipt_roundtrip_preserves_null_optional_fields()
+-> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_analysis_receipt();
-    let json_str = serde_json::to_string(&receipt).unwrap();
-    let deserialized: AnalysisReceipt = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&receipt)?;
+    let deserialized: AnalysisReceipt = serde_json::from_str(&json_str)?;
 
     assert!(deserialized.archetype.is_none());
     assert!(deserialized.topics.is_none());
@@ -180,6 +186,7 @@ fn analysis_receipt_roundtrip_preserves_null_optional_fields() {
     assert!(deserialized.complexity.is_none());
     assert!(deserialized.api_surface.is_none());
     assert!(deserialized.fun.is_none());
+    Ok(())
 }
 
 // =============================================================================
@@ -187,9 +194,10 @@ fn analysis_receipt_roundtrip_preserves_null_optional_fields() {
 // =============================================================================
 
 #[test]
-fn analysis_receipt_optional_sections_serialize_as_null() {
+fn analysis_receipt_optional_sections_serialize_as_null() -> Result<(), Box<dyn std::error::Error>>
+{
     let receipt = sample_analysis_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
+    let json: Value = serde_json::to_value(receipt)?;
 
     let optional_fields = [
         "archetype",
@@ -215,6 +223,7 @@ fn analysis_receipt_optional_sections_serialize_as_null() {
             "Optional field '{field}' should be null when None"
         );
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -222,27 +231,29 @@ fn analysis_receipt_optional_sections_serialize_as_null() {
 // =============================================================================
 
 #[test]
-fn analysis_source_roundtrip() {
+fn analysis_source_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let source = sample_analysis_source();
-    let json_str = serde_json::to_string(&source).unwrap();
-    let deserialized: AnalysisSource = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&source)?;
+    let deserialized: AnalysisSource = serde_json::from_str(&json_str)?;
 
     assert_eq!(deserialized.inputs, source.inputs);
     assert_eq!(deserialized.module_roots, source.module_roots);
     assert_eq!(deserialized.module_depth, source.module_depth);
     assert_eq!(deserialized.children, source.children);
+    Ok(())
 }
 
 #[test]
-fn analysis_source_optional_fields_absent_when_none() {
+fn analysis_source_optional_fields_absent_when_none() -> Result<(), Box<dyn std::error::Error>> {
     let source = sample_analysis_source();
-    let json: Value = serde_json::to_value(source).unwrap();
+    let json: Value = serde_json::to_value(source)?;
 
     assert!(json["export_path"].is_null());
     assert!(json["base_receipt_path"].is_null());
     assert!(json["export_schema_version"].is_null());
     assert!(json["export_generated_at_ms"].is_null());
     assert!(json["base_signature"].is_null());
+    Ok(())
 }
 
 // =============================================================================
@@ -250,20 +261,21 @@ fn analysis_source_optional_fields_absent_when_none() {
 // =============================================================================
 
 #[test]
-fn analysis_args_meta_roundtrip() {
+fn analysis_args_meta_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let args = sample_analysis_args();
-    let json_str = serde_json::to_string(&args).unwrap();
-    let deserialized: AnalysisArgsMeta = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&args)?;
+    let deserialized: AnalysisArgsMeta = serde_json::from_str(&json_str)?;
 
     assert_eq!(deserialized.preset, args.preset);
     assert_eq!(deserialized.format, args.format);
     assert_eq!(deserialized.import_granularity, args.import_granularity);
+    Ok(())
 }
 
 #[test]
-fn analysis_args_meta_optional_fields_null_when_none() {
+fn analysis_args_meta_optional_fields_null_when_none() -> Result<(), Box<dyn std::error::Error>> {
     let args = sample_analysis_args();
-    let json: Value = serde_json::to_value(args).unwrap();
+    let json: Value = serde_json::to_value(args)?;
 
     assert!(json["window_tokens"].is_null());
     assert!(json["git"].is_null());
@@ -272,6 +284,7 @@ fn analysis_args_meta_optional_fields_null_when_none() {
     assert!(json["max_commits"].is_null());
     assert!(json["max_commit_files"].is_null());
     assert!(json["max_file_bytes"].is_null());
+    Ok(())
 }
 
 // =============================================================================
@@ -279,10 +292,10 @@ fn analysis_args_meta_optional_fields_null_when_none() {
 // =============================================================================
 
 #[test]
-fn analysis_receipt_top_level_keys_are_known() {
+fn analysis_receipt_top_level_keys_are_known() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_analysis_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
-    let obj = json.as_object().unwrap();
+    let json: Value = serde_json::to_value(receipt)?;
+    let obj = json.as_object().ok_or("expected JSON object")?;
 
     let known_keys: Vec<&str> = vec![
         "schema_version",
@@ -324,6 +337,7 @@ fn analysis_receipt_top_level_keys_are_known() {
             "Missing expected key in AnalysisReceipt: '{expected}'"
         );
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -331,12 +345,13 @@ fn analysis_receipt_top_level_keys_are_known() {
 // =============================================================================
 
 #[test]
-fn scan_status_values_in_analysis_context() {
-    let complete = serde_json::to_string(&ScanStatus::Complete).unwrap();
-    let partial = serde_json::to_string(&ScanStatus::Partial).unwrap();
+fn scan_status_values_in_analysis_context() -> Result<(), Box<dyn std::error::Error>> {
+    let complete = serde_json::to_string(&ScanStatus::Complete)?;
+    let partial = serde_json::to_string(&ScanStatus::Partial)?;
 
     assert_eq!(complete, "\"complete\"");
     assert_eq!(partial, "\"partial\"");
+    Ok(())
 }
 
 // =============================================================================
@@ -344,14 +359,16 @@ fn scan_status_values_in_analysis_context() {
 // =============================================================================
 
 #[test]
-fn analysis_receipt_schema_version_field_matches_constant() {
+fn analysis_receipt_schema_version_field_matches_constant() -> Result<(), Box<dyn std::error::Error>>
+{
     let receipt = sample_analysis_receipt();
 
     assert_eq!(receipt.schema_version, ANALYSIS_SCHEMA_VERSION);
 
-    let json: Value = serde_json::to_value(receipt).unwrap();
+    let json: Value = serde_json::to_value(receipt)?;
     assert_eq!(
-        json["schema_version"].as_u64().unwrap(),
-        ANALYSIS_SCHEMA_VERSION as u64
+        json["schema_version"].as_u64(),
+        Some(ANALYSIS_SCHEMA_VERSION as u64)
     );
+    Ok(())
 }
