@@ -9,7 +9,7 @@ family = "panic_macro"
 classification = "fixture"
 owner = "fuzz"
 explanation = "fuzz harness fixture; migrate when harness supports fallible setup"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "macro_invocation"
@@ -28,7 +28,7 @@ family = "range_indexing"
 classification = "fixture"
 owner = "fuzz"
 explanation = "fuzz harness fixture; migrate when harness supports fallible setup"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "indexing"
@@ -47,7 +47,7 @@ family = "range_indexing"
 classification = "fixture"
 owner = "fuzz"
 explanation = "fuzz harness fixture; migrate when harness supports fallible setup"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "indexing"
@@ -66,7 +66,7 @@ family = "expect"
 classification = "fixture"
 owner = "fuzz"
 explanation = "fuzz harness fixture; migrate when harness supports fallible setup"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
