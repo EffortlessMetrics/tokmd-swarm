@@ -120,7 +120,7 @@ mod tests {
         let artifact = proof_run_summary_artifact("abc123")?;
 
         let ProofEvidenceArtifact::ProofRunSummary(summary) = artifact else {
-            panic!("expected proof-run summary");
+            anyhow::bail!("expected proof-run summary");
         };
         assert_eq!(summary.schema, PROOF_RUN_SUMMARY_SCHEMA);
         assert_eq!(summary.profile, "fast");
@@ -134,7 +134,7 @@ mod tests {
         let artifact = proof_run_observation_artifact("abc123")?;
 
         let ProofEvidenceArtifact::ProofRunObservation(observation) = artifact else {
-            panic!("expected proof-run observation");
+            anyhow::bail!("expected proof-run observation");
         };
         assert_eq!(observation.schema, PROOF_RUN_OBSERVATION_SCHEMA);
         assert_eq!(observation.profile, "fast");
@@ -147,7 +147,7 @@ mod tests {
         let artifact = proof_executor_observation_artifact("abc123")?;
 
         let ProofEvidenceArtifact::ProofExecutorObservation(observation) = artifact else {
-            panic!("expected proof-executor observation");
+            anyhow::bail!("expected proof-executor observation");
         };
         assert_eq!(observation.schema, PROOF_EXECUTOR_OBSERVATION_SCHEMA);
         assert_eq!(observation.family, "coverage");
@@ -164,7 +164,7 @@ mod tests {
         let artifact = coverage_receipt_artifact("abc123", true, true)?;
 
         let ProofEvidenceArtifact::CoverageReceipt(receipt) = artifact else {
-            panic!("expected coverage receipt");
+            anyhow::bail!("expected coverage receipt");
         };
         assert_eq!(receipt.schema, COVERAGE_RECEIPT_SCHEMA);
         assert_eq!(receipt.sha, "abc123");
@@ -178,7 +178,7 @@ mod tests {
         let artifact = proof_pack_route_artifact("abc123")?;
 
         let ProofEvidenceArtifact::ProofPackRoute(route) = artifact else {
-            panic!("expected proof-pack route");
+            anyhow::bail!("expected proof-pack route");
         };
         assert_eq!(route.schema, PROOF_PACK_ROUTE_SCHEMA);
         assert_eq!(route.summary.changed_file_count, 1);

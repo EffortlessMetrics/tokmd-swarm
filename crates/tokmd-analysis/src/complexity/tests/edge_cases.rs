@@ -4,6 +4,7 @@
 //! scenarios for deeply nested code, additional languages, and report
 //! aggregate invariants.
 
+use anyhow::Context;
 use std::fs;
 use std::path::PathBuf;
 
@@ -38,18 +39,18 @@ fn make_export(rows: Vec<FileRow>) -> ExportData {
     }
 }
 
-fn write_temp_files(files: &[(&str, &str)]) -> (tempfile::TempDir, Vec<PathBuf>) {
-    let dir = tempfile::tempdir().expect("create tempdir");
+fn write_temp_files(files: &[(&str, &str)]) -> anyhow::Result<(tempfile::TempDir, Vec<PathBuf>)> {
+    let dir = tempfile::tempdir().context("create tempdir")?;
     let mut paths = Vec::new();
     for (rel, content) in files {
         let full = dir.path().join(rel);
         if let Some(parent) = full.parent() {
-            fs::create_dir_all(parent).unwrap();
+            fs::create_dir_all(parent)?;
         }
-        fs::write(&full, content).unwrap();
+        fs::write(&full, content)?;
         paths.push(PathBuf::from(rel));
     }
-    (dir, paths)
+    Ok((dir, paths))
 }
 
 // ── Deeply nested code ──────────────────────────────────────────
@@ -58,7 +59,7 @@ mod deeply_nested {
     use super::*;
 
     #[test]
-    fn given_deeply_nested_rust_when_analyzed_then_high_cyclomatic() {
+    fn given_deeply_nested_rust_when_analyzed_then_high_cyclomatic() -> anyhow::Result<()> {
         let code = "\
 fn deep(x: i32, y: i32, z: i32) -> i32 {
     if x > 0 {
@@ -85,7 +86,7 @@ fn deep(x: i32, y: i32, z: i32) -> i32 {
     42
 }
 ";
-        let (dir, paths) = write_temp_files(&[("nested.rs", code)]);
+        let (dir, paths) = write_temp_files(&[("nested.rs", code)])?;
         let export = make_export(vec![make_row("nested.rs", "src", "Rust", 25)]);
         let report = build_complexity_report(
             dir.path(),
@@ -93,8 +94,7 @@ fn deep(x: i32, y: i32, z: i32) -> i32 {
             &export,
             &AnalysisLimits::default(),
             false,
-        )
-        .unwrap();
+        )?;
 
         assert_eq!(report.files.len(), 1);
         assert!(
@@ -106,10 +106,11 @@ fn deep(x: i32, y: i32, z: i32) -> i32 {
             report.files[0].risk_level,
             ComplexityRisk::Moderate | ComplexityRisk::High | ComplexityRisk::Critical
         ));
+        Ok(())
     }
 
     #[test]
-    fn given_deeply_nested_rust_when_analyzed_then_nesting_depth_detected() {
+    fn given_deeply_nested_rust_when_analyzed_then_nesting_depth_detected() -> anyhow::Result<()> {
         let code = "\
 fn deep_nest() {
     if true {
@@ -123,7 +124,7 @@ fn deep_nest() {
     }
 }
 ";
-        let (dir, paths) = write_temp_files(&[("deep.rs", code)]);
+        let (dir, paths) = write_temp_files(&[("deep.rs", code)])?;
         let export = make_export(vec![make_row("deep.rs", "src", "Rust", 12)]);
         let report = build_complexity_report(
             dir.path(),
@@ -131,13 +132,17 @@ fn deep_nest() {
             &export,
             &AnalysisLimits::default(),
             false,
-        )
-        .unwrap();
+        )?;
 
         assert_eq!(report.files.len(), 1);
-        if let Some(nesting) = report.files[0].max_nesting {
-            assert!(nesting >= 4, "expected nesting depth >= 4, got {nesting}");
-        }
+        let nesting = report
+            .files
+            .first()
+            .context("missing file")?
+            .max_nesting
+            .context("missing nesting depth")?;
+        assert!(nesting >= 4, "expected nesting depth >= 4, got {nesting}");
+        Ok(())
     }
 }
 
@@ -147,7 +152,7 @@ mod language_support {
     use super::*;
 
     #[test]
-    fn given_ruby_file_when_analyzed_then_functions_detected() {
+    fn given_ruby_file_when_analyzed_then_functions_detected() -> anyhow::Result<()> {
         let code = "\
 def greet(name)
   if name
@@ -161,7 +166,7 @@ def add(a, b)
   a + b
 end
 ";
-        let (dir, paths) = write_temp_files(&[("app.rb", code)]);
+        let (dir, paths) = write_temp_files(&[("app.rb", code)])?;
         let export = make_export(vec![make_row("app.rb", ".", "Ruby", 12)]);
         let report = build_complexity_report(
             dir.path(),
@@ -169,15 +174,15 @@ end
             &export,
             &AnalysisLimits::default(),
             false,
-        )
-        .unwrap();
+        )?;
 
         assert_eq!(report.total_functions, 2);
         assert_eq!(report.files.len(), 1);
+        Ok(())
     }
 
     #[test]
-    fn given_c_sharp_file_when_analyzed_then_functions_detected() {
+    fn given_c_sharp_file_when_analyzed_then_functions_detected() -> anyhow::Result<()> {
         let code = "\
 public class Program {
     static void Main(string[] args) {
@@ -191,7 +196,7 @@ public class Program {
     }
 }
 ";
-        let (dir, paths) = write_temp_files(&[("Program.cs", code)]);
+        let (dir, paths) = write_temp_files(&[("Program.cs", code)])?;
         let export = make_export(vec![make_row("Program.cs", ".", "C#", 12)]);
         let report = build_complexity_report(
             dir.path(),
@@ -199,18 +204,18 @@ public class Program {
             &export,
             &AnalysisLimits::default(),
             false,
-        )
-        .unwrap();
+        )?;
 
         assert!(
             report.total_functions >= 2,
             "C# file should detect functions, got {}",
             report.total_functions
         );
+        Ok(())
     }
 
     #[test]
-    fn given_typescript_file_when_analyzed_then_functions_detected() {
+    fn given_typescript_file_when_analyzed_then_functions_detected() -> anyhow::Result<()> {
         let code = "\
 function greet(name: string): void {
     if (name) {
@@ -224,7 +229,7 @@ function add(a: number, b: number): number {
     return a + b;
 }
 ";
-        let (dir, paths) = write_temp_files(&[("app.ts", code)]);
+        let (dir, paths) = write_temp_files(&[("app.ts", code)])?;
         let export = make_export(vec![make_row("app.ts", ".", "TypeScript", 12)]);
         let report = build_complexity_report(
             dir.path(),
@@ -232,11 +237,11 @@ function add(a: number, b: number): number {
             &export,
             &AnalysisLimits::default(),
             false,
-        )
-        .unwrap();
+        )?;
 
         assert_eq!(report.total_functions, 2);
         assert!(report.avg_cyclomatic > 0.0);
+        Ok(())
     }
 }
 
@@ -246,7 +251,8 @@ mod aggregate_invariants {
     use super::*;
 
     #[test]
-    fn given_multiple_files_when_analyzed_then_avg_cyclomatic_between_min_and_max() {
+    fn given_multiple_files_when_analyzed_then_avg_cyclomatic_between_min_and_max()
+    -> anyhow::Result<()> {
         let code_simple = "fn simple() { let x = 1; }\n";
         let code_branchy = "\
 fn branchy(x: i32) -> i32 {
@@ -261,7 +267,7 @@ fn branchy(x: i32) -> i32 {
 }
 ";
         let (dir, paths) =
-            write_temp_files(&[("simple.rs", code_simple), ("branchy.rs", code_branchy)]);
+            write_temp_files(&[("simple.rs", code_simple), ("branchy.rs", code_branchy)])?;
         let export = make_export(vec![
             make_row("simple.rs", "src", "Rust", 1),
             make_row("branchy.rs", "src", "Rust", 12),
@@ -272,8 +278,7 @@ fn branchy(x: i32) -> i32 {
             &export,
             &AnalysisLimits::default(),
             false,
-        )
-        .unwrap();
+        )?;
 
         let min_cyclo = report
             .files
@@ -294,16 +299,17 @@ fn branchy(x: i32) -> i32 {
             report.avg_cyclomatic,
             max_cyclo
         );
+        Ok(())
     }
 
     #[test]
-    fn given_files_when_analyzed_then_high_risk_count_le_total_files() {
+    fn given_files_when_analyzed_then_high_risk_count_le_total_files() -> anyhow::Result<()> {
         let code = "\
 fn moderate(x: i32) -> i32 {
     if x > 0 { if x > 10 { 42 } else { x } } else { 0 }
 }
 ";
-        let (dir, paths) = write_temp_files(&[("a.rs", code), ("b.rs", code)]);
+        let (dir, paths) = write_temp_files(&[("a.rs", code), ("b.rs", code)])?;
         let export = make_export(vec![
             make_row("a.rs", "src", "Rust", 3),
             make_row("b.rs", "src", "Rust", 3),
@@ -314,10 +320,10 @@ fn moderate(x: i32) -> i32 {
             &export,
             &AnalysisLimits::default(),
             false,
-        )
-        .unwrap();
+        )?;
 
         assert!(report.high_risk_files <= report.files.len());
+        Ok(())
     }
 }
 
@@ -327,14 +333,14 @@ mod determinism {
     use super::*;
 
     #[test]
-    fn given_same_input_when_analyzed_twice_then_output_is_identical() {
+    fn given_same_input_when_analyzed_twice_then_output_is_identical() -> anyhow::Result<()> {
         let code = "\
 fn branchy(x: i32) -> i32 {
     if x > 0 { if x > 10 { 42 } else { x } } else { 0 }
 }
 fn simple() { let y = 1; }
 ";
-        let (dir, paths) = write_temp_files(&[("lib.rs", code)]);
+        let (dir, paths) = write_temp_files(&[("lib.rs", code)])?;
         let export = make_export(vec![make_row("lib.rs", "src", "Rust", 5)]);
 
         let r1 = build_complexity_report(
@@ -343,16 +349,14 @@ fn simple() { let y = 1; }
             &export,
             &AnalysisLimits::default(),
             true,
-        )
-        .unwrap();
+        )?;
         let r2 = build_complexity_report(
             dir.path(),
             &paths,
             &export,
             &AnalysisLimits::default(),
             true,
-        )
-        .unwrap();
+        )?;
 
         assert_eq!(r1.total_functions, r2.total_functions);
         assert_eq!(r1.max_cyclomatic, r2.max_cyclomatic);
@@ -363,6 +367,7 @@ fn simple() { let y = 1; }
             assert_eq!(f1.cyclomatic_complexity, f2.cyclomatic_complexity);
             assert_eq!(f1.function_count, f2.function_count);
         }
+        Ok(())
     }
 }
 
@@ -372,9 +377,9 @@ mod empty_minimal {
     use super::*;
 
     #[test]
-    fn given_file_with_no_functions_when_analyzed_then_zero_function_count() {
+    fn given_file_with_no_functions_when_analyzed_then_zero_function_count() -> anyhow::Result<()> {
         let code = "// Just a comment, no functions\nlet x = 42;\n";
-        let (dir, paths) = write_temp_files(&[("nofn.rs", code)]);
+        let (dir, paths) = write_temp_files(&[("nofn.rs", code)])?;
         let export = make_export(vec![make_row("nofn.rs", "src", "Rust", 2)]);
         let report = build_complexity_report(
             dir.path(),
@@ -382,18 +387,18 @@ mod empty_minimal {
             &export,
             &AnalysisLimits::default(),
             false,
-        )
-        .unwrap();
+        )?;
 
         // File is analyzed but has no functions
         if !report.files.is_empty() {
             assert_eq!(report.files[0].function_count, 0);
         }
+        Ok(())
     }
 
     #[test]
-    fn given_empty_file_when_analyzed_then_no_crash() {
-        let (dir, paths) = write_temp_files(&[("empty.rs", "")]);
+    fn given_empty_file_when_analyzed_then_no_crash() -> anyhow::Result<()> {
+        let (dir, paths) = write_temp_files(&[("empty.rs", "")])?;
         let export = make_export(vec![make_row("empty.rs", "src", "Rust", 0)]);
         let report = build_complexity_report(
             dir.path(),
@@ -401,10 +406,10 @@ mod empty_minimal {
             &export,
             &AnalysisLimits::default(),
             false,
-        )
-        .unwrap();
+        )?;
 
         // Should not panic; may or may not include the file
         assert!(report.total_functions == 0);
+        Ok(())
     }
 }

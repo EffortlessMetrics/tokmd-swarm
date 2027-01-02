@@ -271,10 +271,10 @@ fn make_derived() -> DerivedReport {
     }
 }
 
-fn text(output: RenderedOutput) -> String {
+fn text(output: RenderedOutput) -> anyhow::Result<String> {
     match output {
-        RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text output"),
+        RenderedOutput::Text(s) => Ok(s),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text output"),
     }
 }
 
@@ -283,25 +283,23 @@ fn text(output: RenderedOutput) -> String {
 // ===========================================================================
 
 #[test]
-fn w58_analysis_md_empty_receipt() {
+fn w58_analysis_md_empty_receipt() -> anyhow::Result<()> {
     let r = base_receipt();
-    insta::assert_snapshot!(
-        "w58_analysis_md_empty_receipt",
-        text(render(&r, AnalysisFormat::Md).unwrap())
-    );
+    let rendered = text(render(&r, AnalysisFormat::Md)?)?;
+    insta::assert_snapshot!("w58_analysis_md_empty_receipt", rendered);
+    Ok(())
 }
 
 #[test]
-fn w58_analysis_md_with_warnings() {
+fn w58_analysis_md_with_warnings() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.warnings = vec![
         "git feature disabled".into(),
         "content feature disabled".into(),
     ];
-    insta::assert_snapshot!(
-        "w58_analysis_md_with_warnings",
-        text(render(&r, AnalysisFormat::Md).unwrap())
-    );
+    let rendered = text(render(&r, AnalysisFormat::Md)?)?;
+    insta::assert_snapshot!("w58_analysis_md_with_warnings", rendered);
+    Ok(())
 }
 
 // ===========================================================================
@@ -309,38 +307,35 @@ fn w58_analysis_md_with_warnings() {
 // ===========================================================================
 
 #[test]
-fn w58_analysis_md_derived_full() {
+fn w58_analysis_md_derived_full() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.derived = Some(make_derived());
-    insta::assert_snapshot!(
-        "w58_analysis_md_derived_full",
-        text(render(&r, AnalysisFormat::Md).unwrap())
-    );
+    let rendered = text(render(&r, AnalysisFormat::Md)?)?;
+    insta::assert_snapshot!("w58_analysis_md_derived_full", rendered);
+    Ok(())
 }
 
 #[test]
-fn w58_analysis_md_derived_no_todo() {
+fn w58_analysis_md_derived_no_todo() -> anyhow::Result<()> {
     let mut r = base_receipt();
     let mut d = make_derived();
     d.todo = None;
     r.derived = Some(d);
-    insta::assert_snapshot!(
-        "w58_analysis_md_derived_no_todo",
-        text(render(&r, AnalysisFormat::Md).unwrap())
-    );
+    let rendered = text(render(&r, AnalysisFormat::Md)?)?;
+    insta::assert_snapshot!("w58_analysis_md_derived_no_todo", rendered);
+    Ok(())
 }
 
 #[test]
-fn w58_analysis_md_derived_no_cocomo() {
+fn w58_analysis_md_derived_no_cocomo() -> anyhow::Result<()> {
     let mut r = base_receipt();
     let mut d = make_derived();
     d.cocomo = None;
     d.context_window = None;
     r.derived = Some(d);
-    insta::assert_snapshot!(
-        "w58_analysis_md_derived_no_cocomo",
-        text(render(&r, AnalysisFormat::Md).unwrap())
-    );
+    let rendered = text(render(&r, AnalysisFormat::Md)?)?;
+    insta::assert_snapshot!("w58_analysis_md_derived_no_cocomo", rendered);
+    Ok(())
 }
 
 // ===========================================================================
@@ -348,7 +343,7 @@ fn w58_analysis_md_derived_no_cocomo() {
 // ===========================================================================
 
 #[test]
-fn w58_analysis_md_health_preset() {
+fn w58_analysis_md_health_preset() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.args.preset = "health".into();
     r.derived = Some(make_derived());
@@ -379,14 +374,13 @@ fn w58_analysis_md_health_preset() {
             functions: None,
         }],
     });
-    insta::assert_snapshot!(
-        "w58_analysis_md_health_preset",
-        text(render(&r, AnalysisFormat::Md).unwrap())
-    );
+    let rendered = text(render(&r, AnalysisFormat::Md)?)?;
+    insta::assert_snapshot!("w58_analysis_md_health_preset", rendered);
+    Ok(())
 }
 
 #[test]
-fn w58_analysis_md_risk_preset_with_entropy() {
+fn w58_analysis_md_risk_preset_with_entropy() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.args.preset = "risk".into();
     r.derived = Some(make_derived());
@@ -408,14 +402,13 @@ fn w58_analysis_md_risk_preset_with_entropy() {
             },
         ],
     });
-    insta::assert_snapshot!(
-        "w58_analysis_md_risk_preset_with_entropy",
-        text(render(&r, AnalysisFormat::Md).unwrap())
-    );
+    let rendered = text(render(&r, AnalysisFormat::Md)?)?;
+    insta::assert_snapshot!("w58_analysis_md_risk_preset_with_entropy", rendered);
+    Ok(())
 }
 
 #[test]
-fn w58_analysis_md_supply_preset() {
+fn w58_analysis_md_supply_preset() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.args.preset = "supply".into();
     r.derived = Some(make_derived());
@@ -446,10 +439,9 @@ fn w58_analysis_md_supply_preset() {
             dependencies: 42,
         }],
     });
-    insta::assert_snapshot!(
-        "w58_analysis_md_supply_preset",
-        text(render(&r, AnalysisFormat::Md).unwrap())
-    );
+    let rendered = text(render(&r, AnalysisFormat::Md)?)?;
+    insta::assert_snapshot!("w58_analysis_md_supply_preset", rendered);
+    Ok(())
 }
 
 // ===========================================================================
@@ -457,7 +449,7 @@ fn w58_analysis_md_supply_preset() {
 // ===========================================================================
 
 #[test]
-fn w58_analysis_md_archetype_with_topics() {
+fn w58_analysis_md_archetype_with_topics() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.archetype = Some(Archetype {
         kind: "monorepo".into(),
@@ -492,14 +484,13 @@ fn w58_analysis_md_archetype_with_topics() {
             }],
         )]),
     });
-    insta::assert_snapshot!(
-        "w58_analysis_md_archetype_with_topics",
-        text(render(&r, AnalysisFormat::Md).unwrap())
-    );
+    let rendered = text(render(&r, AnalysisFormat::Md)?)?;
+    insta::assert_snapshot!("w58_analysis_md_archetype_with_topics", rendered);
+    Ok(())
 }
 
 #[test]
-fn w58_analysis_md_license_section() {
+fn w58_analysis_md_license_section() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.license = Some(LicenseReport {
         effective: Some("MIT OR Apache-2.0".into()),
@@ -518,14 +509,13 @@ fn w58_analysis_md_license_section() {
             },
         ],
     });
-    insta::assert_snapshot!(
-        "w58_analysis_md_license_section",
-        text(render(&r, AnalysisFormat::Md).unwrap())
-    );
+    let rendered = text(render(&r, AnalysisFormat::Md)?)?;
+    insta::assert_snapshot!("w58_analysis_md_license_section", rendered);
+    Ok(())
 }
 
 #[test]
-fn w58_analysis_md_imports_section() {
+fn w58_analysis_md_imports_section() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.imports = Some(ImportReport {
         granularity: "module".into(),
@@ -547,10 +537,9 @@ fn w58_analysis_md_imports_section() {
             },
         ],
     });
-    insta::assert_snapshot!(
-        "w58_analysis_md_imports_section",
-        text(render(&r, AnalysisFormat::Md).unwrap())
-    );
+    let rendered = text(render(&r, AnalysisFormat::Md)?)?;
+    insta::assert_snapshot!("w58_analysis_md_imports_section", rendered);
+    Ok(())
 }
 
 // ===========================================================================
@@ -558,20 +547,24 @@ fn w58_analysis_md_imports_section() {
 // ===========================================================================
 
 #[test]
-fn w58_analysis_json_empty() {
+fn w58_analysis_json_empty() -> anyhow::Result<()> {
     let r = base_receipt();
-    let rendered = text(render(&r, AnalysisFormat::Json).unwrap());
-    let v: serde_json::Value = serde_json::from_str(&rendered).unwrap();
+    let rendered = text(render(&r, AnalysisFormat::Json)?)?;
+    let v: serde_json::Value = serde_json::from_str(&rendered)?;
     insta::assert_json_snapshot!("w58_analysis_json_empty", v);
+
+    Ok(())
 }
 
 #[test]
-fn w58_analysis_json_with_derived() {
+fn w58_analysis_json_with_derived() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.derived = Some(make_derived());
-    let rendered = text(render(&r, AnalysisFormat::Json).unwrap());
-    let v: serde_json::Value = serde_json::from_str(&rendered).unwrap();
+    let rendered = text(render(&r, AnalysisFormat::Json)?)?;
+    let v: serde_json::Value = serde_json::from_str(&rendered)?;
     insta::assert_json_snapshot!("w58_analysis_json_with_derived", v);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -579,13 +572,12 @@ fn w58_analysis_json_with_derived() {
 // ===========================================================================
 
 #[test]
-fn w58_analysis_xml_with_derived() {
+fn w58_analysis_xml_with_derived() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.derived = Some(make_derived());
-    insta::assert_snapshot!(
-        "w58_analysis_xml_with_derived",
-        text(render(&r, AnalysisFormat::Xml).unwrap())
-    );
+    let rendered = text(render(&r, AnalysisFormat::Xml)?)?;
+    insta::assert_snapshot!("w58_analysis_xml_with_derived", rendered);
+    Ok(())
 }
 
 // ===========================================================================
@@ -593,11 +585,10 @@ fn w58_analysis_xml_with_derived() {
 // ===========================================================================
 
 #[test]
-fn w58_analysis_svg_with_context_window() {
+fn w58_analysis_svg_with_context_window() -> anyhow::Result<()> {
     let mut r = base_receipt();
     r.derived = Some(make_derived());
-    insta::assert_snapshot!(
-        "w58_analysis_svg_with_context_window",
-        text(render(&r, AnalysisFormat::Svg).unwrap())
-    );
+    let rendered = text(render(&r, AnalysisFormat::Svg)?)?;
+    insta::assert_snapshot!("w58_analysis_svg_with_context_window", rendered);
+    Ok(())
 }

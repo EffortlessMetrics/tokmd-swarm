@@ -1,6 +1,8 @@
 #![cfg(feature = "analysis")]
 
 mod common;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
 
 use assert_cmd::Command;
 use serde_json::Value;
@@ -14,7 +16,9 @@ fn tokmd_cmd() -> Command {
 }
 
 #[test]
-fn analyze_receipt_preset_json_smoke() {
+fn analyze_receipt_preset_json_smoke() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+
     let output = tokmd_cmd()
         .arg("analyze")
         .arg(".")
@@ -23,7 +27,7 @@ fn analyze_receipt_preset_json_smoke() {
         .arg("--format")
         .arg("json")
         .output()
-        .expect("failed to execute tokmd analyze");
+        .context("failed to execute tokmd analyze")?;
 
     assert!(
         output.status.success(),
@@ -31,8 +35,8 @@ fn analyze_receipt_preset_json_smoke() {
         output.status
     );
 
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
-    let json: Value = serde_json::from_str(&stdout).expect("invalid JSON output");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
+    let json: Value = serde_json::from_str(&stdout).context("invalid JSON output")?;
 
     assert_eq!(json["mode"], "analysis");
     assert_eq!(json["schema_version"], 9);
@@ -41,6 +45,7 @@ fn analyze_receipt_preset_json_smoke() {
     // A couple of stable "shape" checks
     assert!(json.get("source").is_some());
     assert!(json.get("args").is_some());
+    Ok(())
 }
 
 #[test]
@@ -266,37 +271,41 @@ fn run_analysis_keeps_the_full_export_when_ranking_ten_files() -> anyhow::Result
 }
 
 #[test]
-fn analyze_help_lists_bun_ub_preset() {
+fn analyze_help_lists_bun_ub_preset() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .arg("analyze")
         .arg("--help")
         .output()
-        .expect("failed to execute tokmd analyze --help");
+        .context("failed to execute tokmd analyze --help")?;
 
     assert!(
         output.status.success(),
         "tokmd analyze --help failed: {:?}",
         output.status
     );
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
     assert!(
         stdout.contains("bun-ub"),
         "help should list bun-ub as an analyze preset:\n{stdout}"
     );
+
+    Ok(())
 }
 
 #[test]
-fn analyze_marks_default_capped_complexity_as_partial() {
-    let dir = tempdir().expect("should create temp dir");
+fn analyze_marks_default_capped_complexity_as_partial() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let dir = tempdir().context("should create temp dir")?;
     let src_dir = dir.path().join("src");
-    std::fs::create_dir_all(&src_dir).expect("create src dir");
-    std::fs::create_dir_all(dir.path().join(".git")).expect("create .git marker");
+    std::fs::create_dir_all(&src_dir).context("create src dir")?;
+    std::fs::create_dir_all(dir.path().join(".git")).context("create .git marker")?;
 
     let mut source =
         String::from("pub fn early_branch(x: i32) -> i32 { if x > 0 { x } else { 0 } }\n");
     source
         .push_str(&"// filler keeps the file over the default complexity byte cap\n".repeat(3000));
-    std::fs::write(src_dir.join("large.rs"), source).expect("write large Rust source");
+    std::fs::write(src_dir.join("large.rs"), source).context("write large Rust source")?;
 
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
@@ -309,7 +318,7 @@ fn analyze_marks_default_capped_complexity_as_partial() {
         .arg("json")
         .arg("--no-git")
         .output()
-        .expect("failed to execute tokmd analyze");
+        .context("failed to execute tokmd analyze")?;
 
     assert!(
         output.status.success(),
@@ -317,9 +326,13 @@ fn analyze_marks_default_capped_complexity_as_partial() {
         output.status,
         String::from_utf8_lossy(&output.stderr)
     );
-    let json: Value = serde_json::from_slice(&output.stdout).expect("invalid JSON output");
+    let json: Value = serde_json::from_slice(&output.stdout).context("invalid JSON output")?;
     assert_eq!(json["status"], "partial");
-    let warnings = json["warnings"].as_array().expect("warnings array");
+    let warnings = json
+        .get("warnings")
+        .context("missing warnings")?
+        .as_array()
+        .context("warnings array")?;
     assert!(
         warnings.iter().any(|warning| {
             warning
@@ -328,22 +341,25 @@ fn analyze_marks_default_capped_complexity_as_partial() {
         }),
         "{warnings:?}"
     );
+
+    Ok(())
 }
 
 #[test]
-fn analyze_health_scoped_directory_does_not_scan_unrelated_todos() {
-    let dir = tempdir().expect("should create temp dir");
+fn analyze_health_scoped_directory_does_not_scan_unrelated_todos() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let dir = tempdir().context("should create temp dir")?;
     let src_dir = dir.path().join("src");
     let test_dir = dir.path().join("test");
-    std::fs::create_dir_all(&src_dir).expect("create src dir");
-    std::fs::create_dir_all(&test_dir).expect("create test dir");
-    std::fs::create_dir_all(dir.path().join(".git")).expect("create .git marker");
-    std::fs::write(src_dir.join("main.rs"), "pub const X: i32 = 1;\n").expect("write src file");
+    std::fs::create_dir_all(&src_dir).context("create src dir")?;
+    std::fs::create_dir_all(&test_dir).context("create test dir")?;
+    std::fs::create_dir_all(dir.path().join(".git")).context("create .git marker")?;
+    std::fs::write(src_dir.join("main.rs"), "pub const X: i32 = 1;\n").context("write src file")?;
     std::fs::write(
         test_dir.join("leak.rs"),
         "// TODO unrelated one\n// TODO unrelated two\npub const Y: i32 = 1;\n",
     )
-    .expect("write unrelated file");
+    .context("write unrelated file")?;
 
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
@@ -356,7 +372,7 @@ fn analyze_health_scoped_directory_does_not_scan_unrelated_todos() {
         .arg("json")
         .arg("--no-git")
         .output()
-        .expect("failed to execute tokmd analyze");
+        .context("failed to execute tokmd analyze")?;
 
     assert!(
         output.status.success(),
@@ -365,12 +381,14 @@ fn analyze_health_scoped_directory_does_not_scan_unrelated_todos() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
-    let json: Value = serde_json::from_str(&stdout).expect("invalid JSON output");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
+    let json: Value = serde_json::from_str(&stdout).context("invalid JSON output")?;
 
     assert_eq!(json["status"], "complete");
     assert_eq!(json["derived"]["todo"]["total"].as_u64(), Some(0));
     assert_eq!(json["derived"]["totals"]["files"].as_u64(), Some(1));
+
+    Ok(())
 }
 
 #[test]
@@ -439,19 +457,25 @@ fn analyze_limited_health_receipt_is_independent_of_input_order() -> anyhow::Res
 }
 
 #[test]
-fn analyze_health_skips_dangling_symlink_without_partial_status() {
-    let dir = tempdir().expect("should create temp dir");
+fn analyze_health_skips_dangling_symlink_without_partial_status() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let dir = tempdir().context("should create temp dir")?;
     let src_dir = dir.path().join("src");
     let fixture_dir = dir.path().join("test").join("fixtures");
-    std::fs::create_dir_all(&src_dir).expect("create src dir");
-    std::fs::create_dir_all(&fixture_dir).expect("create fixture dir");
-    std::fs::create_dir_all(dir.path().join(".git")).expect("create .git marker");
-    std::fs::write(src_dir.join("main.rs"), "pub const X: i32 = 1;\n").expect("write src file");
+    std::fs::create_dir_all(&src_dir).context("create src dir")?;
+    std::fs::create_dir_all(&fixture_dir).context("create fixture dir")?;
+    std::fs::create_dir_all(dir.path().join(".git")).context("create .git marker")?;
+    std::fs::write(src_dir.join("main.rs"), "pub const X: i32 = 1;\n").context("write src file")?;
 
     let missing_target = fixture_dir.join("missing-target.rs");
     let dangling_link = fixture_dir.join("broken-link.rs");
-    if create_file_symlink(&missing_target, &dangling_link).is_err() {
-        return;
+    if let Err(err) = create_file_symlink(&missing_target, &dangling_link) {
+        // Windows may require the Create symbolic links privilege.
+        if cfg!(windows) && err.raw_os_error() == Some(1314) {
+            eprintln!("symlink fixture unavailable: {err}");
+            return Ok(());
+        }
+        return Err(err).context("create dangling symlink");
     }
 
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
@@ -465,7 +489,7 @@ fn analyze_health_skips_dangling_symlink_without_partial_status() {
         .arg("json")
         .arg("--no-git")
         .output()
-        .expect("failed to execute tokmd analyze");
+        .context("failed to execute tokmd analyze")?;
 
     assert!(
         output.status.success(),
@@ -474,8 +498,8 @@ fn analyze_health_skips_dangling_symlink_without_partial_status() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
-    let json: Value = serde_json::from_str(&stdout).expect("invalid JSON output");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
+    let json: Value = serde_json::from_str(&stdout).context("invalid JSON output")?;
 
     assert_eq!(json["status"], "complete");
     assert!(
@@ -483,23 +507,39 @@ fn analyze_health_skips_dangling_symlink_without_partial_status() {
         "dangling symlink should not create analysis warnings: {:?}",
         json["warnings"]
     );
+
+    Ok(())
+}
+
+fn expect_effort_git_requirement(output: &std::process::Output) -> anyhow::Result<()> {
+    let stderr = std::str::from_utf8(&output.stderr)?;
+    assert!(!output.status.success(), "effort refs require Git support");
+    assert!(output.stdout.is_empty(), "unexpected receipt: {output:?}");
+    assert!(
+        stderr.contains("effort delta skipped: delta estimation requires the tokmd-git feature"),
+        "unexpected diagnostic: {stderr}"
+    );
+    Ok(())
 }
 
 #[test]
-fn analyze_effort_bad_base_ref_fails_with_ref_name() {
-    if !common::git_available() {
-        return;
-    }
-    let dir = tempdir().expect("should create temp dir");
-    common::init_git_repo(dir.path());
-    std::fs::create_dir_all(dir.path().join("src")).expect("create src dir");
-    std::fs::write(dir.path().join("src/main.rs"), "pub const X: i32 = 1;\n")
-        .expect("write src file");
-    common::git_add_commit(dir.path(), "initial");
+fn analyze_effort_bad_base_ref_fails_with_ref_name() -> anyhow::Result<()> {
+    use anyhow::Context as _;
 
-    let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
-        .arg("--no-progress")
+    if cfg!(feature = "git") && !common::git_available() {
+        eprintln!("Skipping: git not available");
+        return Ok(());
+    }
+    let dir = tempdir().context("should create temp dir")?;
+    #[cfg(feature = "git")]
+    common::try_init_git_repo(dir.path())?;
+    std::fs::create_dir_all(dir.path().join("src")).context("create src dir")?;
+    std::fs::write(dir.path().join("src/main.rs"), "pub const X: i32 = 1;\n")
+        .context("write src file")?;
+    #[cfg(feature = "git")]
+    common::try_git_add_commit(dir.path(), "initial")?;
+
+    let output = receipt_cmd::command(dir.path())
         .arg("analyze")
         .arg(".")
         .arg("--preset")
@@ -511,37 +551,46 @@ fn analyze_effort_bad_base_ref_fails_with_ref_name() {
         .arg("--effort-head-ref")
         .arg("HEAD")
         .output()
-        .expect("failed to execute tokmd analyze");
+        .context("failed to execute tokmd analyze")?;
+
+    if !cfg!(feature = "git") {
+        return expect_effort_git_requirement(&output);
+    }
 
     assert!(
         !output.status.success(),
         "bad effort ref should fail instead of writing a generic receipt"
     );
-    let stderr = String::from_utf8(output.stderr).expect("invalid UTF-8");
+    let stderr = String::from_utf8(output.stderr).context("invalid UTF-8")?;
     assert!(
         stderr.contains("could not resolve ref 'nope-xyz-123'"),
         "stderr should name the unresolved ref, got: {stderr}"
     );
+    Ok(())
 }
 
 #[test]
-fn analyze_effort_valid_refs_emit_delta() {
-    if !common::git_available() {
-        return;
-    }
-    let dir = tempdir().expect("should create temp dir");
-    common::init_git_repo(dir.path());
-    std::fs::create_dir_all(dir.path().join("src")).expect("create src dir");
-    let file = dir.path().join("src/main.rs");
-    std::fs::write(&file, "pub const X: i32 = 1;\n").expect("write initial file");
-    common::git_add_commit(dir.path(), "initial");
-    std::fs::write(&file, "pub const X: i32 = 1;\npub const Y: i32 = 2;\n")
-        .expect("write changed file");
-    common::git_add_commit(dir.path(), "change");
+fn analyze_effort_valid_refs_emit_delta() -> anyhow::Result<()> {
+    use anyhow::Context as _;
 
-    let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
-        .arg("--no-progress")
+    if cfg!(feature = "git") && !common::git_available() {
+        eprintln!("Skipping: git not available");
+        return Ok(());
+    }
+    let dir = tempdir().context("should create temp dir")?;
+    #[cfg(feature = "git")]
+    common::try_init_git_repo(dir.path())?;
+    std::fs::create_dir_all(dir.path().join("src")).context("create src dir")?;
+    let file = dir.path().join("src/main.rs");
+    std::fs::write(&file, "pub const X: i32 = 1;\n").context("write initial file")?;
+    #[cfg(feature = "git")]
+    common::try_git_add_commit(dir.path(), "initial")?;
+    std::fs::write(&file, "pub const X: i32 = 1;\npub const Y: i32 = 2;\n")
+        .context("write changed file")?;
+    #[cfg(feature = "git")]
+    common::try_git_add_commit(dir.path(), "change")?;
+
+    let output = receipt_cmd::command(dir.path())
         .arg("analyze")
         .arg(".")
         .arg("--preset")
@@ -553,7 +602,11 @@ fn analyze_effort_valid_refs_emit_delta() {
         .arg("--effort-head-ref")
         .arg("HEAD")
         .output()
-        .expect("failed to execute tokmd analyze");
+        .context("failed to execute tokmd analyze")?;
+
+    if !cfg!(feature = "git") {
+        return expect_effort_git_requirement(&output);
+    }
 
     assert!(
         output.status.success(),
@@ -562,50 +615,57 @@ fn analyze_effort_valid_refs_emit_delta() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
-    let json: Value = serde_json::from_str(&stdout).expect("invalid JSON output");
-    let delta = json["effort"]["delta"]
-        .as_object()
-        .expect("effort delta should be present");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
+    let json: Value = serde_json::from_str(&stdout).context("invalid JSON output")?;
+    let delta = json
+        .pointer("/effort/delta")
+        .and_then(Value::as_object)
+        .context("effort delta should be present")?;
 
-    assert_eq!(delta["base"].as_str(), Some("HEAD~1"));
-    assert_eq!(delta["head"].as_str(), Some("HEAD"));
-    assert!(
-        delta["files_changed"].as_u64().unwrap_or(0) >= 1,
-        "expected changed files in delta: {delta:?}"
+    assert_eq!(delta.get("base").and_then(Value::as_str), Some("HEAD~1"));
+    assert_eq!(delta.get("head").and_then(Value::as_str), Some("HEAD"));
+    assert_eq!(
+        delta.get("files_changed").and_then(Value::as_u64),
+        Some(1),
+        "{delta:?}"
     );
+    Ok(())
 }
 
 #[test]
-fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() {
-    if !common::git_available() {
-        return;
+fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+
+    if cfg!(feature = "git") && !common::git_available() {
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
-    let dir = tempdir().expect("should create temp dir");
-    common::init_git_repo(dir.path());
+    let dir = tempdir().context("should create temp dir")?;
+    #[cfg(feature = "git")]
+    common::try_init_git_repo(dir.path())?;
     let src_dir = dir.path().join("src");
     let test_dir = dir.path().join("test");
-    std::fs::create_dir_all(&src_dir).expect("create src dir");
-    std::fs::create_dir_all(&test_dir).expect("create test dir");
+    std::fs::create_dir_all(&src_dir).context("create src dir")?;
+    std::fs::create_dir_all(&test_dir).context("create test dir")?;
     let file = src_dir.join("main.rs");
     std::fs::write(
         &file,
         "use std::ffi::c_void;\npub unsafe fn native(value: *mut c_void) -> bool { !value.is_null() }\n",
     )
-    .expect("write initial file");
+    .context("write initial file")?;
     std::fs::write(test_dir.join("leak.rs"), "pub const UNRELATED: i32 = 1;\n")
-        .expect("write unrelated file");
-    common::git_add_commit(dir.path(), "initial");
+        .context("write unrelated file")?;
+    #[cfg(feature = "git")]
+    common::try_git_add_commit(dir.path(), "initial")?;
     std::fs::write(
         &file,
         "use std::ffi::c_void;\npub unsafe fn native(value: *mut c_void) -> bool { !value.is_null() }\npub fn boundary_name() -> &'static str { \"bun\" }\n",
     )
-    .expect("write changed file");
-    common::git_add_commit(dir.path(), "change");
+    .context("write changed file")?;
+    #[cfg(feature = "git")]
+    common::try_git_add_commit(dir.path(), "change")?;
 
-    let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
-        .arg("--no-progress")
+    let output = receipt_cmd::command(dir.path())
         .arg("analyze")
         .arg("src")
         .arg("--preset")
@@ -617,7 +677,11 @@ fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() {
         .arg("--effort-head-ref")
         .arg("HEAD")
         .output()
-        .expect("failed to execute tokmd analyze");
+        .context("failed to execute tokmd analyze")?;
+
+    if !cfg!(feature = "git") {
+        return expect_effort_git_requirement(&output);
+    }
 
     assert!(
         output.status.success(),
@@ -626,10 +690,10 @@ fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
-    let json: Value = serde_json::from_str(&stdout).expect("invalid JSON output");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
+    let json: Value = serde_json::from_str(&stdout).context("invalid JSON output")?;
     assert_eq!(json["args"]["preset"].as_str(), Some("bun-ub"));
-    assert_eq!(json["source"]["inputs"][0].as_str(), Some("src"));
+    assert_eq!(json["source"]["inputs"], serde_json::json!(["src"]));
     assert_eq!(json["derived"]["totals"]["files"].as_u64(), Some(1));
     assert!(json["effort"]["delta"].is_object(), "effort delta missing");
     assert!(json["imports"].is_object(), "imports signal missing");
@@ -639,22 +703,27 @@ fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() {
         json["api_surface"].is_object(),
         "api surface signal missing"
     );
-    assert!(json["assets"].is_null(), "bun-ub should not enable assets");
-    assert!(json["deps"].is_null(), "bun-ub should not enable deps");
-    assert!(
-        json["license"].is_null(),
-        "bun-ub should not enable license"
-    );
-    assert!(json["fun"].is_null(), "bun-ub should not enable fun");
+    for key in ["assets", "deps", "license", "fun"] {
+        assert_eq!(
+            json.get(key),
+            Some(&Value::Null),
+            "bun-ub should not enable {key}"
+        );
+    }
+    Ok(())
 }
 
 #[test]
-fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
-    if !common::git_available() {
-        return;
+fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+
+    if cfg!(feature = "git") && !common::git_available() {
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
-    let dir = tempdir().expect("should create temp dir");
-    common::init_git_repo(dir.path());
+    let dir = tempdir().context("should create temp dir")?;
+    #[cfg(feature = "git")]
+    common::try_init_git_repo(dir.path())?;
 
     let runtime_api_dir = dir.path().join("src").join("runtime").join("api");
     let bindings_dir = dir.path().join("src").join("bun.js").join("bindings");
@@ -665,43 +734,43 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         .join("cli")
         .join("install")
         .join("fixtures");
-    std::fs::create_dir_all(&runtime_api_dir).expect("create runtime api dir");
-    std::fs::create_dir_all(&bindings_dir).expect("create bindings dir");
-    std::fs::create_dir_all(&bun_api_dir).expect("create bun api dir");
-    std::fs::create_dir_all(&fixture_dir).expect("create fixture dir");
+    std::fs::create_dir_all(&runtime_api_dir).context("create runtime api dir")?;
+    std::fs::create_dir_all(&bindings_dir).context("create bindings dir")?;
+    std::fs::create_dir_all(&bun_api_dir).context("create bun api dir")?;
+    std::fs::create_dir_all(&fixture_dir).context("create fixture dir")?;
 
     let scoped_file = runtime_api_dir.join("MarkdownObject.rs");
     std::fs::write(
         &scoped_file,
         "use std::ffi::c_void;\n\npub unsafe extern \"C\" fn markdown_object(ptr: *mut c_void) -> bool {\n    !ptr.is_null()\n}\n",
     )
-    .expect("write scoped initial file");
+    .context("write scoped initial file")?;
     std::fs::write(
         bindings_dir.join("native.rs"),
         "pub unsafe extern \"C\" fn unrelated_binding() {}\n",
     )
-    .expect("write unrelated binding file");
+    .context("write unrelated binding file")?;
     std::fs::write(
         bun_api_dir.join("api.rs"),
         "pub fn unrelated_api() -> &'static str { \"outside-scope\" }\n",
     )
-    .expect("write unrelated api file");
-    common::git_add_commit(dir.path(), "initial");
+    .context("write unrelated api file")?;
+    #[cfg(feature = "git")]
+    common::try_git_add_commit(dir.path(), "initial")?;
 
     std::fs::write(
         &scoped_file,
         "use std::ffi::c_void;\nuse std::ptr::NonNull;\n\npub unsafe extern \"C\" fn markdown_object(ptr: *mut c_void) -> bool {\n    NonNull::new(ptr).is_some()\n}\n\npub fn markdown_boundary_name() -> &'static str { \"bun-runtime-api\" }\n",
     )
-    .expect("write scoped changed file");
-    common::git_add_commit(dir.path(), "runtime api change");
+    .context("write scoped changed file")?;
+    #[cfg(feature = "git")]
+    common::try_git_add_commit(dir.path(), "runtime api change")?;
 
     let missing_target = fixture_dir.join("missing-target.rs");
     let dangling_link = fixture_dir.join("broken-bun-fixture.rs");
     let dangling_link_created = create_file_symlink(&missing_target, &dangling_link).is_ok();
 
-    let json_output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
-        .arg("--no-progress")
+    let json_output = receipt_cmd::command(dir.path())
         .arg("analyze")
         .arg("src/runtime/api")
         .arg("--preset")
@@ -713,7 +782,26 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         .arg("--effort-head-ref")
         .arg("HEAD")
         .output()
-        .expect("failed to execute tokmd analyze json");
+        .context("failed to execute tokmd analyze json")?;
+
+    let md_output = receipt_cmd::command(dir.path())
+        .arg("analyze")
+        .arg("src/runtime/api")
+        .arg("--preset")
+        .arg("bun-ub")
+        .arg("--format")
+        .arg("md")
+        .arg("--effort-base-ref")
+        .arg("HEAD~1")
+        .arg("--effort-head-ref")
+        .arg("HEAD")
+        .output()
+        .context("failed to execute tokmd analyze md")?;
+
+    if !cfg!(feature = "git") {
+        expect_effort_git_requirement(&json_output)?;
+        return expect_effort_git_requirement(&md_output);
+    }
 
     assert!(
         json_output.status.success(),
@@ -722,13 +810,13 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         String::from_utf8_lossy(&json_output.stderr)
     );
 
-    let json_stdout = String::from_utf8(json_output.stdout).expect("invalid UTF-8");
-    let json: Value = serde_json::from_str(&json_stdout).expect("invalid JSON output");
+    let json_stdout = String::from_utf8(json_output.stdout).context("invalid UTF-8")?;
+    let json: Value = serde_json::from_str(&json_stdout).context("invalid JSON output")?;
     assert_eq!(json["status"], "complete");
     assert_eq!(json["args"]["preset"].as_str(), Some("bun-ub"));
     assert_eq!(
-        json["source"]["inputs"][0].as_str(),
-        Some("src/runtime/api")
+        json["source"]["inputs"],
+        serde_json::json!(["src/runtime/api"])
     );
     assert_eq!(json["derived"]["totals"]["files"].as_u64(), Some(1));
     assert!(json["effort"]["delta"].is_object(), "effort delta missing");
@@ -741,12 +829,13 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         "api surface signal missing"
     );
 
-    let warnings_text = json["warnings"]
-        .as_array()
-        .expect("warnings should be an array")
+    let warnings_text = json
+        .get("warnings")
+        .and_then(Value::as_array)
+        .context("warnings should be an array")?
         .iter()
-        .filter_map(Value::as_str)
-        .collect::<Vec<_>>()
+        .map(|warning| warning.as_str().context("expected a warning string"))
+        .collect::<anyhow::Result<Vec<_>>>()?
         .join("\n");
     assert!(
         !warnings_text.contains("test/cli/install")
@@ -754,7 +843,7 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         "unrelated dangling fixture leaked into warnings: {warnings_text}"
     );
 
-    let json_text = serde_json::to_string(&json).expect("serialize JSON");
+    let json_text = serde_json::to_string(&json).context("serialize JSON")?;
     assert!(
         !json_text.contains("test/cli/install"),
         "json evidence should not mention unrelated fixture paths: {json_text}"
@@ -768,22 +857,6 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         "json evidence should name the scoped runtime API path: {json_text}"
     );
 
-    let md_output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
-        .arg("--no-progress")
-        .arg("analyze")
-        .arg("src/runtime/api")
-        .arg("--preset")
-        .arg("bun-ub")
-        .arg("--format")
-        .arg("md")
-        .arg("--effort-base-ref")
-        .arg("HEAD~1")
-        .arg("--effort-head-ref")
-        .arg("HEAD")
-        .output()
-        .expect("failed to execute tokmd analyze md");
-
     assert!(
         md_output.status.success(),
         "bun-ub markdown smoke should succeed: {:?}\nstderr: {}",
@@ -791,7 +864,7 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         String::from_utf8_lossy(&md_output.stderr)
     );
 
-    let md = String::from_utf8(md_output.stdout).expect("invalid UTF-8");
+    let md = String::from_utf8(md_output.stdout).context("invalid UTF-8")?;
     for section in [
         "Preset: `bun-ub`",
         "## Effort estimate",
@@ -813,11 +886,13 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         !md.contains("test/cli/install") && !md.contains("src/bun.js"),
         "markdown evidence should stay scoped; dangling link created: {dangling_link_created}\n{md}"
     );
+    Ok(())
 }
 
 #[test]
-fn analyze_writes_json_to_output_dir() {
-    let dir = tempdir().expect("should create temp dir");
+fn analyze_writes_json_to_output_dir() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let dir = tempdir().context("should create temp dir")?;
     let out = dir.path();
 
     let output = tokmd_cmd()
@@ -830,7 +905,7 @@ fn analyze_writes_json_to_output_dir() {
         .arg("--output-dir")
         .arg(out)
         .output()
-        .expect("failed to execute tokmd analyze");
+        .context("failed to execute tokmd analyze")?;
 
     assert!(
         output.status.success(),
@@ -841,19 +916,22 @@ fn analyze_writes_json_to_output_dir() {
     let path = out.join("analysis.json");
     assert!(path.exists(), "expected analysis.json at {:?}", path);
 
-    let content = std::fs::read_to_string(&path).expect("failed to read analysis.json");
-    let json: Value = serde_json::from_str(&content).expect("analysis.json is not valid JSON");
+    let content = std::fs::read_to_string(&path).context("failed to read analysis.json")?;
+    let json: Value = serde_json::from_str(&content).context("analysis.json is not valid JSON")?;
     assert_eq!(json["mode"], "analysis");
+
+    Ok(())
 }
 
 #[test]
-fn analyze_explain_known_metric() {
+fn analyze_explain_known_metric() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let output = tokmd_cmd()
         .arg("analyze")
         .arg("--explain")
         .arg("avg_cyclomatic")
         .output()
-        .expect("failed to execute tokmd analyze --explain");
+        .context("failed to execute tokmd analyze --explain")?;
 
     assert!(
         output.status.success(),
@@ -861,43 +939,52 @@ fn analyze_explain_known_metric() {
         output.status
     );
 
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
     assert!(stdout.contains("avg_cyclomatic"));
     assert!(stdout.contains("complexity"));
+
+    Ok(())
 }
 
 #[test]
-fn analyze_explain_list() {
+fn analyze_explain_list() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let output = tokmd_cmd()
         .arg("analyze")
         .arg("--explain")
         .arg("list")
         .output()
-        .expect("failed to execute tokmd analyze --explain list");
+        .context("failed to execute tokmd analyze --explain list")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
     assert!(stdout.contains("Available metric/finding keys:"));
     assert!(stdout.contains("maintainability_index"));
+
+    Ok(())
 }
 
 #[test]
-fn analyze_explain_unknown_metric_fails() {
+fn analyze_explain_unknown_metric_fails() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let output = tokmd_cmd()
         .arg("analyze")
         .arg("--explain")
         .arg("not_a_metric")
         .output()
-        .expect("failed to execute tokmd analyze --explain unknown");
+        .context("failed to execute tokmd analyze --explain unknown")?;
 
     assert!(!output.status.success());
-    let stderr = String::from_utf8(output.stderr).expect("invalid UTF-8");
+    let stderr = String::from_utf8(output.stderr).context("invalid UTF-8")?;
     assert!(stderr.contains("Unknown metric/finding key"));
     assert!(stderr.contains("--explain list"));
+
+    Ok(())
 }
 
 #[test]
-fn analyze_fun_preset_returns_eco_label() {
+fn analyze_fun_preset_returns_eco_label() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Given: a fixture repository with a small baseline code footprint
     // When: analyze is run with --preset fun and json output
     // Then: eco label metadata is present in the fun section
@@ -909,7 +996,7 @@ fn analyze_fun_preset_returns_eco_label() {
         .arg("--format")
         .arg("json")
         .output()
-        .expect("failed to execute tokmd analyze");
+        .context("failed to execute tokmd analyze")?;
 
     assert!(
         output.status.success(),
@@ -917,19 +1004,26 @@ fn analyze_fun_preset_returns_eco_label() {
         output.status
     );
 
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
-    let json: Value = serde_json::from_str(&stdout).expect("analysis JSON output is invalid");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
+    let json: Value = serde_json::from_str(&stdout).context("analysis JSON output is invalid")?;
 
-    let eco_label = json["fun"]["eco_label"]
+    let eco_label = json
+        .get("fun")
+        .context("missing fun")?
+        .get("eco_label")
+        .context("missing eco_label")?
         .as_object()
-        .expect("eco_label should be object");
+        .context("eco_label should be object")?;
     assert!(eco_label.get("label").is_some());
     assert!(eco_label.get("score").is_some());
     assert!(eco_label.get("notes").is_some());
+
+    Ok(())
 }
 
 #[test]
-fn analyze_topics_preset_returns_topic_cloud() {
+fn analyze_topics_preset_returns_topic_cloud() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Given: the same fixture repository used by other analysis tests
     // When: analyze is run with --preset topics and json output
     // Then: topic-cloud payload is present and non-empty
@@ -941,7 +1035,7 @@ fn analyze_topics_preset_returns_topic_cloud() {
         .arg("--format")
         .arg("json")
         .output()
-        .expect("failed to execute tokmd analyze");
+        .context("failed to execute tokmd analyze")?;
 
     assert!(
         output.status.success(),
@@ -949,21 +1043,27 @@ fn analyze_topics_preset_returns_topic_cloud() {
         output.status
     );
 
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
-    let json: Value = serde_json::from_str(&stdout).expect("analysis JSON output is invalid");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
+    let json: Value = serde_json::from_str(&stdout).context("analysis JSON output is invalid")?;
 
-    let topics = json["topics"].as_object().expect("topics should be object");
+    let topics = json
+        .get("topics")
+        .context("missing topics")?
+        .as_object()
+        .context("topics should be object")?;
     let per_module = topics
         .get("per_module")
         .and_then(Value::as_object)
-        .expect("topics.per_module should be object");
+        .context("topics.per_module should be object")?;
     assert!(!per_module.is_empty());
 
     let overall = topics
         .get("overall")
         .and_then(Value::as_array)
-        .expect("topics.overall should be array");
+        .context("topics.overall should be array")?;
     assert!(!overall.is_empty());
+
+    Ok(())
 }
 
 #[cfg(unix)]

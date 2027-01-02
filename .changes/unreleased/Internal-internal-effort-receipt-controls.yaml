@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Check scoped review packets, effort deltas, cockpit schema validation and byte limits with fallible test setup."

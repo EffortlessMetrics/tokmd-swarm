@@ -4,6 +4,7 @@
 //! deterministic classification, and additional boundary conditions.
 
 use crate::fingerprint::build_corporate_fingerprint;
+use anyhow::Context;
 use tokmd_analysis_types::CorporateFingerprint;
 use tokmd_git::GitCommit;
 
@@ -165,7 +166,7 @@ fn tied_commits_alphabetical_sort() {
 // ── 10. Percentage precision with 3 domains ─────────────────────
 
 #[test]
-fn percentage_precision_three_domains() {
+fn percentage_precision_three_domains() -> anyhow::Result<()> {
     let commits = vec![
         commit("a@a.com"),
         commit("b@a.com"),
@@ -175,12 +176,25 @@ fn percentage_precision_three_domains() {
         commit("f@c.com"),
     ];
     let report = build_corporate_fingerprint(&commits);
-    let a = report.domains.iter().find(|d| d.domain == "a.com").unwrap();
-    let b = report.domains.iter().find(|d| d.domain == "b.com").unwrap();
-    let c = report.domains.iter().find(|d| d.domain == "c.com").unwrap();
+    let a = report
+        .domains
+        .iter()
+        .find(|d| d.domain == "a.com")
+        .context("missing a.com domain")?;
+    let b = report
+        .domains
+        .iter()
+        .find(|d| d.domain == "b.com")
+        .context("missing b.com domain")?;
+    let c = report
+        .domains
+        .iter()
+        .find(|d| d.domain == "c.com")
+        .context("missing c.com domain")?;
     assert!((a.pct - 3.0 / 6.0).abs() < 0.001);
     assert!((b.pct - 2.0 / 6.0).abs() < 0.001);
     assert!((c.pct - 1.0 / 6.0).abs() < 0.001);
+    Ok(())
 }
 
 // ── 11. Percentages sum to approximately 1.0 ────────────────────
@@ -283,7 +297,7 @@ fn mixed_ignored_and_valid_counts() {
 // ── 16. Public email mixed with corporate: correct counts ───────
 
 #[test]
-fn public_email_mixed_correct_counts() {
+fn public_email_mixed_correct_counts() -> anyhow::Result<()> {
     let commits = vec![
         commit("a@gmail.com"),
         commit("b@yahoo.com"),
@@ -294,14 +308,15 @@ fn public_email_mixed_correct_counts() {
         .domains
         .iter()
         .find(|d| d.domain == "public-email")
-        .unwrap();
+        .context("missing public-email domain")?;
     let corp = report
         .domains
         .iter()
         .find(|d| d.domain == "corp.io")
-        .unwrap();
+        .context("missing corp.io domain")?;
     assert_eq!(public.commits, 2);
     assert_eq!(corp.commits, 1);
+    Ok(())
 }
 
 // ── 17. Subdomain not treated as parent domain ──────────────────
@@ -329,17 +344,18 @@ fn whitespace_in_domain_trimmed() {
 // ── 19. Serde roundtrip with empty domains ──────────────────────
 
 #[test]
-fn serde_roundtrip_empty() {
+fn serde_roundtrip_empty() -> anyhow::Result<()> {
     let report = build_corporate_fingerprint(&[]);
-    let json = serde_json::to_string(&report).unwrap();
-    let rt: CorporateFingerprint = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let rt: CorporateFingerprint = serde_json::from_str(&json)?;
     assert!(rt.domains.is_empty());
+    Ok(())
 }
 
 // ── 20. Serde roundtrip preserves order ─────────────────────────
 
 #[test]
-fn serde_roundtrip_preserves_order() {
+fn serde_roundtrip_preserves_order() -> anyhow::Result<()> {
     let commits = vec![
         commit("a@big.co"),
         commit("b@big.co"),
@@ -347,14 +363,22 @@ fn serde_roundtrip_preserves_order() {
         commit("d@small.co"),
     ];
     let report = build_corporate_fingerprint(&commits);
-    let json = serde_json::to_string(&report).unwrap();
-    let rt: CorporateFingerprint = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let rt: CorporateFingerprint = serde_json::from_str(&json)?;
+    assert_eq!(
+        rt.domains
+            .iter()
+            .map(|d| (d.domain.as_str(), d.commits, d.pct))
+            .collect::<Vec<_>>(),
+        [("big.co", 3, 3.0 / 4.0), ("small.co", 1, 1.0 / 4.0)]
+    );
     assert_eq!(rt.domains.len(), report.domains.len());
     for (a, b) in report.domains.iter().zip(rt.domains.iter()) {
         assert_eq!(a.domain, b.domain);
         assert_eq!(a.commits, b.commits);
         assert!((a.pct - b.pct).abs() < f32::EPSILON);
     }
+    Ok(())
 }
 
 // ── 21. Many public email providers ─────────────────────────────
@@ -421,7 +445,7 @@ fn large_commit_volume() {
 // ── 24. Deterministic across calls ──────────────────────────────
 
 #[test]
-fn deterministic_across_calls() {
+fn deterministic_across_calls() -> anyhow::Result<()> {
     let commits = vec![
         commit("a@one.io"),
         commit("b@two.io"),
@@ -430,9 +454,10 @@ fn deterministic_across_calls() {
     ];
     let r1 = build_corporate_fingerprint(&commits);
     let r2 = build_corporate_fingerprint(&commits);
-    let j1 = serde_json::to_string(&r1).unwrap();
-    let j2 = serde_json::to_string(&r2).unwrap();
+    let j1 = serde_json::to_string(&r1)?;
+    let j2 = serde_json::to_string(&r2)?;
     assert_eq!(j1, j2, "fingerprint output must be deterministic");
+    Ok(())
 }
 
 // ── 25. Commits with same author counted separately ─────────────

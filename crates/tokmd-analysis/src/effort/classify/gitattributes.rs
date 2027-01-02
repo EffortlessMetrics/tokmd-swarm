@@ -99,13 +99,13 @@ mod tests {
     use std::io::Write;
 
     #[test]
-    fn load_gitattributes_keeps_only_linguist_classification_rules() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut attrs = File::create(dir.path().join(".gitattributes")).unwrap();
-        writeln!(attrs, "# ignored").unwrap();
-        writeln!(attrs, "src/generated.rs linguist-generated").unwrap();
-        writeln!(attrs, "vendor/** linguist-vendored").unwrap();
-        writeln!(attrs, "docs/** text").unwrap();
+    fn load_gitattributes_keeps_only_linguist_classification_rules() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut attrs = File::create(dir.path().join(".gitattributes"))?;
+        writeln!(attrs, "# ignored")?;
+        writeln!(attrs, "src/generated.rs linguist-generated")?;
+        writeln!(attrs, "vendor/** linguist-vendored")?;
+        writeln!(attrs, "docs/** text")?;
 
         let rules = load_gitattributes(dir.path());
 
@@ -114,6 +114,7 @@ mod tests {
         assert_eq!(rules[0].pattern, "src/generated.rs");
         assert_eq!(rules[1].kind, ClassKind::Vendored);
         assert_eq!(rules[1].pattern, "vendor/**");
+        Ok(())
     }
 
     #[test]

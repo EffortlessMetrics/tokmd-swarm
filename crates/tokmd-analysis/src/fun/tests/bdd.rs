@@ -4,6 +4,7 @@
 //! `given_<precondition>_when_<action>_then_<expected_result>`
 
 use crate::fun::build_fun_report;
+use anyhow::Context;
 use tokmd_analysis_types::{
     BoilerplateReport, DerivedReport, DerivedTotals, DistributionReport, FileStatRow,
     IntegrityReport, LangPurityReport, MaxFileReport, NestingReport, PolyglotReport, RateReport,
@@ -145,30 +146,33 @@ fn derived_with_bytes(bytes: usize) -> DerivedReport {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_zero_bytes_when_report_built_then_grade_is_a() {
+fn given_zero_bytes_when_report_built_then_grade_is_a() -> anyhow::Result<()> {
     let report = build_fun_report(&derived_with_bytes(0));
-    let eco = report.eco_label.expect("eco_label must be present");
+    let eco = report.eco_label.context("eco_label must be present")?;
     assert_eq!(eco.label, "A");
     assert_eq!(eco.score, 95.0);
     assert_eq!(eco.bytes, 0);
+    Ok(())
 }
 
 #[test]
-fn given_one_byte_when_report_built_then_grade_is_a() {
+fn given_one_byte_when_report_built_then_grade_is_a() -> anyhow::Result<()> {
     let report = build_fun_report(&derived_with_bytes(1));
-    let eco = report.eco_label.expect("eco_label must be present");
+    let eco = report.eco_label.context("eco_label must be present")?;
     assert_eq!(eco.label, "A");
     assert_eq!(eco.score, 95.0);
+    Ok(())
 }
 
 #[test]
-fn given_exactly_one_mb_when_report_built_then_grade_is_a() {
+fn given_exactly_one_mb_when_report_built_then_grade_is_a() -> anyhow::Result<()> {
     let bytes = 1024 * 1024; // 1 MB
     let report = build_fun_report(&derived_with_bytes(bytes));
-    let eco = report.eco_label.unwrap();
+    let eco = report.eco_label.context("missing eco label")?;
     assert_eq!(eco.label, "A");
     assert_eq!(eco.score, 95.0);
     assert_eq!(eco.bytes, bytes as u64);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -176,21 +180,23 @@ fn given_exactly_one_mb_when_report_built_then_grade_is_a() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_just_over_one_mb_when_report_built_then_grade_is_b() {
+fn given_just_over_one_mb_when_report_built_then_grade_is_b() -> anyhow::Result<()> {
     let bytes = 1024 * 1024 + 1;
     let report = build_fun_report(&derived_with_bytes(bytes));
-    let eco = report.eco_label.unwrap();
+    let eco = report.eco_label.context("missing eco label")?;
     assert_eq!(eco.label, "B");
     assert_eq!(eco.score, 80.0);
+    Ok(())
 }
 
 #[test]
-fn given_exactly_ten_mb_when_report_built_then_grade_is_b() {
+fn given_exactly_ten_mb_when_report_built_then_grade_is_b() -> anyhow::Result<()> {
     let bytes = 10 * 1024 * 1024;
     let report = build_fun_report(&derived_with_bytes(bytes));
-    let eco = report.eco_label.unwrap();
+    let eco = report.eco_label.context("missing eco label")?;
     assert_eq!(eco.label, "B");
     assert_eq!(eco.score, 80.0);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -198,21 +204,23 @@ fn given_exactly_ten_mb_when_report_built_then_grade_is_b() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_just_over_ten_mb_when_report_built_then_grade_is_c() {
+fn given_just_over_ten_mb_when_report_built_then_grade_is_c() -> anyhow::Result<()> {
     let bytes = 10 * 1024 * 1024 + 1;
     let report = build_fun_report(&derived_with_bytes(bytes));
-    let eco = report.eco_label.unwrap();
+    let eco = report.eco_label.context("missing eco label")?;
     assert_eq!(eco.label, "C");
     assert_eq!(eco.score, 65.0);
+    Ok(())
 }
 
 #[test]
-fn given_exactly_fifty_mb_when_report_built_then_grade_is_c() {
+fn given_exactly_fifty_mb_when_report_built_then_grade_is_c() -> anyhow::Result<()> {
     let bytes = 50 * 1024 * 1024;
     let report = build_fun_report(&derived_with_bytes(bytes));
-    let eco = report.eco_label.unwrap();
+    let eco = report.eco_label.context("missing eco label")?;
     assert_eq!(eco.label, "C");
     assert_eq!(eco.score, 65.0);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -220,21 +228,23 @@ fn given_exactly_fifty_mb_when_report_built_then_grade_is_c() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_just_over_fifty_mb_when_report_built_then_grade_is_d() {
+fn given_just_over_fifty_mb_when_report_built_then_grade_is_d() -> anyhow::Result<()> {
     let bytes = 50 * 1024 * 1024 + 1;
     let report = build_fun_report(&derived_with_bytes(bytes));
-    let eco = report.eco_label.unwrap();
+    let eco = report.eco_label.context("missing eco label")?;
     assert_eq!(eco.label, "D");
     assert_eq!(eco.score, 45.0);
+    Ok(())
 }
 
 #[test]
-fn given_exactly_two_hundred_mb_when_report_built_then_grade_is_d() {
+fn given_exactly_two_hundred_mb_when_report_built_then_grade_is_d() -> anyhow::Result<()> {
     let bytes = 200 * 1024 * 1024;
     let report = build_fun_report(&derived_with_bytes(bytes));
-    let eco = report.eco_label.unwrap();
+    let eco = report.eco_label.context("missing eco label")?;
     assert_eq!(eco.label, "D");
     assert_eq!(eco.score, 45.0);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -242,21 +252,23 @@ fn given_exactly_two_hundred_mb_when_report_built_then_grade_is_d() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_just_over_two_hundred_mb_when_report_built_then_grade_is_e() {
+fn given_just_over_two_hundred_mb_when_report_built_then_grade_is_e() -> anyhow::Result<()> {
     let bytes = 200 * 1024 * 1024 + 1;
     let report = build_fun_report(&derived_with_bytes(bytes));
-    let eco = report.eco_label.unwrap();
+    let eco = report.eco_label.context("missing eco label")?;
     assert_eq!(eco.label, "E");
     assert_eq!(eco.score, 30.0);
+    Ok(())
 }
 
 #[test]
-fn given_one_gb_when_report_built_then_grade_is_e() {
+fn given_one_gb_when_report_built_then_grade_is_e() -> anyhow::Result<()> {
     let bytes = 1024 * 1024 * 1024;
     let report = build_fun_report(&derived_with_bytes(bytes));
-    let eco = report.eco_label.unwrap();
+    let eco = report.eco_label.context("missing eco label")?;
     assert_eq!(eco.label, "E");
     assert_eq!(eco.score, 30.0);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -275,56 +287,67 @@ fn given_any_input_when_report_built_then_eco_label_is_always_present() {
 }
 
 #[test]
-fn given_any_input_when_report_built_then_bytes_field_matches_input() {
+fn given_any_input_when_report_built_then_bytes_field_matches_input() -> anyhow::Result<()> {
     for &bytes in &[0, 42, 999_999, 50_000_000] {
         let report = build_fun_report(&derived_with_bytes(bytes));
-        let eco = report.eco_label.unwrap();
+        let eco = report.eco_label.context("missing eco label")?;
         assert_eq!(eco.bytes, bytes as u64, "bytes mismatch for input={bytes}");
     }
+    Ok(())
 }
 
 #[test]
-fn given_any_input_when_report_built_then_notes_contain_mb_suffix() {
+fn given_any_input_when_report_built_then_notes_contain_mb_suffix() -> anyhow::Result<()> {
     let report = build_fun_report(&derived_with_bytes(5_000_000));
-    let eco = report.eco_label.unwrap();
+    let eco = report.eco_label.context("missing eco label")?;
     assert!(
         eco.notes.contains("MB"),
         "notes should contain MB: {}",
         eco.notes
     );
+    Ok(())
 }
 
 #[test]
-fn given_any_input_when_report_built_then_notes_are_human_readable() {
+fn given_any_input_when_report_built_then_notes_are_human_readable() -> anyhow::Result<()> {
     let report = build_fun_report(&derived_with_bytes(5_000_000));
-    let eco = report.eco_label.unwrap();
+    let eco = report.eco_label.context("missing eco label")?;
     assert!(eco.notes.starts_with("Size-based eco label"));
+    Ok(())
 }
 
 #[test]
-fn given_any_input_when_report_built_then_label_is_single_uppercase_letter() {
+fn given_any_input_when_report_built_then_label_is_single_uppercase_letter() -> anyhow::Result<()> {
     for &bytes in &[0, 1_000_000, 10_000_001, 60_000_000, 300_000_000] {
         let report = build_fun_report(&derived_with_bytes(bytes));
-        let eco = report.eco_label.unwrap();
+        let eco = report.eco_label.context("missing eco label")?;
         assert!(
-            eco.label.len() == 1 && eco.label.chars().next().unwrap().is_ascii_uppercase(),
+            eco.label.len() == 1
+                && eco
+                    .label
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_uppercase()),
             "label must be a single uppercase letter, got: {}",
             eco.label
         );
     }
+    Ok(())
 }
 
 #[test]
-fn given_any_input_when_report_built_then_score_is_between_zero_and_one_hundred() {
+fn given_any_input_when_report_built_then_score_is_between_zero_and_one_hundred()
+-> anyhow::Result<()> {
     for &bytes in &[0, 500_000, 5_000_000, 30_000_000, 100_000_000, 500_000_000] {
         let report = build_fun_report(&derived_with_bytes(bytes));
-        let eco = report.eco_label.unwrap();
+        let eco = report.eco_label.context("missing eco label")?;
         assert!(
             (0.0..=100.0).contains(&eco.score),
             "score out of range: {}",
             eco.score
         );
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -332,18 +355,19 @@ fn given_any_input_when_report_built_then_score_is_between_zero_and_one_hundred(
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_same_input_when_report_built_twice_then_outputs_are_identical() {
+fn given_same_input_when_report_built_twice_then_outputs_are_identical() -> anyhow::Result<()> {
     let derived = derived_with_bytes(7_500_000);
     let r1 = build_fun_report(&derived);
     let r2 = build_fun_report(&derived);
 
-    let e1 = r1.eco_label.unwrap();
-    let e2 = r2.eco_label.unwrap();
+    let e1 = r1.eco_label.context("missing eco label")?;
+    let e2 = r2.eco_label.context("missing eco label")?;
 
     assert_eq!(e1.label, e2.label);
     assert_eq!(e1.score, e2.score);
     assert_eq!(e1.bytes, e2.bytes);
     assert_eq!(e1.notes, e2.notes);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -351,7 +375,8 @@ fn given_same_input_when_report_built_twice_then_outputs_are_identical() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_increasing_sizes_when_reports_built_then_scores_decrease_monotonically() {
+fn given_increasing_sizes_when_reports_built_then_scores_decrease_monotonically()
+-> anyhow::Result<()> {
     let sizes: Vec<usize> = vec![
         0,
         1024 * 1024 + 1,
@@ -363,16 +388,17 @@ fn given_increasing_sizes_when_reports_built_then_scores_decrease_monotonically(
     let scores: Vec<f64> = sizes
         .iter()
         .map(|&b| {
-            build_fun_report(&derived_with_bytes(b))
+            let eco = build_fun_report(&derived_with_bytes(b))
                 .eco_label
-                .unwrap()
-                .score
+                .context("missing eco label")?;
+            Ok(eco.score)
         })
-        .collect();
+        .collect::<anyhow::Result<_>>()?;
 
     for window in scores.windows(2) {
         assert!(window[0] >= window[1], "scores must decrease: {:?}", scores);
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -380,25 +406,27 @@ fn given_increasing_sizes_when_reports_built_then_scores_decrease_monotonically(
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_fractional_mb_when_report_built_then_notes_round_to_two_decimals() {
+fn given_fractional_mb_when_report_built_then_notes_round_to_two_decimals() -> anyhow::Result<()> {
     // 1.5 MB = 1_572_864 bytes
     let bytes = 1_572_864;
     let report = build_fun_report(&derived_with_bytes(bytes));
-    let eco = report.eco_label.unwrap();
+    let eco = report.eco_label.context("missing eco label")?;
     assert!(
         eco.notes.contains("1.5 MB"),
         "expected 1.5 MB in notes, got: {}",
         eco.notes
     );
+    Ok(())
 }
 
 #[test]
-fn given_exact_zero_bytes_when_report_built_then_notes_show_zero_mb() {
+fn given_exact_zero_bytes_when_report_built_then_notes_show_zero_mb() -> anyhow::Result<()> {
     let report = build_fun_report(&derived_with_bytes(0));
-    let eco = report.eco_label.unwrap();
+    let eco = report.eco_label.context("missing eco label")?;
     assert!(
         eco.notes.contains("0 MB"),
         "expected 0 MB in notes, got: {}",
         eco.notes
     );
+    Ok(())
 }

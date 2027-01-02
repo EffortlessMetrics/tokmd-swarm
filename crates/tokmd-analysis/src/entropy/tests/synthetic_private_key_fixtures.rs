@@ -1,3 +1,4 @@
+use anyhow::Context;
 use std::path::PathBuf;
 
 use crate::entropy::build_entropy_report;
@@ -49,20 +50,23 @@ fn synthetic_private_key_bytes_are_reproducible() {
 }
 
 #[test]
-fn entropy_report_detects_synthetic_private_key_fixture() {
-    let dir = tempdir().expect("tempdir should be created");
+fn entropy_report_detects_synthetic_private_key_fixture() -> anyhow::Result<()> {
+    let dir = tempdir().context("tempdir should be created")?;
     let relative_path = crypto::GENERATED_PRIVATE_KEY_RELATIVE_PATH;
     crypto::write_generated_private_key(dir.path(), crypto::label::ENTROPY_REPORT)
-        .expect("synthetic fixture bytes should be written");
+        .context("synthetic fixture bytes should be written")?;
 
     let export = export_for_paths(&[relative_path]);
     let files = vec![PathBuf::from(relative_path)];
     let report = build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default())
-        .expect("entropy report should be built");
+        .context("entropy report should be built")?;
 
     assert_eq!(report.suspects.len(), 1);
 
-    let suspect = &report.suspects[0];
+    let suspect = report
+        .suspects
+        .first()
+        .context("missing generated fixture")?;
     assert_eq!(suspect.path, relative_path);
     assert_eq!(suspect.module, "fixtures/generated");
     assert!(
@@ -71,4 +75,5 @@ fn entropy_report_detects_synthetic_private_key_fixture() {
         suspect.entropy_bits_per_byte
     );
     assert_eq!(suspect.class, EntropyClass::High);
+    Ok(())
 }

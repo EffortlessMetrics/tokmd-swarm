@@ -4,6 +4,7 @@
 //! verify that the extracted edges are correct for graph construction
 //! by higher-tier crates.
 
+use anyhow::Context;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::imports::{normalize_import_target, parse_imports};
@@ -245,7 +246,7 @@ fn scenario_leaf_files_have_empty_dependency_sets() {
 // ── Scenario: Deeply nested import paths ───────────────────────────
 
 #[test]
-fn scenario_deeply_nested_go_imports_normalize_to_domain_root() {
+fn scenario_deeply_nested_go_imports_normalize_to_domain_root() -> anyhow::Result<()> {
     let files: Vec<(&str, &str, &[&str])> = vec![(
         "main.go",
         "go",
@@ -261,10 +262,11 @@ fn scenario_deeply_nested_go_imports_normalize_to_domain_root() {
     let graph = build_import_graph(&files);
 
     // All Go module paths normalize to their first dot-separated segment
-    let deps = &graph["main.go"];
+    let deps = graph.get("main.go").context("missing main.go imports")?;
     assert!(deps.contains("github"));
     assert!(deps.contains("gitlab"));
     assert!(deps.contains("fmt"));
+    Ok(())
 }
 
 // ── Scenario: Graph node count equals file count ───────────────────

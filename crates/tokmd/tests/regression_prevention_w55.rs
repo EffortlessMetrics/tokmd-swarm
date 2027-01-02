@@ -45,30 +45,32 @@ fn tokmd_cmd() -> Command {
     cmd
 }
 
-fn run_json(args: &[&str]) -> Value {
+fn run_json(args: &[&str]) -> anyhow::Result<Value> {
+    use anyhow::Context as _;
     let output = tokmd_cmd()
         .args(args)
         .output()
-        .expect("failed to execute tokmd");
+        .context("failed to execute tokmd")?;
     assert!(
         output.status.success(),
         "tokmd failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    serde_json::from_slice(&output.stdout).expect("stdout is not valid JSON")
+    serde_json::from_slice(&output.stdout).context("stdout is not valid JSON")
 }
 
-fn run_stdout(args: &[&str]) -> String {
+fn run_stdout(args: &[&str]) -> anyhow::Result<String> {
+    use anyhow::Context as _;
     let output = tokmd_cmd()
         .args(args)
         .output()
-        .expect("failed to execute tokmd");
+        .context("failed to execute tokmd")?;
     assert!(
         output.status.success(),
         "tokmd failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    String::from_utf8(output.stdout).expect("non-UTF-8 stdout")
+    String::from_utf8(output.stdout).context("non-UTF-8 stdout")
 }
 
 // ===========================================================================
@@ -114,21 +116,23 @@ fn context_bundle_schema_version_is_2() {
 }
 
 #[test]
-fn cli_lang_json_schema_version_matches_constant() {
-    let json = run_json(&["lang", "--format", "json"]);
+fn cli_lang_json_schema_version_matches_constant() -> anyhow::Result<()> {
+    let json = run_json(&["lang", "--format", "json"])?;
     assert_eq!(
         json["schema_version"].as_u64().unwrap(),
         u64::from(SCHEMA_VERSION)
     );
+    Ok(())
 }
 
 #[test]
-fn cli_analyze_json_schema_version_matches_constant() {
-    let json = run_json(&["analyze", "--preset", "receipt", "--format", "json"]);
+fn cli_analyze_json_schema_version_matches_constant() -> anyhow::Result<()> {
+    let json = run_json(&["analyze", "--preset", "receipt", "--format", "json"])?;
     assert_eq!(
         json["schema_version"].as_u64().unwrap(),
         u64::from(tokmd_analysis_types::ANALYSIS_SCHEMA_VERSION)
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -136,52 +140,56 @@ fn cli_analyze_json_schema_version_matches_constant() {
 // ===========================================================================
 
 #[test]
-fn lang_json_has_required_keys() {
-    let json = run_json(&["lang", "--format", "json"]);
+fn lang_json_has_required_keys() -> anyhow::Result<()> {
+    let json = run_json(&["lang", "--format", "json"])?;
     for key in ["schema_version", "mode", "tool", "rows", "total", "args"] {
         assert!(
             json.get(key).is_some(),
             "lang JSON missing required key: {key}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn module_json_has_required_keys() {
-    let json = run_json(&["module", "--format", "json"]);
+fn module_json_has_required_keys() -> anyhow::Result<()> {
+    let json = run_json(&["module", "--format", "json"])?;
     for key in ["schema_version", "mode", "tool", "rows", "total", "args"] {
         assert!(
             json.get(key).is_some(),
             "module JSON missing required key: {key}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn export_json_has_required_keys() {
-    let json = run_json(&["export", "--format", "json"]);
+fn export_json_has_required_keys() -> anyhow::Result<()> {
+    let json = run_json(&["export", "--format", "json"])?;
     for key in ["schema_version", "mode", "rows", "args"] {
         assert!(
             json.get(key).is_some(),
             "export JSON missing required key: {key}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn analyze_json_has_required_keys() {
-    let json = run_json(&["analyze", "--preset", "receipt", "--format", "json"]);
+fn analyze_json_has_required_keys() -> anyhow::Result<()> {
+    let json = run_json(&["analyze", "--preset", "receipt", "--format", "json"])?;
     for key in ["schema_version", "mode", "args", "derived"] {
         assert!(
             json.get(key).is_some(),
             "analyze JSON missing required key: {key}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn lang_markdown_has_table_headers() {
-    let stdout = run_stdout(&["lang"]);
+fn lang_markdown_has_table_headers() -> anyhow::Result<()> {
+    let stdout = run_stdout(&["lang"])?;
     assert!(
         stdout.contains("|Lang|"),
         "markdown must have |Lang| header"
@@ -190,20 +198,27 @@ fn lang_markdown_has_table_headers() {
         stdout.contains("|**Total**|"),
         "markdown must have total row"
     );
+    Ok(())
 }
 
 #[test]
-fn lang_tsv_has_header_line() {
-    let stdout = run_stdout(&["lang", "--format", "tsv"]);
-    let header = stdout.lines().next().expect("no TSV output");
+fn lang_tsv_has_header_line() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let stdout = run_stdout(&["lang", "--format", "tsv"])?;
+    let header = stdout.lines().next().context("no TSV output")?;
     assert!(header.contains('\t'), "TSV header must have tab characters");
+
+    Ok(())
 }
 
 #[test]
-fn export_csv_has_header_line() {
-    let stdout = run_stdout(&["export", "--format", "csv"]);
-    let header = stdout.lines().next().expect("no CSV output");
+fn export_csv_has_header_line() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let stdout = run_stdout(&["export", "--format", "csv"])?;
+    let header = stdout.lines().next().context("no CSV output")?;
     assert!(header.contains("path"), "CSV header must contain 'path'");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -218,22 +233,26 @@ fn scan_function_accepts_paths_and_options() {
 }
 
 #[test]
-fn create_lang_report_produces_report() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).unwrap();
+fn create_lang_report_produces_report() -> anyhow::Result<()> {
+    let langs = scan(&[fixture_path()], &default_scan_options())?;
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     assert!(!report.rows.is_empty(), "lang report must have rows");
+
+    Ok(())
 }
 
 #[test]
-fn create_module_report_produces_report() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).unwrap();
+fn create_module_report_produces_report() -> anyhow::Result<()> {
+    let langs = scan(&[fixture_path()], &default_scan_options())?;
     let report = create_module_report(&langs, &[], 2, ChildIncludeMode::Separate, 0);
     assert!(!report.rows.is_empty(), "module report must have rows");
+
+    Ok(())
 }
 
 #[test]
-fn create_export_data_produces_data() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).unwrap();
+fn create_export_data_produces_data() -> anyhow::Result<()> {
+    let langs = scan(&[fixture_path()], &default_scan_options())?;
     let data = create_export_data(
         &langs,
         &[],
@@ -244,6 +263,8 @@ fn create_export_data_produces_data() {
         0,
     );
     assert!(!data.rows.is_empty(), "export data must have rows");
+
+    Ok(())
 }
 
 #[test]
@@ -255,8 +276,8 @@ fn badge_svg_produces_valid_svg() {
 }
 
 #[test]
-fn format_write_functions_accept_writers() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).unwrap();
+fn format_write_functions_accept_writers() -> anyhow::Result<()> {
+    let langs = scan(&[fixture_path()], &default_scan_options())?;
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let args = LangArgs {
         paths: vec![fixture_path()],
@@ -269,6 +290,8 @@ fn format_write_functions_accept_writers() {
     let result = write_lang_report_to(&mut buf, &report, &default_scan_options(), &args);
     assert!(result.is_ok(), "write_lang_report_to must succeed");
     assert!(!buf.is_empty(), "output buffer must not be empty");
+
+    Ok(())
 }
 
 #[test]
@@ -329,35 +352,38 @@ fn invalid_preset_flag_fails() {
 // ===========================================================================
 
 #[test]
-fn json_output_parseable_as_serde_value() {
-    let json = run_json(&["lang", "--format", "json"]);
+fn json_output_parseable_as_serde_value() -> anyhow::Result<()> {
+    let json = run_json(&["lang", "--format", "json"])?;
     assert!(json.is_object(), "top-level must be JSON object");
+    Ok(())
 }
 
 #[test]
-fn receipt_mode_field_present_and_correct() {
-    let lang = run_json(&["lang", "--format", "json"]);
+fn receipt_mode_field_present_and_correct() -> anyhow::Result<()> {
+    let lang = run_json(&["lang", "--format", "json"])?;
     assert_eq!(lang["mode"].as_str().unwrap(), "lang");
-    let module = run_json(&["module", "--format", "json"]);
+    let module = run_json(&["module", "--format", "json"])?;
     assert_eq!(module["mode"].as_str().unwrap(), "module");
-    let export = run_json(&["export", "--format", "json"]);
+    let export = run_json(&["export", "--format", "json"])?;
     assert_eq!(export["mode"].as_str().unwrap(), "export");
+    Ok(())
 }
 
 #[test]
-fn receipt_tool_field_has_name_and_version() {
-    let json = run_json(&["lang", "--format", "json"]);
+fn receipt_tool_field_has_name_and_version() -> anyhow::Result<()> {
+    let json = run_json(&["lang", "--format", "json"])?;
     assert!(json["tool"]["name"].is_string(), "tool.name must be string");
     assert!(
         json["tool"]["version"].is_string(),
         "tool.version must be string"
     );
     assert_eq!(json["tool"]["name"].as_str().unwrap(), "tokmd");
+    Ok(())
 }
 
 #[test]
-fn receipt_generated_at_ms_present() {
-    let json = run_json(&["lang", "--format", "json"]);
+fn receipt_generated_at_ms_present() -> anyhow::Result<()> {
+    let json = run_json(&["lang", "--format", "json"])?;
     assert!(
         json["generated_at_ms"].is_number(),
         "generated_at_ms must be present"
@@ -366,15 +392,18 @@ fn receipt_generated_at_ms_present() {
         json["generated_at_ms"].as_u64().unwrap() > 0,
         "generated_at_ms must be > 0"
     );
+    Ok(())
 }
 
 #[test]
-fn lang_receipt_deserialize_roundtrip() {
-    let json = run_json(&["lang", "--format", "json"]);
+fn lang_receipt_deserialize_roundtrip() -> anyhow::Result<()> {
+    let json = run_json(&["lang", "--format", "json"])?;
     // Re-serialize and deserialize to verify round-trip
-    let serialized = serde_json::to_string(&json).unwrap();
-    let deserialized: Value = serde_json::from_str(&serialized).unwrap();
+    let serialized = serde_json::to_string(&json)?;
+    let deserialized: Value = serde_json::from_str(&serialized)?;
     assert_eq!(json, deserialized, "JSON round-trip must be lossless");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -382,58 +411,120 @@ fn lang_receipt_deserialize_roundtrip() {
 // ===========================================================================
 
 #[test]
-fn totals_nonnegative() {
-    let json = run_json(&["lang", "--format", "json"]);
-    let total = &json["total"];
+fn totals_nonnegative() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let json = run_json(&["lang", "--format", "json"])?;
+    let total = json.get("total").context("missing total")?;
     for field in ["code", "lines", "files", "bytes", "tokens"] {
         assert!(
             total[field].is_u64(),
             "total.{field} must be a non-negative integer"
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn empty_dir_produces_empty_report() {
-    let dir = tempfile::tempdir().expect("create temp dir");
-    std::fs::create_dir_all(dir.path().join(".git")).expect("create .git marker");
+fn empty_dir_produces_empty_report() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let dir = tempfile::tempdir().context("create temp dir")?;
+    std::fs::create_dir_all(dir.path().join(".git")).context("create .git marker")?;
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
         .args(["lang", "--format", "json"])
         .output()
-        .expect("execute");
+        .context("execute")?;
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(json["total"]["code"], 0);
     assert_eq!(json["total"]["files"], 0);
-    assert!(json["rows"].as_array().unwrap().is_empty());
+    assert!(
+        json["rows"]
+            .as_array()
+            .context("expected array")?
+            .is_empty()
+    );
+
+    Ok(())
 }
 
 #[test]
-fn rows_sorted_descending_by_code_in_lang() {
-    let json = run_json(&["lang", "--format", "json"]);
-    let rows = json["rows"].as_array().unwrap();
+fn rows_sorted_descending_by_code_in_lang() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let json = run_json(&["lang", "--format", "json"])?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected array")?;
     for window in rows.windows(2) {
-        let a = window[0]["code"].as_u64().unwrap();
-        let b = window[1]["code"].as_u64().unwrap();
+        let a = window
+            .first()
+            .context("missing window entry")?
+            .get("code")
+            .context("missing code")?
+            .as_u64()
+            .context("expected unsigned integer")?;
+        let b = window
+            .get(1)
+            .context("missing window entry")?
+            .get("code")
+            .context("missing code")?
+            .as_u64()
+            .context("expected unsigned integer")?;
         assert!(a >= b, "lang rows must be sorted desc by code: {a} vs {b}");
     }
+
+    Ok(())
 }
 
 #[test]
-fn total_code_equals_sum_of_rows() {
-    let json = run_json(&["lang", "--format", "json"]);
-    let rows = json["rows"].as_array().unwrap();
-    let sum: u64 = rows.iter().map(|r| r["code"].as_u64().unwrap()).sum();
-    assert_eq!(json["total"]["code"].as_u64().unwrap(), sum);
+fn total_code_equals_sum_of_rows() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let json = run_json(&["lang", "--format", "json"])?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected array")?;
+    let sum: u64 = rows
+        .iter()
+        .map(|r| r.get("code").and_then(serde_json::Value::as_u64))
+        .sum::<Option<u64>>()
+        .context("missing or invalid row code")?;
+    assert_eq!(
+        json["total"]["code"]
+            .as_u64()
+            .context("expected unsigned integer")?,
+        sum
+    );
+
+    Ok(())
 }
 
 #[test]
-fn total_files_equals_sum_of_rows() {
-    let json = run_json(&["lang", "--format", "json"]);
-    let rows = json["rows"].as_array().unwrap();
-    let sum: u64 = rows.iter().map(|r| r["files"].as_u64().unwrap()).sum();
-    assert_eq!(json["total"]["files"].as_u64().unwrap(), sum);
+fn total_files_equals_sum_of_rows() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let json = run_json(&["lang", "--format", "json"])?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected array")?;
+    let sum: u64 = rows
+        .iter()
+        .map(|r| r.get("files").and_then(serde_json::Value::as_u64))
+        .sum::<Option<u64>>()
+        .context("missing or invalid row files")?;
+    assert_eq!(
+        json["total"]["files"]
+            .as_u64()
+            .context("expected unsigned integer")?,
+        sum
+    );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -488,8 +579,8 @@ fn diff_receipt_api_not_removed() {
 }
 
 #[test]
-fn derive_report_api_not_removed() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).unwrap();
+fn derive_report_api_not_removed() -> anyhow::Result<()> {
+    let langs = scan(&[fixture_path()], &default_scan_options())?;
     let data = create_export_data(
         &langs,
         &[],
@@ -500,32 +591,59 @@ fn derive_report_api_not_removed() {
         0,
     );
     let _derived = derive_report(&data, None);
+
+    Ok(())
 }
 
 #[test]
-fn no_backslash_in_any_json_path() {
-    let json = run_json(&["export", "--format", "json"]);
-    let rows = json["rows"].as_array().unwrap();
+fn no_backslash_in_any_json_path() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let json = run_json(&["export", "--format", "json"])?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected array")?;
     for row in rows {
-        let path = row["path"].as_str().expect("path should be a string");
+        let path = row
+            .get("path")
+            .context("missing path")?
+            .as_str()
+            .context("path should be a string")?;
         assert!(!path.contains('\\'), "backslash in export path: {path}");
     }
+
+    Ok(())
 }
 
 #[test]
-fn module_keys_never_start_with_slash() {
-    let json = run_json(&["module", "--format", "json"]);
-    let rows = json["rows"].as_array().unwrap();
+fn module_keys_never_start_with_slash() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let json = run_json(&["module", "--format", "json"])?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected array")?;
     for row in rows {
-        let module = row["module"].as_str().expect("module should be a string");
+        let module = row
+            .get("module")
+            .context("missing module")?
+            .as_str()
+            .context("module should be a string")?;
         assert!(!module.starts_with('/'), "module starts with /: {module}");
     }
+
+    Ok(())
 }
 
 #[test]
-fn scan_args_in_receipt_has_correct_structure() {
-    let json = run_json(&["lang", "--format", "json"]);
-    let scan = &json["scan"];
+fn scan_args_in_receipt_has_correct_structure() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let json = run_json(&["lang", "--format", "json"])?;
+    let scan = json.get("scan").context("missing scan")?;
     assert!(scan["paths"].is_array(), "scan.paths must be array");
     assert!(scan["excluded"].is_array(), "scan.excluded must be array");
+
+    Ok(())
 }

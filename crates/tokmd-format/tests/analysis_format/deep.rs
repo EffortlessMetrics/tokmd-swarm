@@ -227,10 +227,10 @@ fn sample_derived() -> DerivedReport {
     }
 }
 
-fn extract_text(output: RenderedOutput) -> String {
+fn extract_text(output: RenderedOutput) -> anyhow::Result<String> {
     match output {
-        RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected Text, got Binary"),
+        RenderedOutput::Text(s) => Ok(s),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected Text, got Binary"),
     }
 }
 
@@ -396,27 +396,33 @@ fn fully_populated_receipt() -> AnalysisReceipt {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_deterministic_output() {
+fn md_deterministic_output() -> anyhow::Result<()> {
     let r = fully_populated_receipt();
-    let a = extract_text(render(&r, AnalysisFormat::Md).unwrap());
-    let b = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let a = extract_text(render(&r, AnalysisFormat::Md)?)?;
+    let b = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert_eq!(a, b, "Markdown rendering must be deterministic");
+
+    Ok(())
 }
 
 #[test]
-fn json_deterministic_output() {
+fn json_deterministic_output() -> anyhow::Result<()> {
     let r = fully_populated_receipt();
-    let a = extract_text(render(&r, AnalysisFormat::Json).unwrap());
-    let b = extract_text(render(&r, AnalysisFormat::Json).unwrap());
+    let a = extract_text(render(&r, AnalysisFormat::Json)?)?;
+    let b = extract_text(render(&r, AnalysisFormat::Json)?)?;
     assert_eq!(a, b, "JSON rendering must be deterministic");
+
+    Ok(())
 }
 
 #[test]
-fn xml_deterministic_output() {
+fn xml_deterministic_output() -> anyhow::Result<()> {
     let r = fully_populated_receipt();
-    let a = extract_text(render(&r, AnalysisFormat::Xml).unwrap());
-    let b = extract_text(render(&r, AnalysisFormat::Xml).unwrap());
+    let a = extract_text(render(&r, AnalysisFormat::Xml)?)?;
+    let b = extract_text(render(&r, AnalysisFormat::Xml)?)?;
     assert_eq!(a, b, "XML rendering must be deterministic");
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -424,19 +430,23 @@ fn xml_deterministic_output() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn json_contains_schema_version() {
+fn json_contains_schema_version() -> anyhow::Result<()> {
     let r = minimal_receipt();
-    let json = extract_text(render(&r, AnalysisFormat::Json).unwrap());
-    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let json = extract_text(render(&r, AnalysisFormat::Json)?)?;
+    let v: serde_json::Value = serde_json::from_str(&json)?;
     assert_eq!(v["schema_version"], 2);
+
+    Ok(())
 }
 
 #[test]
-fn json_schema_version_survives_roundtrip() {
+fn json_schema_version_survives_roundtrip() -> anyhow::Result<()> {
     let r = minimal_receipt();
-    let json = extract_text(render(&r, AnalysisFormat::Json).unwrap());
-    let rt: AnalysisReceipt = serde_json::from_str(&json).unwrap();
+    let json = extract_text(render(&r, AnalysisFormat::Json)?)?;
+    let rt: AnalysisReceipt = serde_json::from_str(&json)?;
     assert_eq!(rt.schema_version, r.schema_version);
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -444,32 +454,57 @@ fn json_schema_version_survives_roundtrip() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn json_roundtrip_full_receipt() {
+fn json_roundtrip_full_receipt() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let r = fully_populated_receipt();
-    let json = extract_text(render(&r, AnalysisFormat::Json).unwrap());
-    let rt: AnalysisReceipt = serde_json::from_str(&json).unwrap();
+    let json = extract_text(render(&r, AnalysisFormat::Json)?)?;
+    let rt: AnalysisReceipt = serde_json::from_str(&json)?;
     assert_eq!(rt.schema_version, r.schema_version);
-    assert_eq!(rt.archetype.as_ref().unwrap().kind, "library");
     assert_eq!(
-        rt.license.as_ref().unwrap().effective.as_deref(),
+        rt.archetype.as_ref().context("missing archetype")?.kind,
+        "library"
+    );
+    assert_eq!(
+        rt.license
+            .as_ref()
+            .context("missing license")?
+            .effective
+            .as_deref(),
         Some("MIT")
     );
-    assert_eq!(rt.deps.as_ref().unwrap().total, 10);
-    assert_eq!(rt.complexity.as_ref().unwrap().total_functions, 50);
-    assert_eq!(rt.api_surface.as_ref().unwrap().public_items, 40);
-    assert_eq!(rt.git.as_ref().unwrap().commits_scanned, 100);
+    assert_eq!(rt.deps.as_ref().context("missing deps")?.total, 10);
+    assert_eq!(
+        rt.complexity
+            .as_ref()
+            .context("missing complexity")?
+            .total_functions,
+        50
+    );
+    assert_eq!(
+        rt.api_surface
+            .as_ref()
+            .context("missing api surface")?
+            .public_items,
+        40
+    );
+    assert_eq!(rt.git.as_ref().context("missing git")?.commits_scanned, 100);
+
+    Ok(())
 }
 
 #[test]
-fn json_roundtrip_preserves_derived_totals() {
+fn json_roundtrip_preserves_derived_totals() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let mut r = minimal_receipt();
     r.derived = Some(sample_derived());
-    let json = extract_text(render(&r, AnalysisFormat::Json).unwrap());
-    let rt: AnalysisReceipt = serde_json::from_str(&json).unwrap();
-    let d = rt.derived.unwrap();
+    let json = extract_text(render(&r, AnalysisFormat::Json)?)?;
+    let rt: AnalysisReceipt = serde_json::from_str(&json)?;
+    let d = rt.derived.context("missing derived report")?;
     assert_eq!(d.totals.code, 1000);
     assert_eq!(d.totals.tokens, 2500);
     assert_eq!(d.totals.files, 10);
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -477,17 +512,19 @@ fn json_roundtrip_preserves_derived_totals() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_minimal_receipt_has_header() {
+fn md_minimal_receipt_has_header() -> anyhow::Result<()> {
     let r = minimal_receipt();
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.starts_with("# tokmd analysis\n"));
     assert!(md.contains("Preset: `receipt`"));
+
+    Ok(())
 }
 
 #[test]
-fn md_minimal_receipt_no_optional_sections() {
+fn md_minimal_receipt_no_optional_sections() -> anyhow::Result<()> {
     let r = minimal_receipt();
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     for section in [
         "## Archetype",
         "## Topics",
@@ -507,23 +544,29 @@ fn md_minimal_receipt_no_optional_sections() {
     ] {
         assert!(!md.contains(section), "should not contain {section}");
     }
+
+    Ok(())
 }
 
 #[test]
-fn xml_minimal_receipt_empty_element() {
+fn xml_minimal_receipt_empty_element() -> anyhow::Result<()> {
     let r = minimal_receipt();
-    let xml = extract_text(render(&r, AnalysisFormat::Xml).unwrap());
+    let xml = extract_text(render(&r, AnalysisFormat::Xml)?)?;
     assert_eq!(xml, "<analysis></analysis>");
+
+    Ok(())
 }
 
 #[test]
-fn jsonld_minimal_receipt_defaults_to_zero() {
+fn jsonld_minimal_receipt_defaults_to_zero() -> anyhow::Result<()> {
     let r = minimal_receipt();
-    let jsonld = extract_text(render(&r, AnalysisFormat::Jsonld).unwrap());
-    let v: serde_json::Value = serde_json::from_str(&jsonld).unwrap();
+    let jsonld = extract_text(render(&r, AnalysisFormat::Jsonld)?)?;
+    let v: serde_json::Value = serde_json::from_str(&jsonld)?;
     assert_eq!(v["codeLines"], 0);
     assert_eq!(v["lineCount"], 0);
     assert_eq!(v["fileSize"], 0);
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -531,9 +574,9 @@ fn jsonld_minimal_receipt_defaults_to_zero() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_full_receipt_contains_all_sections() {
+fn md_full_receipt_contains_all_sections() -> anyhow::Result<()> {
     let r = fully_populated_receipt();
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     let sections = [
         "## Inputs",
         "## Archetype",
@@ -567,6 +610,8 @@ fn md_full_receipt_contains_all_sections() {
     for section in sections {
         assert!(md.contains(section), "missing section: {section}");
     }
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -574,44 +619,51 @@ fn md_full_receipt_contains_all_sections() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_unicode_in_inputs() {
+fn md_unicode_in_inputs() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.source.inputs = vec![
         "日本語パス/ソース".to_string(),
         "données/résultat".to_string(),
     ];
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("日本語パス/ソース"));
     assert!(md.contains("données/résultat"));
+
+    Ok(())
 }
 
 #[test]
-fn md_unicode_in_archetype() {
+fn md_unicode_in_archetype() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.archetype = Some(Archetype {
         kind: "bibliothèque".to_string(),
         evidence: vec!["fichier.toml".to_string()],
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("bibliothèque"));
+
+    Ok(())
 }
 
 #[test]
-fn json_unicode_roundtrip() {
+fn json_unicode_roundtrip() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let mut r = minimal_receipt();
     r.source.inputs = vec!["中文路径".to_string()];
     r.archetype = Some(Archetype {
         kind: "アプリ".to_string(),
         evidence: vec!["설정.toml".to_string()],
     });
-    let json = extract_text(render(&r, AnalysisFormat::Json).unwrap());
-    let rt: AnalysisReceipt = serde_json::from_str(&json).unwrap();
+    let json = extract_text(render(&r, AnalysisFormat::Json)?)?;
+    let rt: AnalysisReceipt = serde_json::from_str(&json)?;
     assert_eq!(rt.source.inputs[0], "中文路径");
-    assert_eq!(rt.archetype.unwrap().kind, "アプリ");
+    assert_eq!(rt.archetype.context("missing archetype")?.kind, "アプリ");
+
+    Ok(())
 }
 
 #[test]
-fn mermaid_unicode_sanitization() {
+fn mermaid_unicode_sanitization() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.imports = Some(ImportReport {
         granularity: "module".to_string(),
@@ -621,10 +673,12 @@ fn mermaid_unicode_sanitization() {
             count: 1,
         }],
     });
-    let merm = extract_text(render(&r, AnalysisFormat::Mermaid).unwrap());
+    let merm = extract_text(render(&r, AnalysisFormat::Mermaid)?)?;
     // Non-ASCII should be replaced with underscore
     assert!(merm.contains("src__o_o"));
     assert!(merm.contains("src__ber"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -632,7 +686,7 @@ fn mermaid_unicode_sanitization() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_large_entropy_truncates_to_ten() {
+fn md_large_entropy_truncates_to_ten() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     let suspects: Vec<EntropyFinding> = (0..50)
         .map(|i| EntropyFinding {
@@ -644,15 +698,17 @@ fn md_large_entropy_truncates_to_ten() {
         })
         .collect();
     r.entropy = Some(EntropyReport { suspects });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     // Only first 10 should appear
     assert!(md.contains("file_0.bin"));
     assert!(md.contains("file_9.bin"));
     assert!(!md.contains("file_10.bin"));
+
+    Ok(())
 }
 
 #[test]
-fn md_large_hotspots_truncates_to_ten() {
+fn md_large_hotspots_truncates_to_ten() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     let hotspots: Vec<HotspotRow> = (0..25)
         .map(|i| HotspotRow {
@@ -678,14 +734,16 @@ fn md_large_hotspots_truncates_to_ten() {
         age_distribution: None,
         intent: None,
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("src/file_0.rs"));
     assert!(md.contains("src/file_9.rs"));
     assert!(!md.contains("src/file_10.rs"));
+
+    Ok(())
 }
 
 #[test]
-fn md_large_import_edges_truncates_to_twenty() {
+fn md_large_import_edges_truncates_to_twenty() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     let edges: Vec<ImportEdge> = (0..50)
         .map(|i| ImportEdge {
@@ -698,10 +756,12 @@ fn md_large_import_edges_truncates_to_twenty() {
         granularity: "module".to_string(),
         edges,
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("|mod_0|mod_1|"));
     assert!(md.contains("|mod_19|mod_20|"));
     assert!(!md.contains("|mod_20|mod_21|"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -709,36 +769,42 @@ fn md_large_import_edges_truncates_to_twenty() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_derived_without_cocomo() {
+fn md_derived_without_cocomo() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     let mut d = sample_derived();
     d.cocomo = None;
     r.derived = Some(d);
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("## Totals"));
     assert!(!md.contains("## Effort estimate"));
+
+    Ok(())
 }
 
 #[test]
-fn md_derived_without_context_window() {
+fn md_derived_without_context_window() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     let mut d = sample_derived();
     d.context_window = None;
     r.derived = Some(d);
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("## Totals"));
     assert!(!md.contains("## Context window"));
+
+    Ok(())
 }
 
 #[test]
-fn md_derived_without_todo() {
+fn md_derived_without_todo() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     let mut d = sample_derived();
     d.todo = None;
     r.derived = Some(d);
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("## Totals"));
     assert!(!md.contains("## TODOs"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -746,7 +812,7 @@ fn md_derived_without_todo() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_complexity_all_optional_fields() {
+fn md_complexity_all_optional_fields() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.complexity = Some(ComplexityReport {
         total_functions: 100,
@@ -765,7 +831,7 @@ fn md_complexity_all_optional_fields() {
         technical_debt: None,
         files: vec![],
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("|Total functions|100|"));
     assert!(md.contains("|Avg function length|15.5|"));
     assert!(md.contains("|Max cyclomatic|25|"));
@@ -774,10 +840,11 @@ fn md_complexity_all_optional_fields() {
     assert!(md.contains("|Avg nesting depth|3.10|"));
     assert!(md.contains("|Max nesting depth|8|"));
     assert!(md.contains("|High risk files|5|"));
+    Ok(())
 }
 
 #[test]
-fn md_complexity_without_optional_metrics() {
+fn md_complexity_without_optional_metrics() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.complexity = Some(ComplexityReport {
         total_functions: 10,
@@ -796,16 +863,17 @@ fn md_complexity_without_optional_metrics() {
         technical_debt: None,
         files: vec![],
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("|Total functions|10|"));
     assert!(!md.contains("Avg cognitive"));
     assert!(!md.contains("Max cognitive"));
     assert!(!md.contains("Avg nesting depth"));
     assert!(!md.contains("Max nesting depth"));
+    Ok(())
 }
 
 #[test]
-fn md_complexity_file_table() {
+fn md_complexity_file_table() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.complexity = Some(ComplexityReport {
         total_functions: 10,
@@ -834,9 +902,10 @@ fn md_complexity_file_table() {
             functions: None,
         }],
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("### Top complex files"));
     assert!(md.contains("|src/parser.rs|12|5|50|"));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -844,7 +913,7 @@ fn md_complexity_file_table() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_api_surface_with_language_breakdown() {
+fn md_api_surface_with_language_breakdown() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     let mut by_language = BTreeMap::new();
     by_language.insert(
@@ -876,7 +945,7 @@ fn md_api_surface_with_language_breakdown() {
             total_items: 30,
         }],
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("## API surface"));
     assert!(md.contains("|Total items|80|"));
     assert!(md.contains("|Public ratio|37.5%|"));
@@ -887,6 +956,8 @@ fn md_api_surface_with_language_breakdown() {
     assert!(md.contains("|src|80|30|37.5%|"));
     assert!(md.contains("### Top exporters"));
     assert!(md.contains("|src/lib.rs|Rust|15|30|"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -894,7 +965,7 @@ fn md_api_surface_with_language_breakdown() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_coupling_filters_low_count() {
+fn md_coupling_filters_low_count() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.git = Some(GitReport {
         commits_scanned: 100,
@@ -931,14 +1002,16 @@ fn md_coupling_filters_low_count() {
         age_distribution: None,
         intent: None,
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("### Coupling"));
     assert!(!md.contains("|a.rs|b.rs|"), "count=1 should be filtered");
     assert!(md.contains("|c.rs|d.rs|3|"), "count=3 should be included");
+
+    Ok(())
 }
 
 #[test]
-fn md_coupling_all_filtered_hides_section() {
+fn md_coupling_all_filtered_hides_section() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.git = Some(GitReport {
         commits_scanned: 50,
@@ -964,8 +1037,10 @@ fn md_coupling_all_filtered_hides_section() {
         age_distribution: None,
         intent: None,
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(!md.contains("### Coupling"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -973,7 +1048,7 @@ fn md_coupling_all_filtered_hides_section() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_git_intent_section() {
+fn md_git_intent_section() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.git = Some(GitReport {
         commits_scanned: 200,
@@ -1027,7 +1102,7 @@ fn md_git_intent_section() {
             corrective_ratio: Some(0.227),
         }),
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("### Commit intent"));
     assert!(md.contains("|feat|50|"));
     assert!(md.contains("|fix|30|"));
@@ -1038,10 +1113,12 @@ fn md_git_intent_section() {
     // Maintenance hotspots
     assert!(md.contains("#### Maintenance hotspots"));
     assert!(md.contains("|src|18|67|")); // fix(15) + revert(3) = 18
+
+    Ok(())
 }
 
 #[test]
-fn md_git_intent_skips_zero_counts() {
+fn md_git_intent_skips_zero_counts() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.git = Some(GitReport {
         commits_scanned: 10,
@@ -1078,10 +1155,12 @@ fn md_git_intent_skips_zero_counts() {
             corrective_ratio: None,
         }),
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("|feat|5|"));
     assert!(!md.contains("|fix|"));
     assert!(!md.contains("Corrective ratio"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1089,7 +1168,7 @@ fn md_git_intent_skips_zero_counts() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_near_dup_with_pairs_and_clusters() {
+fn md_near_dup_with_pairs_and_clusters() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.dup = Some(DuplicateReport {
         wasted_bytes: 1000,
@@ -1133,7 +1212,7 @@ fn md_near_dup_with_pairs_and_clusters() {
             }),
         }),
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("### Near duplicates"));
     assert!(md.contains("Files analyzed: `20`"));
     assert!(md.contains("Files skipped: `5`"));
@@ -1145,10 +1224,12 @@ fn md_near_dup_with_pairs_and_clusters() {
     assert!(md.contains("#### Pairs"));
     assert!(md.contains("|src/a.rs|src/b.rs|92.0%|45|"));
     assert!(md.contains("Near-dup stats: fingerprinting 15ms, pairing 8ms, 50000 bytes"));
+
+    Ok(())
 }
 
 #[test]
-fn md_near_dup_truncated_shows_warning() {
+fn md_near_dup_truncated_shows_warning() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.dup = Some(DuplicateReport {
         wasted_bytes: 0,
@@ -1176,12 +1257,14 @@ fn md_near_dup_truncated_shows_warning() {
             stats: None,
         }),
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("**Warning**: Pair list truncated"));
+
+    Ok(())
 }
 
 #[test]
-fn md_near_dup_no_pairs_shows_message() {
+fn md_near_dup_no_pairs_shows_message() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.dup = Some(DuplicateReport {
         wasted_bytes: 0,
@@ -1209,8 +1292,10 @@ fn md_near_dup_no_pairs_shows_message() {
             stats: None,
         }),
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("No near-duplicate pairs detected"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1218,23 +1303,27 @@ fn md_near_dup_no_pairs_shows_message() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn svg_dimensions_correct() {
+fn svg_dimensions_correct() -> anyhow::Result<()> {
     let r = minimal_receipt();
-    let svg = extract_text(render(&r, AnalysisFormat::Svg).unwrap());
+    let svg = extract_text(render(&r, AnalysisFormat::Svg)?)?;
     assert!(svg.contains("width=\"240\""));
     assert!(svg.contains("height=\"32\""));
     // label_width=80, value_width=160
     assert!(svg.contains("width=\"80\""));
     assert!(svg.contains("width=\"160\""));
+
+    Ok(())
 }
 
 #[test]
-fn svg_with_context_shows_percentage() {
+fn svg_with_context_shows_percentage() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.derived = Some(sample_derived());
-    let svg = extract_text(render(&r, AnalysisFormat::Svg).unwrap());
+    let svg = extract_text(render(&r, AnalysisFormat::Svg)?)?;
     assert!(svg.contains("context"));
     assert!(svg.contains("2.5%"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1242,11 +1331,11 @@ fn svg_with_context_shows_percentage() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn jsonld_has_interaction_statistic() {
+fn jsonld_has_interaction_statistic() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.derived = Some(sample_derived());
-    let jsonld = extract_text(render(&r, AnalysisFormat::Jsonld).unwrap());
-    let v: serde_json::Value = serde_json::from_str(&jsonld).unwrap();
+    let jsonld = extract_text(render(&r, AnalysisFormat::Jsonld)?)?;
+    let v: serde_json::Value = serde_json::from_str(&jsonld)?;
     assert_eq!(v["@context"], "https://schema.org");
     assert_eq!(v["@type"], "SoftwareSourceCode");
     assert_eq!(v["codeLines"], 1000);
@@ -1256,6 +1345,8 @@ fn jsonld_has_interaction_statistic() {
         v["interactionStatistic"]["userInteractionCount"],
         2500 // tokens
     );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1263,15 +1354,17 @@ fn jsonld_has_interaction_statistic() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn tree_shows_content_when_present() {
+fn tree_shows_content_when_present() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     let mut d = sample_derived();
     d.tree = Some("root\n├── src\n│   └── lib.rs\n└── Cargo.toml".to_string());
     r.derived = Some(d);
-    let tree = extract_text(render(&r, AnalysisFormat::Tree).unwrap());
+    let tree = extract_text(render(&r, AnalysisFormat::Tree)?)?;
     assert!(tree.contains("root"));
     assert!(tree.contains("src"));
     assert!(tree.contains("lib.rs"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1279,7 +1372,7 @@ fn tree_shows_content_when_present() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn mermaid_sanitizes_special_characters() {
+fn mermaid_sanitizes_special_characters() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.imports = Some(ImportReport {
         granularity: "file".to_string(),
@@ -1289,10 +1382,12 @@ fn mermaid_sanitizes_special_characters() {
             count: 2,
         }],
     });
-    let merm = extract_text(render(&r, AnalysisFormat::Mermaid).unwrap());
+    let merm = extract_text(render(&r, AnalysisFormat::Mermaid)?)?;
     assert!(merm.contains("src_foo_bar_baz"));
     assert!(merm.contains("src_hello_world"));
     assert!(merm.contains("|2|"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1300,9 +1395,9 @@ fn mermaid_sanitizes_special_characters() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn render_dispatch_html_returns_text() {
+fn render_dispatch_html_returns_text() -> anyhow::Result<()> {
     let r = minimal_receipt();
-    let result = render(&r, AnalysisFormat::Html).unwrap();
+    let result = render(&r, AnalysisFormat::Html)?;
     match result {
         RenderedOutput::Text(s) => {
             assert!(
@@ -1310,28 +1405,44 @@ fn render_dispatch_html_returns_text() {
                 "HTML output should contain html tag"
             );
         }
-        RenderedOutput::Binary(_) => panic!("HTML should return Text"),
+        RenderedOutput::Binary(_) => anyhow::bail!("HTML should return Text"),
     }
+
+    Ok(())
 }
 
 #[cfg(not(feature = "fun"))]
 #[test]
-fn render_dispatch_obj_errors_without_fun() {
+fn render_dispatch_obj_errors_without_fun() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let r = minimal_receipt();
     let result = render(&r, AnalysisFormat::Obj);
     assert!(result.is_err());
-    let err = result.err().unwrap();
-    assert!(err.to_string().contains("fun"));
+    let err = result.err().context("rendering without fun must fail")?;
+    assert!(
+        err.to_string()
+            .contains("OBJ format requires the `fun` feature"),
+        "wrong disabled-format error {err}"
+    );
+
+    Ok(())
 }
 
 #[cfg(not(feature = "fun"))]
 #[test]
-fn render_dispatch_midi_errors_without_fun() {
+fn render_dispatch_midi_errors_without_fun() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let r = minimal_receipt();
     let result = render(&r, AnalysisFormat::Midi);
     assert!(result.is_err());
-    let err = result.err().unwrap();
-    assert!(err.to_string().contains("fun"));
+    let err = result.err().context("rendering without fun must fail")?;
+    assert!(
+        err.to_string()
+            .contains("MIDI format requires the `fun` feature"),
+        "wrong disabled-format error {err}"
+    );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1339,7 +1450,7 @@ fn render_dispatch_midi_errors_without_fun() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_histogram_unbounded_max_shows_infinity() {
+fn md_histogram_unbounded_max_shows_infinity() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     let mut d = sample_derived();
     d.histogram = vec![
@@ -1359,9 +1470,11 @@ fn md_histogram_unbounded_max_shows_infinity() {
         },
     ];
     r.derived = Some(d);
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("|Small|0|100|3|30.0%|"));
     assert!(md.contains("|Huge|1000|∞|2|20.0%|"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1369,7 +1482,7 @@ fn md_histogram_unbounded_max_shows_infinity() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_coupling_none_jaccard_lift_shows_dash() {
+fn md_coupling_none_jaccard_lift_shows_dash() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.git = Some(GitReport {
         commits_scanned: 50,
@@ -1395,8 +1508,10 @@ fn md_coupling_none_jaccard_lift_shows_dash() {
         age_distribution: None,
         intent: None,
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("|x.rs|y.rs|5|-|-|"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1404,7 +1519,7 @@ fn md_coupling_none_jaccard_lift_shows_dash() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_derived_by_lang_tables() {
+fn md_derived_by_lang_tables() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     let mut d = sample_derived();
     d.doc_density.by_lang = vec![RatioRow {
@@ -1426,13 +1541,15 @@ fn md_derived_by_lang_tables() {
         rate: 38.46,
     }];
     r.derived = Some(d);
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("### Doc density by language"));
     assert!(md.contains("|Rust|16.7%|200|1000|"));
     assert!(md.contains("### Whitespace ratio by language"));
     assert!(md.contains("|Rust|7.7%|100|1300|"));
     assert!(md.contains("### Verbosity by language"));
     assert!(md.contains("|Rust|38.46|50000|1300|"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1440,10 +1557,10 @@ fn md_derived_by_lang_tables() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn xml_with_derived_has_all_attributes() {
+fn xml_with_derived_has_all_attributes() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.derived = Some(sample_derived());
-    let xml = extract_text(render(&r, AnalysisFormat::Xml).unwrap());
+    let xml = extract_text(render(&r, AnalysisFormat::Xml)?)?;
     assert!(xml.contains("files=\"10\""));
     assert!(xml.contains("code=\"1000\""));
     assert!(xml.contains("comments=\"200\""));
@@ -1451,6 +1568,8 @@ fn xml_with_derived_has_all_attributes() {
     assert!(xml.contains("lines=\"1300\""));
     assert!(xml.contains("bytes=\"50000\""));
     assert!(xml.contains("tokens=\"2500\""));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1458,7 +1577,7 @@ fn xml_with_derived_has_all_attributes() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn mermaid_truncates_edges_to_200() {
+fn mermaid_truncates_edges_to_200() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     let edges: Vec<ImportEdge> = (0..300)
         .map(|i| ImportEdge {
@@ -1471,9 +1590,11 @@ fn mermaid_truncates_edges_to_200() {
         granularity: "module".to_string(),
         edges,
     });
-    let merm = extract_text(render(&r, AnalysisFormat::Mermaid).unwrap());
+    let merm = extract_text(render(&r, AnalysisFormat::Mermaid)?)?;
     assert!(merm.contains("m199"));
     assert!(!merm.contains("m200 -->|1| m201"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1525,18 +1646,20 @@ fn all_text_formats_render_full_receipt() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn json_output_is_valid_json() {
+fn json_output_is_valid_json() -> anyhow::Result<()> {
     let r = fully_populated_receipt();
-    let json = extract_text(render(&r, AnalysisFormat::Json).unwrap());
+    let json = extract_text(render(&r, AnalysisFormat::Json)?)?;
     let parsed: Result<serde_json::Value, _> = serde_json::from_str(&json);
     assert!(parsed.is_ok(), "JSON output must be valid JSON");
+
+    Ok(())
 }
 
 #[test]
-fn json_includes_all_optional_sections_when_present() {
+fn json_includes_all_optional_sections_when_present() -> anyhow::Result<()> {
     let r = fully_populated_receipt();
-    let json = extract_text(render(&r, AnalysisFormat::Json).unwrap());
-    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let json = extract_text(render(&r, AnalysisFormat::Json)?)?;
+    let v: serde_json::Value = serde_json::from_str(&json)?;
     assert!(v["archetype"].is_object());
     assert!(v["topics"].is_object());
     assert!(v["entropy"].is_object());
@@ -1551,6 +1674,8 @@ fn json_includes_all_optional_sections_when_present() {
     assert!(v["complexity"].is_object());
     assert!(v["api_surface"].is_object());
     assert!(v["fun"].is_object());
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1558,14 +1683,18 @@ fn json_includes_all_optional_sections_when_present() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn json_minimal_has_null_optional_sections() {
+fn json_minimal_has_null_optional_sections() -> anyhow::Result<()> {
     let r = minimal_receipt();
-    let json = extract_text(render(&r, AnalysisFormat::Json).unwrap());
-    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert!(v["archetype"].is_null());
-    assert!(v["derived"].is_null());
-    assert!(v["git"].is_null());
-    assert!(v["complexity"].is_null());
+    let json = extract_text(render(&r, AnalysisFormat::Json)?)?;
+    let v: serde_json::Value = serde_json::from_str(&json)?;
+    for key in ["archetype", "derived", "git", "complexity"] {
+        assert_eq!(
+            v.get(key),
+            Some(&serde_json::Value::Null),
+            "expected explicit null for {key}"
+        );
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1573,7 +1702,8 @@ fn json_minimal_has_null_optional_sections() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_churn_sorted_descending_by_slope() {
+fn md_churn_sorted_descending_by_slope() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let mut r = minimal_receipt();
     let mut per_module = BTreeMap::new();
     per_module.insert(
@@ -1604,16 +1734,18 @@ fn md_churn_sorted_descending_by_slope() {
         },
     );
     r.predictive_churn = Some(PredictiveChurnReport { per_module });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
 
-    let high_pos = md.find("|high_slope|").unwrap();
-    let mid_pos = md.find("|mid_slope|").unwrap();
-    let low_pos = md.find("|low_slope|").unwrap();
+    let high_pos = md.find("|high_slope|").context("missing high_slope row")?;
+    let mid_pos = md.find("|mid_slope|").context("missing mid_slope row")?;
+    let low_pos = md.find("|low_slope|").context("missing low_slope row")?;
     assert!(
         high_pos < mid_pos,
         "high_slope should come before mid_slope"
     );
     assert!(mid_pos < low_pos, "mid_slope should come before low_slope");
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1621,7 +1753,7 @@ fn md_churn_sorted_descending_by_slope() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_license_multiple_findings() {
+fn md_license_multiple_findings() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.license = Some(LicenseReport {
         effective: Some("MIT OR Apache-2.0".to_string()),
@@ -1640,10 +1772,12 @@ fn md_license_multiple_findings() {
             },
         ],
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("Effective: `MIT OR Apache-2.0`"));
     assert!(md.contains("|MIT|0.95|LICENSE-MIT|Text|"));
     assert!(md.contains("|Apache-2.0|0.90|LICENSE-APACHE|Text|"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1651,7 +1785,7 @@ fn md_license_multiple_findings() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_code_age_with_unbounded_max() {
+fn md_code_age_with_unbounded_max() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.git = Some(GitReport {
         commits_scanned: 50,
@@ -1689,11 +1823,13 @@ fn md_code_age_with_unbounded_max() {
         }),
         intent: None,
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("### Code age"));
     assert!(md.contains("Refresh trend: `Flat`"));
     assert!(md.contains("|0-30d|0|30|10|50.0%|"));
     assert!(md.contains("|365d+|365|∞|3|15.0%|"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1701,7 +1837,7 @@ fn md_code_age_with_unbounded_max() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_dup_density_module_table() {
+fn md_dup_density_module_table() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.dup = Some(DuplicateReport {
         wasted_bytes: 3000,
@@ -1736,12 +1872,14 @@ fn md_dup_density_module_table() {
         }),
         near: None,
     });
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("### Duplication density"));
     assert!(md.contains("Duplicate groups: `2`"));
     assert!(md.contains("Waste vs codebase: `5.0%`"));
     assert!(md.contains("|src|3|1|4000|2000|40000|5.0%|"));
     assert!(md.contains("|tests|1|0|2000|1000|10000|10.0%|"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1749,16 +1887,18 @@ fn md_dup_density_module_table() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_boilerplate_and_polyglot_values() {
+fn md_boilerplate_and_polyglot_values() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.derived = Some(sample_derived());
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("Infra lines: `100`"));
     assert!(md.contains("Logic lines: `1100`"));
     assert!(md.contains("Infra ratio: `8.3%`"));
     assert!(md.contains("Languages: `2`"));
     assert!(md.contains("Dominant: `Rust` (83.3%)"));
     assert!(md.contains("Entropy: `0.5000`"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1766,11 +1906,13 @@ fn md_boilerplate_and_polyglot_values() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_reading_time_and_integrity() {
+fn md_reading_time_and_integrity() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.derived = Some(sample_derived());
-    let md = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let md = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert!(md.contains("Minutes: `65.00` (20 lines/min)"));
     assert!(md.contains("Hash: `abc123` (`blake3`)"));
     assert!(md.contains("Entries: `10`"));
+
+    Ok(())
 }

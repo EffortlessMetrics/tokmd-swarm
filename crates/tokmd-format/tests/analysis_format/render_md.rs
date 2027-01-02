@@ -24,14 +24,15 @@ use tokmd_types::AnalysisFormat;
 static SAMPLE_RECEIPT_JSON: &str = include_str!("../test-fixtures/sample-receipt.json");
 
 #[test]
-fn render_md_snapshot() {
+fn render_md_snapshot() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let receipt: AnalysisReceipt = serde_json::from_str(SAMPLE_RECEIPT_JSON)
-        .expect("fixture should deserialize to AnalysisReceipt");
+        .context("fixture should deserialize to AnalysisReceipt")?;
 
-    let rendered = render(&receipt, AnalysisFormat::Md).expect("render");
+    let rendered = render(&receipt, AnalysisFormat::Md).context("render")?;
     let text = match rendered {
         tokmd_format::analysis::RenderedOutput::Text(s) => s,
-        tokmd_format::analysis::RenderedOutput::Binary(_) => panic!("expected text"),
+        tokmd_format::analysis::RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
     };
 
     // Content-feature enrichers (duplicates, complexity, API surface) produce
@@ -44,4 +45,6 @@ fn render_md_snapshot() {
     } else {
         insta::assert_snapshot!("render_md_snapshot", text);
     }
+
+    Ok(())
 }

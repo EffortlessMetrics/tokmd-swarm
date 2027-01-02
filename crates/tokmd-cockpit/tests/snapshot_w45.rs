@@ -3,6 +3,7 @@
 //! Locks cockpit Markdown, JSON, sections, and comment output with insta
 //! snapshots for regression detection.
 
+use anyhow::Context;
 use tokmd_cockpit::*;
 
 // ---------------------------------------------------------------------------
@@ -116,24 +117,34 @@ fn snapshot_cockpit_md_multi_file() {
 // ── JSON: empty PR ────────────────────────────────────────────────────
 
 #[test]
-fn snapshot_cockpit_json_empty_pr() {
+fn snapshot_cockpit_json_empty_pr() -> anyhow::Result<()> {
     let receipt = make_receipt(&[]);
-    let json = tokmd_cockpit::render::render_json(&receipt).unwrap();
-    let mut v: serde_json::Value = serde_json::from_str(&json).unwrap();
-    v["generated_at_ms"] = serde_json::json!(0);
+    let json = tokmd_cockpit::render::render_json(&receipt)?;
+    let mut v: serde_json::Value = serde_json::from_str(&json)?;
+    let timestamp = v
+        .get_mut("generated_at_ms")
+        .context("missing generated_at_ms")?;
+    assert_eq!(timestamp.as_u64(), Some(receipt.generated_at_ms));
+    *timestamp = serde_json::json!(0);
     insta::assert_json_snapshot!(v);
+    Ok(())
 }
 
 // ── JSON: single file PR ──────────────────────────────────────────────
 
 #[test]
-fn snapshot_cockpit_json_single_file() {
+fn snapshot_cockpit_json_single_file() -> anyhow::Result<()> {
     let stats = vec![make_file_stat("src/main.rs", 50, 10)];
     let receipt = make_receipt(&stats);
-    let json = tokmd_cockpit::render::render_json(&receipt).unwrap();
-    let mut v: serde_json::Value = serde_json::from_str(&json).unwrap();
-    v["generated_at_ms"] = serde_json::json!(0);
+    let json = tokmd_cockpit::render::render_json(&receipt)?;
+    let mut v: serde_json::Value = serde_json::from_str(&json)?;
+    let timestamp = v
+        .get_mut("generated_at_ms")
+        .context("missing generated_at_ms")?;
+    assert_eq!(timestamp.as_u64(), Some(receipt.generated_at_ms));
+    *timestamp = serde_json::json!(0);
     insta::assert_json_snapshot!(v);
+    Ok(())
 }
 
 // ── Comment: empty PR ─────────────────────────────────────────────────

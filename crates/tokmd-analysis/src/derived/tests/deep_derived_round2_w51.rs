@@ -5,6 +5,7 @@
 //! verification, and polyglot behavior with 1 vs 100 languages.
 
 use crate::derived::derive_report;
+use anyhow::Context;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
@@ -58,20 +59,21 @@ mod cocomo_sizes {
     use super::*;
 
     #[test]
-    fn cocomo_small_project_100_lines() {
+    fn cocomo_small_project_100_lines() -> anyhow::Result<()> {
         let r = derive_report(&export(vec![simple_row("a.rs", "Rust", 100)]), None);
-        let c = r.cocomo.as_ref().expect("cocomo present for code > 0");
+        let c = r.cocomo.as_ref().context("cocomo present for code > 0")?;
         assert!((c.kloc - 0.1).abs() < 0.001);
         // effort = 2.4 * 0.1^1.05 ≈ 0.214
         assert!(c.effort_pm > 0.0 && c.effort_pm < 1.0);
         assert!(c.duration_months > 0.0);
         assert!(c.staff > 0.0);
+        Ok(())
     }
 
     #[test]
-    fn cocomo_medium_project_5000_lines() {
+    fn cocomo_medium_project_5000_lines() -> anyhow::Result<()> {
         let r = derive_report(&export(vec![simple_row("a.rs", "Rust", 5_000)]), None);
-        let c = r.cocomo.as_ref().unwrap();
+        let c = r.cocomo.as_ref().context("missing COCOMO estimate")?;
         assert!((c.kloc - 5.0).abs() < 0.001);
         let expected = 2.4 * 5.0_f64.powf(1.05);
         assert!(
@@ -79,12 +81,13 @@ mod cocomo_sizes {
             "5 KLOC effort ≈ {expected:.2}, got {}",
             c.effort_pm
         );
+        Ok(())
     }
 
     #[test]
-    fn cocomo_large_project_50000_lines() {
+    fn cocomo_large_project_50000_lines() -> anyhow::Result<()> {
         let r = derive_report(&export(vec![simple_row("a.rs", "Rust", 50_000)]), None);
-        let c = r.cocomo.as_ref().unwrap();
+        let c = r.cocomo.as_ref().context("missing COCOMO estimate")?;
         assert!((c.kloc - 50.0).abs() < 0.01);
         let expected = 2.4 * 50.0_f64.powf(1.05);
         assert!(
@@ -92,12 +95,13 @@ mod cocomo_sizes {
             "50 KLOC effort ≈ {expected:.2}, got {}",
             c.effort_pm
         );
+        Ok(())
     }
 
     #[test]
-    fn cocomo_huge_project_500000_lines() {
+    fn cocomo_huge_project_500000_lines() -> anyhow::Result<()> {
         let r = derive_report(&export(vec![simple_row("a.rs", "Rust", 500_000)]), None);
-        let c = r.cocomo.as_ref().unwrap();
+        let c = r.cocomo.as_ref().context("missing COCOMO estimate")?;
         assert!((c.kloc - 500.0).abs() < 0.1);
         let expected = 2.4 * 500.0_f64.powf(1.05);
         assert!(
@@ -108,32 +112,47 @@ mod cocomo_sizes {
         // Huge projects require many person-months
         assert!(c.effort_pm > 100.0);
         assert!(c.duration_months > 10.0);
+        Ok(())
     }
 
     #[test]
-    fn cocomo_effort_increases_superlinearly() {
+    fn cocomo_effort_increases_superlinearly() -> anyhow::Result<()> {
         let r1 = derive_report(&export(vec![simple_row("a.rs", "Rust", 1_000)]), None);
         let r10 = derive_report(&export(vec![simple_row("a.rs", "Rust", 10_000)]), None);
         let r100 = derive_report(&export(vec![simple_row("a.rs", "Rust", 100_000)]), None);
 
-        let e1 = r1.cocomo.as_ref().unwrap().effort_pm;
-        let e10 = r10.cocomo.as_ref().unwrap().effort_pm;
-        let e100 = r100.cocomo.as_ref().unwrap().effort_pm;
+        let e1 = r1
+            .cocomo
+            .as_ref()
+            .context("missing COCOMO estimate")?
+            .effort_pm;
+        let e10 = r10
+            .cocomo
+            .as_ref()
+            .context("missing COCOMO estimate")?
+            .effort_pm;
+        let e100 = r100
+            .cocomo
+            .as_ref()
+            .context("missing COCOMO estimate")?
+            .effort_pm;
 
         // 10x code should yield > 10x effort (superlinear, exponent 1.05)
         assert!(e10 / e1 > 10.0, "10x code → >10x effort");
         assert!(e100 / e10 > 10.0, "10x code → >10x effort");
+        Ok(())
     }
 
     #[test]
-    fn cocomo_duration_constants_match() {
+    fn cocomo_duration_constants_match() -> anyhow::Result<()> {
         let r = derive_report(&export(vec![simple_row("a.rs", "Rust", 10_000)]), None);
-        let c = r.cocomo.as_ref().unwrap();
+        let c = r.cocomo.as_ref().context("missing COCOMO estimate")?;
         assert_eq!(c.a, 2.4);
         assert_eq!(c.b, 1.05);
         assert_eq!(c.c, 2.5);
         assert_eq!(c.d, 0.38);
         assert_eq!(c.mode, "organic");
+        Ok(())
     }
 }
 

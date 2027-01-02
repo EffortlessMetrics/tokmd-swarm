@@ -17,6 +17,7 @@
 //! - Logical operators (&&, ||) counted correctly
 //! - Nested expressions with many distinct operands
 
+use anyhow::Context;
 use std::path::PathBuf;
 
 use crate::halstead::{
@@ -60,12 +61,16 @@ fn make_export(rows: Vec<FileRow>) -> ExportData {
     }
 }
 
-fn build_report_for_code(code: &str, lang: &str, filename: &str) -> HalsteadMetrics {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join(filename), code).unwrap();
+fn build_report_for_code(
+    code: &str,
+    lang: &str,
+    filename: &str,
+) -> anyhow::Result<HalsteadMetrics> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join(filename), code)?;
     let export = make_export(vec![make_row(filename, lang)]);
     let files = vec![PathBuf::from(filename)];
-    build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap()
+    build_halstead_report(dir.path(), &files, &export, &no_limits())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -221,10 +226,10 @@ fn operators_for_unsupported_lang_empty() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn halstead_metrics_serde_round_trip() {
-    let m = build_report_for_code("let x = 1\nlet y = x + 2", "Rust", "test.rs");
-    let json = serde_json::to_string(&m).unwrap();
-    let deserialized: HalsteadMetrics = serde_json::from_str(&json).unwrap();
+fn halstead_metrics_serde_round_trip() -> anyhow::Result<()> {
+    let m = build_report_for_code("let x = 1\nlet y = x + 2", "Rust", "test.rs")?;
+    let json = serde_json::to_string(&m)?;
+    let deserialized: HalsteadMetrics = serde_json::from_str(&json)?;
 
     assert_eq!(m.distinct_operators, deserialized.distinct_operators);
     assert_eq!(m.distinct_operands, deserialized.distinct_operands);
@@ -237,6 +242,7 @@ fn halstead_metrics_serde_round_trip() {
     assert!((m.effort - deserialized.effort).abs() < 0.01);
     assert!((m.time_seconds - deserialized.time_seconds).abs() < 0.01);
     assert!((m.estimated_bugs - deserialized.estimated_bugs).abs() < 0.0001);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -244,9 +250,9 @@ fn halstead_metrics_serde_round_trip() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn halstead_metrics_json_shape() {
-    let m = build_report_for_code("let x = 1;", "Rust", "test.rs");
-    let v: serde_json::Value = serde_json::to_value(m).unwrap();
+fn halstead_metrics_json_shape() -> anyhow::Result<()> {
+    let m = build_report_for_code("let x = 1;", "Rust", "test.rs")?;
+    let v: serde_json::Value = serde_json::to_value(m)?;
 
     assert!(v.is_object());
     let expected_keys = [
@@ -265,6 +271,7 @@ fn halstead_metrics_json_shape() {
     for key in &expected_keys {
         assert!(v.get(key).is_some(), "JSON should have key '{key}'");
     }
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -272,12 +279,12 @@ fn halstead_metrics_json_shape() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn time_and_bugs_formulas() {
+fn time_and_bugs_formulas() -> anyhow::Result<()> {
     let m = build_report_for_code(
         "fn compute(a: i32, b: i32) -> i32 { let x = a + b; let y = a * b; x - y }",
         "Rust",
         "f.rs",
-    );
+    )?;
 
     // time = effort / 18
     let expected_time = round_f64(m.effort / 18.0, 2);
@@ -296,6 +303,7 @@ fn time_and_bugs_formulas() {
         m.estimated_bugs,
         expected_bugs
     );
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -303,9 +311,9 @@ fn time_and_bugs_formulas() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn comment_only_file_all_zeros() {
+fn comment_only_file_all_zeros() -> anyhow::Result<()> {
     let code = "// this is a comment\n// another comment\n// yet another";
-    let m = build_report_for_code(code, "Rust", "comments.rs");
+    let m = build_report_for_code(code, "Rust", "comments.rs")?;
 
     assert_eq!(m.distinct_operators, 0);
     assert_eq!(m.distinct_operands, 0);
@@ -314,6 +322,7 @@ fn comment_only_file_all_zeros() {
     assert_eq!(m.volume, 0.0);
     assert_eq!(m.difficulty, 0.0);
     assert_eq!(m.effort, 0.0);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -321,20 +330,21 @@ fn comment_only_file_all_zeros() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn multi_file_aggregation_merges_counts() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.rs"), "let x = 1;").unwrap();
-    std::fs::write(dir.path().join("b.rs"), "let y = 2;").unwrap();
+fn multi_file_aggregation_merges_counts() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.rs"), "let x = 1;")?;
+    std::fs::write(dir.path().join("b.rs"), "let y = 2;")?;
 
     let export = make_export(vec![make_row("a.rs", "Rust"), make_row("b.rs", "Rust")]);
     let files = vec![PathBuf::from("a.rs"), PathBuf::from("b.rs")];
-    let m = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
+    let m = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
 
     // Each file: let(1) =(1) → 2 operators, operand(2)
     // Merged: let(2) =(2) → total_operators=4, operands: {x,1,y,2}
     assert_eq!(m.total_operators, 4);
     assert_eq!(m.distinct_operators, 2); // let, =
     assert_eq!(m.distinct_operands, 4); // x, 1, y, 2
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -342,21 +352,21 @@ fn multi_file_aggregation_merges_counts() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn unsupported_language_files_skipped() {
-    let dir = tempfile::tempdir().unwrap();
+fn unsupported_language_files_skipped() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     std::fs::write(
         dir.path().join("main.hs"),
         "module Main where\nmain = putStrLn \"hello\"",
-    )
-    .unwrap();
+    )?;
 
     let export = make_export(vec![make_row("main.hs", "Haskell")]);
     let files = vec![PathBuf::from("main.hs")];
-    let m = build_halstead_report(dir.path(), &files, &export, &no_limits()).unwrap();
+    let m = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
 
     assert_eq!(m.distinct_operators, 0);
     assert_eq!(m.distinct_operands, 0);
     assert_eq!(m.volume, 0.0);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -404,13 +414,14 @@ fn crlf_line_endings_handled() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn logical_operators_counted() {
+fn logical_operators_counted() -> anyhow::Result<()> {
     let code = "if a && b || c { return true; }";
     let counts = tokenize_for_halstead(code, "rust");
     assert!(counts.operators.contains_key("&&"));
     assert!(counts.operators.contains_key("||"));
-    assert_eq!(*counts.operators.get("&&").unwrap(), 1);
-    assert_eq!(*counts.operators.get("||").unwrap(), 1);
+    assert_eq!(*counts.operators.get("&&").context("missing &&")?, 1);
+    assert_eq!(*counts.operators.get("||").context("missing ||")?, 1);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -418,14 +429,15 @@ fn logical_operators_counted() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn many_distinct_operands_increase_vocabulary() {
+fn many_distinct_operands_increase_vocabulary() -> anyhow::Result<()> {
     let code =
         "let a = 1\nlet b = 2\nlet c = 3\nlet d = 4\nlet e = 5\nlet f = 6\nlet g = 7\nlet h = 8";
-    let m = build_report_for_code(code, "Rust", "many.rs");
+    let m = build_report_for_code(code, "Rust", "many.rs")?;
     // 2 distinct operators (let, =), 16 distinct operands (a-h, 1-8)
     assert_eq!(m.distinct_operators, 2);
     assert_eq!(m.distinct_operands, 16);
     assert_eq!(m.vocabulary, 18);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -433,7 +445,7 @@ fn many_distinct_operands_increase_vocabulary() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn halstead_metrics_deserializes_from_known_json() {
+fn halstead_metrics_deserializes_from_known_json() -> anyhow::Result<()> {
     let json = r#"{
         "distinct_operators": 3,
         "distinct_operands": 4,
@@ -447,12 +459,13 @@ fn halstead_metrics_deserializes_from_known_json() {
         "time_seconds": 2.93,
         "estimated_bugs": 0.0094
     }"#;
-    let m: HalsteadMetrics = serde_json::from_str(json).unwrap();
+    let m: HalsteadMetrics = serde_json::from_str(json)?;
     assert_eq!(m.distinct_operators, 3);
     assert_eq!(m.distinct_operands, 4);
     assert_eq!(m.vocabulary, 7);
     assert_eq!(m.length, 10);
     assert!((m.volume - 28.07).abs() < 0.01);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -473,7 +486,8 @@ fn python_hash_comments_skipped() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn difficulty_zero_when_no_operands() {
-    let m = build_report_for_code("return", "Rust", "ret.rs");
+fn difficulty_zero_when_no_operands() -> anyhow::Result<()> {
+    let m = build_report_for_code("return", "Rust", "ret.rs")?;
     assert_eq!(m.difficulty, 0.0);
+    Ok(())
 }

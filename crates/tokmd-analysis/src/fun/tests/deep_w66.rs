@@ -4,6 +4,7 @@
 //! determinism, notes formatting, and property-based invariants.
 
 use crate::fun::build_fun_report;
+use anyhow::Context;
 use proptest::prelude::*;
 use tokmd_analysis_types::{
     BoilerplateReport, DerivedReport, DerivedTotals, DistributionReport, FileStatRow,
@@ -145,107 +146,117 @@ mod grade_bands_w66 {
     use super::*;
 
     #[test]
-    fn zero_bytes_produces_grade_a() {
+    fn zero_bytes_produces_grade_a() -> anyhow::Result<()> {
         let r = build_fun_report(&derived_with_bytes(0));
         let eco = r
             .eco_label
-            .expect("eco_label must be present for this test case");
+            .context("eco_label must be present for this test case")?;
         assert_eq!(eco.label, "A");
         assert_eq!(eco.score, 95.0);
+        Ok(())
     }
 
     #[test]
-    fn one_byte_produces_grade_a() {
+    fn one_byte_produces_grade_a() -> anyhow::Result<()> {
         let r = build_fun_report(&derived_with_bytes(1));
         let eco = r
             .eco_label
-            .expect("eco_label must be present for this test case");
+            .context("eco_label must be present for this test case")?;
         assert_eq!(eco.label, "A");
+        Ok(())
     }
 
     #[test]
-    fn exactly_1mb_produces_grade_a() {
+    fn exactly_1mb_produces_grade_a() -> anyhow::Result<()> {
         let bytes = 1024 * 1024;
         let r = build_fun_report(&derived_with_bytes(bytes));
         let eco = r
             .eco_label
-            .expect("eco_label must be present for this test case");
+            .context("eco_label must be present for this test case")?;
         assert_eq!(eco.label, "A");
         assert_eq!(eco.score, 95.0);
+        Ok(())
     }
 
     #[test]
-    fn just_over_1mb_produces_grade_b() {
+    fn just_over_1mb_produces_grade_b() -> anyhow::Result<()> {
         let bytes = 1024 * 1024 + 1;
         let r = build_fun_report(&derived_with_bytes(bytes));
         let eco = r
             .eco_label
-            .expect("eco_label must be present for this test case");
+            .context("eco_label must be present for this test case")?;
         assert_eq!(eco.label, "B");
         assert_eq!(eco.score, 80.0);
+        Ok(())
     }
 
     #[test]
-    fn exactly_10mb_produces_grade_b() {
+    fn exactly_10mb_produces_grade_b() -> anyhow::Result<()> {
         let bytes = 10 * 1024 * 1024;
         let r = build_fun_report(&derived_with_bytes(bytes));
         let eco = r
             .eco_label
-            .expect("eco_label must be present for this test case");
+            .context("eco_label must be present for this test case")?;
         assert_eq!(eco.label, "B");
+        Ok(())
     }
 
     #[test]
-    fn just_over_10mb_produces_grade_c() {
+    fn just_over_10mb_produces_grade_c() -> anyhow::Result<()> {
         let bytes = 10 * 1024 * 1024 + 1;
         let r = build_fun_report(&derived_with_bytes(bytes));
         let eco = r
             .eco_label
-            .expect("eco_label must be present for this test case");
+            .context("eco_label must be present for this test case")?;
         assert_eq!(eco.label, "C");
         assert_eq!(eco.score, 65.0);
+        Ok(())
     }
 
     #[test]
-    fn exactly_50mb_produces_grade_c() {
+    fn exactly_50mb_produces_grade_c() -> anyhow::Result<()> {
         let bytes = 50 * 1024 * 1024;
         let r = build_fun_report(&derived_with_bytes(bytes));
         let eco = r
             .eco_label
-            .expect("eco_label must be present for this test case");
+            .context("eco_label must be present for this test case")?;
         assert_eq!(eco.label, "C");
+        Ok(())
     }
 
     #[test]
-    fn just_over_50mb_produces_grade_d() {
+    fn just_over_50mb_produces_grade_d() -> anyhow::Result<()> {
         let bytes = 50 * 1024 * 1024 + 1;
         let r = build_fun_report(&derived_with_bytes(bytes));
         let eco = r
             .eco_label
-            .expect("eco_label must be present for this test case");
+            .context("eco_label must be present for this test case")?;
         assert_eq!(eco.label, "D");
         assert_eq!(eco.score, 45.0);
+        Ok(())
     }
 
     #[test]
-    fn exactly_200mb_produces_grade_d() {
+    fn exactly_200mb_produces_grade_d() -> anyhow::Result<()> {
         let bytes = 200 * 1024 * 1024;
         let r = build_fun_report(&derived_with_bytes(bytes));
         let eco = r
             .eco_label
-            .expect("eco_label must be present for this test case");
+            .context("eco_label must be present for this test case")?;
         assert_eq!(eco.label, "D");
+        Ok(())
     }
 
     #[test]
-    fn just_over_200mb_produces_grade_e() {
+    fn just_over_200mb_produces_grade_e() -> anyhow::Result<()> {
         let bytes = 200 * 1024 * 1024 + 1;
         let r = build_fun_report(&derived_with_bytes(bytes));
         let eco = r
             .eco_label
-            .expect("eco_label must be present for this test case");
+            .context("eco_label must be present for this test case")?;
         assert_eq!(eco.label, "E");
         assert_eq!(eco.score, 30.0);
+        Ok(())
     }
 }
 
@@ -255,49 +266,56 @@ mod notes_formatting_w66 {
     use super::*;
 
     #[test]
-    fn notes_contain_mb_unit() {
+    fn notes_contain_mb_unit() -> anyhow::Result<()> {
         let r = build_fun_report(&derived_with_bytes(5 * 1024 * 1024));
         let eco = r
             .eco_label
-            .expect("eco_label must be present for this test case");
+            .context("eco_label must be present for this test case")?;
         assert!(eco.notes.contains("MB"));
+        Ok(())
     }
 
     #[test]
-    fn notes_contain_size_based_prefix() {
+    fn notes_contain_size_based_prefix() -> anyhow::Result<()> {
         let r = build_fun_report(&derived_with_bytes(1024));
         let eco = r
             .eco_label
-            .expect("eco_label must be present for this test case");
+            .context("eco_label must be present for this test case")?;
         assert!(eco.notes.starts_with("Size-based eco label"));
+        Ok(())
     }
 
     #[test]
-    fn notes_mb_value_rounds_to_two_decimals() {
+    fn notes_mb_value_rounds_to_two_decimals() -> anyhow::Result<()> {
         let r = build_fun_report(&derived_with_bytes(1536));
         let eco = r
             .eco_label
-            .expect("eco_label must be present for this test case");
+            .context("eco_label must be present for this test case")?;
         let paren_start = eco
             .notes
             .find('(')
-            .expect("notes must contain an opening parenthesis");
+            .context("notes must contain an opening parenthesis")?;
         let paren_end = eco
             .notes
             .find(')')
-            .expect("notes must contain a closing parenthesis");
-        let inner = &eco.notes[paren_start + 1..paren_end];
-        assert!(inner.ends_with("MB"));
+            .context("notes must contain a closing parenthesis")?;
+        let inner = eco
+            .notes
+            .get(paren_start + 1..paren_end)
+            .context("invalid size delimiters")?;
+        assert_eq!(inner, "0 MB");
+        Ok(())
     }
 
     #[test]
-    fn eco_label_bytes_matches_input() {
+    fn eco_label_bytes_matches_input() -> anyhow::Result<()> {
         let bytes = 42 * 1024;
         let r = build_fun_report(&derived_with_bytes(bytes));
         let eco = r
             .eco_label
-            .expect("eco_label must be present for this test case");
+            .context("eco_label must be present for this test case")?;
         assert_eq!(eco.bytes, bytes as u64);
+        Ok(())
     }
 }
 
@@ -307,23 +325,25 @@ mod determinism_w66 {
     use super::*;
 
     #[test]
-    fn same_input_produces_identical_output() {
+    fn same_input_produces_identical_output() -> anyhow::Result<()> {
         let derived = derived_with_bytes(7 * 1024 * 1024);
         let r1 = build_fun_report(&derived);
         let r2 = build_fun_report(&derived);
         assert_eq!(
-            serde_json::to_string(&r1).expect("Failed to serialize FunReport r1"),
-            serde_json::to_string(&r2).expect("Failed to serialize FunReport r2"),
+            serde_json::to_string(&r1).context("Failed to serialize FunReport r1")?,
+            serde_json::to_string(&r2).context("Failed to serialize FunReport r2")?,
         );
+        Ok(())
     }
 
     #[test]
-    fn fun_report_serializes_to_json() {
+    fn fun_report_serializes_to_json() -> anyhow::Result<()> {
         let r = build_fun_report(&derived_with_bytes(512));
-        let json = serde_json::to_string_pretty(&r).unwrap();
+        let json = serde_json::to_string_pretty(&r)?;
         assert!(json.contains("eco_label"));
         assert!(json.contains("score"));
         assert!(json.contains("label"));
+        Ok(())
     }
 
     #[test]
@@ -338,21 +358,22 @@ mod determinism_w66 {
     }
 
     #[test]
-    fn score_is_always_positive() {
+    fn score_is_always_positive() -> anyhow::Result<()> {
         for bytes in [0, 1, 1024 * 1024 * 1024] {
             let r = build_fun_report(&derived_with_bytes(bytes));
             let eco = r
                 .eco_label
-                .expect("eco_label must be present for this test case");
+                .context("eco_label must be present for this test case")?;
             assert!(
                 eco.score > 0.0,
                 "score should be positive for bytes={bytes}"
             );
         }
+        Ok(())
     }
 
     #[test]
-    fn label_is_single_uppercase_letter() {
+    fn label_is_single_uppercase_letter() -> anyhow::Result<()> {
         for bytes in [
             0,
             1024,
@@ -364,10 +385,11 @@ mod determinism_w66 {
             let r = build_fun_report(&derived_with_bytes(bytes));
             let eco = r
                 .eco_label
-                .expect("eco_label must be present for this test case");
+                .context("eco_label must be present for this test case")?;
             assert_eq!(eco.label.len(), 1);
             assert!(eco.label.chars().all(|c| c.is_ascii_uppercase()));
         }
+        Ok(())
     }
 }
 
@@ -400,21 +422,21 @@ mod property_tests_w66 {
             let r_small = build_fun_report(&derived_with_bytes(small));
             let r_large = build_fun_report(&derived_with_bytes(large));
             prop_assert!(
-                r_small.eco_label.expect("eco_label must be present for this test case").score >= r_large.eco_label.expect("eco_label must be present for this test case").score,
+                r_small.eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?.score >= r_large.eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?.score,
             );
         }
 
         #[test]
         fn label_is_valid_grade(bytes in 0usize..1_000_000_000) {
             let r = build_fun_report(&derived_with_bytes(bytes));
-            let label = &r.eco_label.expect("eco_label must be present for this test case").label;
+            let label = &r.eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?.label;
             prop_assert!(["A", "B", "C", "D", "E"].contains(&label.as_str()));
         }
 
         #[test]
         fn bytes_field_matches_input(bytes in 0usize..1_000_000_000) {
             let r = build_fun_report(&derived_with_bytes(bytes));
-            prop_assert_eq!(r.eco_label.expect("eco_label must be present for this test case").bytes, bytes as u64);
+            prop_assert_eq!(r.eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?.bytes, bytes as u64);
         }
     }
 }

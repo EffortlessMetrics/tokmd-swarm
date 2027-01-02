@@ -3,6 +3,7 @@
 use crate::grid::{
     DisabledFeature, PRESET_GRID, PRESET_KINDS, PresetKind, preset_plan_for, preset_plan_for_name,
 };
+use anyhow::Context;
 
 // ---------------------------------------------------------------------------
 // BDD: PresetKind string conversion edge cases
@@ -232,12 +233,13 @@ fn plan_for_name_returns_none_for_unknown() {
 }
 
 #[test]
-fn plan_for_name_agrees_with_plan_for_kind() {
+fn plan_for_name_agrees_with_plan_for_kind() -> anyhow::Result<()> {
     for kind in PresetKind::all() {
         let by_kind = preset_plan_for(*kind);
-        let by_name = preset_plan_for_name(kind.as_str()).expect("should resolve");
+        let by_name = preset_plan_for_name(kind.as_str()).context("should resolve")?;
         assert_eq!(by_kind, by_name, "Mismatch for {:?}", kind);
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -422,14 +424,14 @@ mod properties {
     proptest! {
         #[test]
         fn roundtrip_str_is_identity(kind in arb_preset_kind()) {
-            let parsed = PresetKind::from_str(kind.as_str()).unwrap();
+            let parsed = PresetKind::from_str(kind.as_str()).ok_or_else(|| TestCaseError::fail("invalid preset"))?;
             prop_assert_eq!(parsed, kind);
         }
 
         #[test]
         fn plan_for_name_consistent_with_plan_for(kind in arb_preset_kind()) {
             let by_kind = preset_plan_for(kind);
-            let by_name = preset_plan_for_name(kind.as_str()).unwrap();
+            let by_name = preset_plan_for_name(kind.as_str()).ok_or_else(|| TestCaseError::fail("preset plan missing"))?;
             prop_assert_eq!(by_kind, by_name);
         }
 

@@ -1,6 +1,7 @@
 //! BDD-style scenario tests for derived metrics (density, distribution, COCOMO, context window).
 
 use crate::derived::derive_report;
+use anyhow::Context;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
@@ -290,55 +291,69 @@ mod cocomo {
     }
 
     #[test]
-    fn given_code_when_derived_then_cocomo_uses_organic_mode() {
+    fn given_code_when_derived_then_cocomo_uses_organic_mode() -> anyhow::Result<()> {
         let rows = vec![make_row(
             "lib.rs", "src", "Rust", 1000, 200, 50, 40000, 8000,
         )];
         let report = derive_report(&export(rows), None);
-        let cocomo = report.cocomo.as_ref().unwrap();
+        let cocomo = report.cocomo.as_ref().context("missing COCOMO estimate")?;
         assert_eq!(cocomo.mode, "organic");
+        Ok(())
     }
 
     #[test]
-    fn given_1000_loc_when_derived_then_kloc_is_1() {
+    fn given_1000_loc_when_derived_then_kloc_is_1() -> anyhow::Result<()> {
         let rows = vec![make_row("lib.rs", "src", "Rust", 1000, 0, 0, 40000, 8000)];
         let report = derive_report(&export(rows), None);
-        let cocomo = report.cocomo.as_ref().unwrap();
+        let cocomo = report.cocomo.as_ref().context("missing COCOMO estimate")?;
         assert_eq!(cocomo.kloc, 1.0);
+        Ok(())
     }
 
     #[test]
-    fn given_code_when_derived_then_cocomo_coefficients_are_standard() {
+    fn given_code_when_derived_then_cocomo_coefficients_are_standard() -> anyhow::Result<()> {
         let rows = vec![make_row("lib.rs", "src", "Rust", 5000, 0, 0, 200000, 40000)];
         let report = derive_report(&export(rows), None);
-        let cocomo = report.cocomo.as_ref().unwrap();
+        let cocomo = report.cocomo.as_ref().context("missing COCOMO estimate")?;
         assert_eq!(cocomo.a, 2.4);
         assert_eq!(cocomo.b, 1.05);
         assert_eq!(cocomo.c, 2.5);
         assert_eq!(cocomo.d, 0.38);
+        Ok(())
     }
 
     #[test]
-    fn given_code_when_derived_then_effort_and_duration_are_positive() {
+    fn given_code_when_derived_then_effort_and_duration_are_positive() -> anyhow::Result<()> {
         let rows = vec![make_row(
             "lib.rs", "src", "Rust", 10000, 0, 0, 400000, 80000,
         )];
         let report = derive_report(&export(rows), None);
-        let cocomo = report.cocomo.as_ref().unwrap();
+        let cocomo = report.cocomo.as_ref().context("missing COCOMO estimate")?;
         assert!(cocomo.effort_pm > 0.0);
         assert!(cocomo.duration_months > 0.0);
         assert!(cocomo.staff > 0.0);
+        Ok(())
     }
 
     #[test]
-    fn given_more_code_when_derived_then_effort_increases() {
+    fn given_more_code_when_derived_then_effort_increases() -> anyhow::Result<()> {
         let small = vec![make_row("s.rs", "src", "Rust", 1000, 0, 0, 40000, 8000)];
         let large = vec![make_row("l.rs", "src", "Rust", 10000, 0, 0, 400000, 80000)];
         let r_small = derive_report(&export(small), None);
         let r_large = derive_report(&export(large), None);
         assert!(
-            r_large.cocomo.as_ref().unwrap().effort_pm > r_small.cocomo.as_ref().unwrap().effort_pm
+            r_large
+                .cocomo
+                .as_ref()
+                .context("missing COCOMO estimate")?
+                .effort_pm
+                > r_small
+                    .cocomo
+                    .as_ref()
+                    .context("missing COCOMO estimate")?
+                    .effort_pm
         );
+        Ok(())
     }
 }
 
@@ -355,51 +370,71 @@ mod context_window {
     }
 
     #[test]
-    fn given_tokens_within_budget_when_derived_then_fits_is_true() {
+    fn given_tokens_within_budget_when_derived_then_fits_is_true() -> anyhow::Result<()> {
         let rows = vec![make_row("lib.rs", "src", "Rust", 100, 10, 5, 4000, 500)];
         let report = derive_report(&export(rows), Some(128_000));
-        let cw = report.context_window.as_ref().unwrap();
+        let cw = report
+            .context_window
+            .as_ref()
+            .context("missing context window")?;
         assert!(cw.fits);
         assert_eq!(cw.total_tokens, 500);
         assert_eq!(cw.window_tokens, 128_000);
         assert!(cw.pct < 1.0);
+        Ok(())
     }
 
     #[test]
-    fn given_tokens_exceeding_budget_when_derived_then_fits_is_false() {
+    fn given_tokens_exceeding_budget_when_derived_then_fits_is_false() -> anyhow::Result<()> {
         let rows = vec![make_row("lib.rs", "src", "Rust", 100, 0, 0, 4000, 200_000)];
         let report = derive_report(&export(rows), Some(128_000));
-        let cw = report.context_window.as_ref().unwrap();
+        let cw = report
+            .context_window
+            .as_ref()
+            .context("missing context window")?;
         assert!(!cw.fits);
         assert!(cw.pct > 1.0);
+        Ok(())
     }
 
     #[test]
-    fn given_exact_fit_when_derived_then_fits_is_true_and_pct_is_one() {
+    fn given_exact_fit_when_derived_then_fits_is_true_and_pct_is_one() -> anyhow::Result<()> {
         let rows = vec![make_row("lib.rs", "src", "Rust", 100, 0, 0, 4000, 1000)];
         let report = derive_report(&export(rows), Some(1000));
-        let cw = report.context_window.as_ref().unwrap();
+        let cw = report
+            .context_window
+            .as_ref()
+            .context("missing context window")?;
         assert!(cw.fits);
         assert_eq!(cw.pct, 1.0);
+        Ok(())
     }
 
     #[test]
-    fn given_zero_window_when_derived_then_pct_is_zero() {
+    fn given_zero_window_when_derived_then_pct_is_zero() -> anyhow::Result<()> {
         let rows = vec![make_row("lib.rs", "src", "Rust", 100, 0, 0, 4000, 500)];
         let report = derive_report(&export(rows), Some(0));
-        let cw = report.context_window.as_ref().unwrap();
+        let cw = report
+            .context_window
+            .as_ref()
+            .context("missing context window")?;
         assert_eq!(cw.pct, 0.0);
+        Ok(())
     }
 
     #[test]
-    fn given_multi_file_tokens_when_derived_then_total_is_summed() {
+    fn given_multi_file_tokens_when_derived_then_total_is_summed() -> anyhow::Result<()> {
         let rows = vec![
             make_row("a.rs", "src", "Rust", 50, 0, 0, 2000, 300),
             make_row("b.rs", "src", "Rust", 50, 0, 0, 2000, 700),
         ];
         let report = derive_report(&export(rows), Some(128_000));
-        let cw = report.context_window.as_ref().unwrap();
+        let cw = report
+            .context_window
+            .as_ref()
+            .context("missing context window")?;
         assert_eq!(cw.total_tokens, 1000);
+        Ok(())
     }
 }
 
@@ -473,11 +508,16 @@ mod histogram {
     }
 
     #[test]
-    fn given_huge_file_when_derived_then_in_huge_bucket() {
+    fn given_huge_file_when_derived_then_in_huge_bucket() -> anyhow::Result<()> {
         let rows = vec![make_row("big.rs", "src", "Rust", 2000, 0, 0, 80000, 16000)];
         let report = derive_report(&export(rows), None);
-        let huge = report.histogram.iter().find(|b| b.label == "Huge").unwrap();
+        let huge = report
+            .histogram
+            .iter()
+            .find(|b| b.label == "Huge")
+            .context("missing histogram bucket")?;
         assert_eq!(huge.files, 1);
+        Ok(())
     }
 
     #[test]

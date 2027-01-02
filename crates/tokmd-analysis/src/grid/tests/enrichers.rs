@@ -4,6 +4,7 @@
 use crate::grid::{
     DisabledFeature, PRESET_GRID, PresetKind, PresetPlan, preset_plan_for, preset_plan_for_name,
 };
+use anyhow::Context;
 
 // ── Scenario: Preset plan field consistency ─────────────────────────────
 
@@ -88,16 +89,17 @@ fn plan_lookup_is_deterministic() {
 }
 
 #[test]
-fn plan_by_name_matches_plan_by_kind() {
+fn plan_by_name_matches_plan_by_kind() -> anyhow::Result<()> {
     for row in &PRESET_GRID {
         let by_kind = preset_plan_for(row.preset);
-        let by_name = preset_plan_for_name(row.preset.as_str()).unwrap();
+        let by_name = preset_plan_for_name(row.preset.as_str()).context("missing preset plan")?;
         assert_eq!(
             by_kind, by_name,
             "plan mismatch between by-kind and by-name for {:?}",
             row.preset
         );
     }
+    Ok(())
 }
 
 // ── Scenario: DisabledFeature exhaustive coverage ──────────────────────

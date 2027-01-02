@@ -294,7 +294,9 @@ mod tests {
     }
 
     #[test]
-    fn clusters_complete_despite_truncation() {
+    fn clusters_complete_despite_truncation() -> anyhow::Result<()> {
+        use anyhow::Context as _;
+
         let pairs = vec![
             NearDupPairRow {
                 left: "a.rs".to_string(),
@@ -325,8 +327,21 @@ mod tests {
         let clusters = build_clusters(&pairs);
         assert_eq!(clusters.len(), 2);
 
-        let large_cluster = clusters.iter().find(|c| c.files.len() == 3).unwrap();
+        let small_cluster = clusters
+            .iter()
+            .find(|c| c.files.len() == 2)
+            .context("missing two-file cluster")?;
+        assert_eq!(small_cluster.pair_count, 1);
+        assert_eq!(small_cluster.files, ["a.rs", "b.rs"]);
+        assert_eq!(small_cluster.representative, "a.rs");
+
+        let large_cluster = clusters
+            .iter()
+            .find(|c| c.files.len() == 3)
+            .context("missing three-file cluster")?;
         assert_eq!(large_cluster.pair_count, 2);
-        assert_eq!(large_cluster.files, vec!["c.rs", "d.rs", "e.rs"]);
+        assert_eq!(large_cluster.files, ["c.rs", "d.rs", "e.rs"]);
+        assert_eq!(large_cluster.representative, "d.rs");
+        Ok(())
     }
 }

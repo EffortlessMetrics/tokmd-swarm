@@ -230,7 +230,8 @@ pub const fn public_const() -> u32 {
 }
 
 #[test]
-fn test_detect_fn_python_decorators() {
+fn test_detect_fn_python_decorators() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let code = r#"
 @staticmethod
 def plain_static():
@@ -249,20 +250,40 @@ def no_decorator():
     assert_eq!(spans.len(), 3);
 
     // First function: @staticmethod + def plain_static
-    let (start, _end, ref name) = spans[0];
+    let (start, _, name) = spans.first().context("missing Python function span")?;
     assert_eq!(name, "plain_static");
     // The span should start at the decorator line
-    assert!(lines[start].trim().starts_with('@'));
+    assert!(
+        lines
+            .get(*start)
+            .context("span starts outside the source")?
+            .trim()
+            .starts_with('@')
+    );
 
     // Second function: two decorators + def index
-    let (start2, _end2, ref name2) = spans[1];
+    let (start2, _, name2) = spans.get(1).context("missing Python function span")?;
     assert_eq!(name2, "index");
-    assert!(lines[start2].trim().starts_with('@'));
+    assert!(
+        lines
+            .get(*start2)
+            .context("span starts outside the source")?
+            .trim()
+            .starts_with('@')
+    );
 
     // Third function: no decorator
-    let (start3, _end3, ref name3) = spans[2];
+    let (start3, _, name3) = spans.get(2).context("missing Python function span")?;
     assert_eq!(name3, "no_decorator");
-    assert!(lines[start3].trim().starts_with("def "));
+    assert!(
+        lines
+            .get(*start3)
+            .context("span starts outside the source")?
+            .trim()
+            .starts_with("def ")
+    );
+
+    Ok(())
 }
 
 #[test]
@@ -283,7 +304,8 @@ int main(int argc, char** argv) {
 }
 
 #[test]
-fn test_compute_technical_debt_ratio() {
+fn test_compute_technical_debt_ratio() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let export = ExportData {
         rows: vec![FileRow {
             path: "src/lib.rs".to_string(),
@@ -314,11 +336,12 @@ fn test_compute_technical_debt_ratio() {
         functions: None,
     }];
 
-    let debt = compute_technical_debt_ratio(&export, &files).expect("debt ratio");
+    let debt = compute_technical_debt_ratio(&export, &files).context("debt ratio")?;
     assert_eq!(debt.complexity_points, 20);
     assert!((debt.ratio - 20.0).abs() < f64::EPSILON);
     assert!((debt.code_kloc - 1.0).abs() < f64::EPSILON);
     assert_eq!(debt.level, TechnicalDebtLevel::Low);
+    Ok(())
 }
 
 #[test]
@@ -357,17 +380,17 @@ fn test_compute_technical_debt_ratio_none_for_zero_code() {
 }
 
 #[test]
-fn bounded_complexity_warnings_report_default_file_cap() {
+fn bounded_complexity_warnings_report_default_file_cap() -> anyhow::Result<()> {
     // The bounded/partial signal is derived from real on-disk size (the bytes the
     // scan clips at the per-file cap), so write an actual oversized source file
     // rather than relying on the model's line-derived `row.bytes` estimate.
-    let dir = tempfile::tempdir().expect("create tempdir");
+    let dir = tempfile::tempdir()?;
     let src_dir = dir.path().join("src");
-    std::fs::create_dir_all(&src_dir).expect("create src dir");
+    std::fs::create_dir_all(&src_dir)?;
     let oversized = "// filler line to exceed the default complexity byte cap\n"
         .repeat((DEFAULT_MAX_FILE_BYTES as usize / 56) + 512);
     assert!(oversized.len() as u64 > DEFAULT_MAX_FILE_BYTES);
-    std::fs::write(src_dir.join("lib.rs"), &oversized).expect("write oversized source");
+    std::fs::write(src_dir.join("lib.rs"), &oversized)?;
 
     let export = ExportData {
         rows: vec![FileRow {
@@ -407,10 +430,12 @@ fn bounded_complexity_warnings_report_default_file_cap() {
             .any(|warning| warning.contains("complexity metrics are partial")),
         "{warnings:?}"
     );
+    Ok(())
 }
 
 #[test]
-fn test_detect_fn_python_decorators_extended() {
+fn test_detect_fn_python_decorators_extended() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let code = r#"
 @app.route("/")
 # This is a comment between decorators
@@ -430,16 +455,30 @@ def nested():
     assert_eq!(spans.len(), 2);
 
     // First function: index
-    let (start, _end, ref name) = spans[0];
+    let (start, _, name) = spans.first().context("missing Python function span")?;
     assert_eq!(name, "index");
     // Should start at @app.route
-    assert!(lines[start].trim().starts_with("@app.route"));
+    assert!(
+        lines
+            .get(*start)
+            .context("span starts outside the source")?
+            .trim()
+            .starts_with("@app.route")
+    );
 
     // Second function: nested
-    let (start2, _end2, ref name2) = spans[1];
+    let (start2, _, name2) = spans.get(1).context("missing Python function span")?;
     assert_eq!(name2, "nested");
     // Should start at @nested_decorator
-    assert!(lines[start2].trim().starts_with("@nested_decorator"));
+    assert!(
+        lines
+            .get(*start2)
+            .context("span starts outside the source")?
+            .trim()
+            .starts_with("@nested_decorator")
+    );
+
+    Ok(())
 }
 
 #[test]
