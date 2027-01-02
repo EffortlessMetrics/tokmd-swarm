@@ -227,23 +227,25 @@ fn skip_sensor_name_and_version() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_run_with_empty_substrate_passes() {
+fn sensor_run_with_empty_substrate_passes() -> anyhow::Result<()> {
     let sensor = MetricsSensor;
     let settings = MetricsSettings {
         code_threshold: 100,
         token_threshold: 500,
     };
-    let report = sensor.run(&settings, &minimal_substrate()).unwrap();
+    let report = sensor.run(&settings, &minimal_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 #[test]
-fn skip_sensor_returns_skip_verdict_on_empty_substrate() {
+fn skip_sensor_returns_skip_verdict_on_empty_substrate() -> anyhow::Result<()> {
     let sensor = SkipSensor;
-    let report = sensor.run(&EmptySettings, &minimal_substrate()).unwrap();
+    let report = sensor.run(&EmptySettings, &minimal_substrate())?;
     assert_eq!(report.verdict, Verdict::Skip);
     assert_eq!(report.summary, "Nothing to do");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -251,41 +253,44 @@ fn skip_sensor_returns_skip_verdict_on_empty_substrate() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_warns_when_code_exceeds_threshold() {
+fn sensor_warns_when_code_exceeds_threshold() -> anyhow::Result<()> {
     let sensor = MetricsSensor;
     let settings = MetricsSettings {
         code_threshold: 500,
         token_threshold: 10000,
     };
-    let report = sensor.run(&settings, &full_substrate()).unwrap();
+    let report = sensor.run(&settings, &full_substrate())?;
     assert_eq!(report.verdict, Verdict::Warn);
     assert!(report.findings.iter().any(|f| f.code == "code_exceeds"));
+    Ok(())
 }
 
 #[test]
-fn sensor_reports_multiple_findings_when_both_thresholds_exceeded() {
+fn sensor_reports_multiple_findings_when_both_thresholds_exceeded() -> anyhow::Result<()> {
     let sensor = MetricsSensor;
     let settings = MetricsSettings {
         code_threshold: 100,
         token_threshold: 100,
     };
-    let report = sensor.run(&settings, &full_substrate()).unwrap();
+    let report = sensor.run(&settings, &full_substrate())?;
     assert_eq!(report.findings.len(), 2);
     let codes: Vec<&str> = report.findings.iter().map(|f| f.code.as_str()).collect();
     assert!(codes.contains(&"code_exceeds"));
     assert!(codes.contains(&"tokens_exceeds"));
+    Ok(())
 }
 
 #[test]
-fn sensor_passes_when_thresholds_not_exceeded() {
+fn sensor_passes_when_thresholds_not_exceeded() -> anyhow::Result<()> {
     let sensor = MetricsSensor;
     let settings = MetricsSettings {
         code_threshold: 10000,
         token_threshold: 100000,
     };
-    let report = sensor.run(&settings, &full_substrate()).unwrap();
+    let report = sensor.run(&settings, &full_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -293,42 +298,45 @@ fn sensor_passes_when_thresholds_not_exceeded() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_report_has_correct_schema() {
+fn sensor_report_has_correct_schema() -> anyhow::Result<()> {
     let sensor = MetricsSensor;
     let settings = MetricsSettings {
         code_threshold: 10000,
         token_threshold: 100000,
     };
-    let report = sensor.run(&settings, &full_substrate()).unwrap();
+    let report = sensor.run(&settings, &full_substrate())?;
     assert_eq!(report.schema, SENSOR_REPORT_SCHEMA);
+    Ok(())
 }
 
 #[test]
-fn sensor_report_tool_meta_matches_sensor() {
+fn sensor_report_tool_meta_matches_sensor() -> anyhow::Result<()> {
     let sensor = MetricsSensor;
     let settings = MetricsSettings {
         code_threshold: 10000,
         token_threshold: 100000,
     };
-    let report = sensor.run(&settings, &full_substrate()).unwrap();
+    let report = sensor.run(&settings, &full_substrate())?;
     assert_eq!(report.tool.name, sensor.name());
     assert_eq!(report.tool.version, sensor.version());
     assert_eq!(report.tool.mode, "analyze");
+    Ok(())
 }
 
 #[test]
-fn sensor_report_has_iso8601_timestamp() {
+fn sensor_report_has_iso8601_timestamp() -> anyhow::Result<()> {
     let sensor = MetricsSensor;
     let settings = MetricsSettings {
         code_threshold: 10000,
         token_threshold: 100000,
     };
-    let report = sensor.run(&settings, &full_substrate()).unwrap();
+    let report = sensor.run(&settings, &full_substrate())?;
     assert!(
         report.generated_at.contains('T') && report.generated_at.ends_with('Z'),
         "timestamp should be ISO 8601: {}",
         report.generated_at
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -336,15 +344,16 @@ fn sensor_report_has_iso8601_timestamp() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn settings_serde_roundtrip() {
+fn settings_serde_roundtrip() -> anyhow::Result<()> {
     let settings = MetricsSettings {
         code_threshold: 42,
         token_threshold: 1000,
     };
-    let json = serde_json::to_string(&settings).unwrap();
-    let back: MetricsSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&settings)?;
+    let back: MetricsSettings = serde_json::from_str(&json)?;
     assert_eq!(back.code_threshold, 42);
     assert_eq!(back.token_threshold, 1000);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -352,21 +361,22 @@ fn settings_serde_roundtrip() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_report_full_serde_roundtrip() {
+fn sensor_report_full_serde_roundtrip() -> anyhow::Result<()> {
     let sensor = MetricsSensor;
     let settings = MetricsSettings {
         code_threshold: 100,
         token_threshold: 100,
     };
-    let report = sensor.run(&settings, &full_substrate()).unwrap();
-    let json = serde_json::to_string_pretty(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let report = sensor.run(&settings, &full_substrate())?;
+    let json = serde_json::to_string_pretty(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
 
     assert_eq!(back.schema, report.schema);
     assert_eq!(back.verdict, report.verdict);
     assert_eq!(back.findings.len(), report.findings.len());
     assert_eq!(back.tool.name, report.tool.name);
     assert_eq!(back.summary, report.summary);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -374,23 +384,27 @@ fn sensor_report_full_serde_roundtrip() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_can_attach_capabilities_to_report() {
+fn sensor_can_attach_capabilities_to_report() -> anyhow::Result<()> {
     let sensor = MetricsSensor;
     let settings = MetricsSettings {
         code_threshold: 10000,
         token_threshold: 100000,
     };
-    let mut report = sensor.run(&settings, &full_substrate()).unwrap();
+    let mut report = sensor.run(&settings, &full_substrate())?;
     report.add_capability("code_size", CapabilityStatus::available());
     report.add_capability(
         "token_budget",
         CapabilityStatus::available().with_reason("within limits"),
     );
 
-    let caps = report.capabilities.as_ref().unwrap();
+    let caps = report
+        .capabilities
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(caps.len(), 2);
     assert!(caps.contains_key("code_size"));
     assert!(caps.contains_key("token_budget"));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -398,24 +412,26 @@ fn sensor_can_attach_capabilities_to_report() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_report_with_artifacts_roundtrips() {
+fn sensor_report_with_artifacts_roundtrips() -> anyhow::Result<()> {
     let sensor = MetricsSensor;
     let settings = MetricsSettings {
         code_threshold: 10000,
         token_threshold: 100000,
     };
     let report = sensor
-        .run(&settings, &full_substrate())
-        .unwrap()
+        .run(&settings, &full_substrate())?
         .with_artifacts(vec![
             Artifact::receipt("out/metrics.json"),
             Artifact::badge("out/badge.svg"),
         ]);
 
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
-    let arts = back.artifacts.unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
+    let arts = back
+        .artifacts
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(arts.len(), 2);
     assert_eq!(arts[0].artifact_type, "receipt");
     assert_eq!(arts[1].artifact_type, "badge");
+    Ok(())
 }

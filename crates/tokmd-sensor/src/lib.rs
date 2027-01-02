@@ -120,21 +120,23 @@ mod tests {
     }
 
     #[test]
-    fn dummy_sensor_pass() {
+    fn dummy_sensor_pass() -> Result<()> {
         let sensor = DummySensor;
         let settings = DummySettings { threshold: 200 };
         let substrate = sample_substrate();
-        let report = sensor.run(&settings, &substrate).unwrap();
+        let report = sensor.run(&settings, &substrate)?;
         assert_eq!(report.verdict, Verdict::Pass);
+        Ok(())
     }
 
     #[test]
-    fn dummy_sensor_warn() {
+    fn dummy_sensor_warn() -> Result<()> {
         let sensor = DummySensor;
         let settings = DummySettings { threshold: 50 };
         let substrate = sample_substrate();
-        let report = sensor.run(&settings, &substrate).unwrap();
+        let report = sensor.run(&settings, &substrate)?;
         assert_eq!(report.verdict, Verdict::Warn);
+        Ok(())
     }
 
     #[test]

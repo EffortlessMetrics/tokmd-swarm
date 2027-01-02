@@ -61,7 +61,7 @@ fn single_file_substrate() -> RepoSubstrate {
 // =============================================================================
 
 #[test]
-fn unicode_file_paths_roundtrip() {
+fn unicode_file_paths_roundtrip() -> anyhow::Result<()> {
     let files = vec![
         make_file("src/日本語/ファイル.rs", "Rust", 50, true),
         make_file("src/中文/文件.rs", "Rust", 30, false),
@@ -76,11 +76,12 @@ fn unicode_file_paths_roundtrip() {
         total_bytes: 0,
         total_code_lines: 100,
     };
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert_eq!(back.files.len(), 3);
     assert!(back.files[0].path.contains("日本語"));
     assert!(back.repo_root.contains("ユーザー"));
+    Ok(())
 }
 
 // =============================================================================
@@ -88,7 +89,7 @@ fn unicode_file_paths_roundtrip() {
 // =============================================================================
 
 #[test]
-fn unicode_language_names_roundtrip() {
+fn unicode_language_names_roundtrip() -> anyhow::Result<()> {
     let mut summary = BTreeMap::new();
     summary.insert("日本語".to_string(), make_lang(1, 50));
     summary.insert("Ελληνικά".to_string(), make_lang(2, 100));
@@ -105,11 +106,12 @@ fn unicode_language_names_roundtrip() {
         total_bytes: 0,
         total_code_lines: 150,
     };
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert!(back.lang_summary.contains_key("日本語"));
     assert!(back.lang_summary.contains_key("Ελληνικά"));
     assert_eq!(back.files_for_lang("日本語").count(), 1);
+    Ok(())
 }
 
 // =============================================================================
@@ -179,15 +181,18 @@ fn clone_mutation_independence() {
 // =============================================================================
 
 #[test]
-fn json_numeric_fields_are_numbers() {
+fn json_numeric_fields_are_numbers() -> anyhow::Result<()> {
     let sub = single_file_substrate();
-    let value = serde_json::to_value(sub).unwrap();
+    let value = serde_json::to_value(sub)?;
 
     assert!(value["total_tokens"].is_number());
     assert!(value["total_bytes"].is_number());
     assert!(value["total_code_lines"].is_number());
 
-    let file = &value["files"][0];
+    let file = value
+        .get("files")
+        .and_then(|v| v.get(0))
+        .ok_or_else(|| anyhow::anyhow!("expected files[0]"))?;
     assert!(file["code"].is_number());
     assert!(file["lines"].is_number());
     assert!(file["bytes"].is_number());
@@ -196,6 +201,7 @@ fn json_numeric_fields_are_numbers() {
     assert!(file["path"].is_string());
     assert!(file["lang"].is_string());
     assert!(file["module"].is_string());
+    Ok(())
 }
 
 // =============================================================================
@@ -203,14 +209,15 @@ fn json_numeric_fields_are_numbers() {
 // =============================================================================
 
 #[test]
-fn lang_summary_json_value_types() {
+fn lang_summary_json_value_types() -> anyhow::Result<()> {
     let ls = make_lang(5, 100);
-    let value = serde_json::to_value(ls).unwrap();
+    let value = serde_json::to_value(ls)?;
     assert!(value["files"].is_number());
     assert!(value["code"].is_number());
     assert!(value["lines"].is_number());
     assert!(value["bytes"].is_number());
     assert!(value["tokens"].is_number());
+    Ok(())
 }
 
 // =============================================================================
@@ -218,7 +225,7 @@ fn lang_summary_json_value_types() {
 // =============================================================================
 
 #[test]
-fn diff_range_empty_changed_files_roundtrip() {
+fn diff_range_empty_changed_files_roundtrip() -> anyhow::Result<()> {
     let dr = DiffRange {
         base: "main".to_string(),
         head: "dev".to_string(),
@@ -227,10 +234,11 @@ fn diff_range_empty_changed_files_roundtrip() {
         insertions: 0,
         deletions: 0,
     };
-    let json = serde_json::to_string(&dr).unwrap();
-    let back: DiffRange = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&dr)?;
+    let back: DiffRange = serde_json::from_str(&json)?;
     assert!(back.changed_files.is_empty());
     assert_eq!(back.commit_count, 0);
+    Ok(())
 }
 
 // =============================================================================
@@ -238,7 +246,7 @@ fn diff_range_empty_changed_files_roundtrip() {
 // =============================================================================
 
 #[test]
-fn diff_range_single_changed_file() {
+fn diff_range_single_changed_file() -> anyhow::Result<()> {
     let dr = DiffRange {
         base: "v1".to_string(),
         head: "v2".to_string(),
@@ -247,9 +255,10 @@ fn diff_range_single_changed_file() {
         insertions: 5,
         deletions: 3,
     };
-    let json = serde_json::to_string(&dr).unwrap();
-    let back: DiffRange = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&dr)?;
+    let back: DiffRange = serde_json::from_str(&json)?;
     assert_eq!(back.changed_files, vec!["only.rs"]);
+    Ok(())
 }
 
 // =============================================================================
@@ -257,7 +266,7 @@ fn diff_range_single_changed_file() {
 // =============================================================================
 
 #[test]
-fn many_languages_btreemap_ordering() {
+fn many_languages_btreemap_ordering() -> anyhow::Result<()> {
     let langs = [
         "Zig",
         "Yaml",
@@ -303,14 +312,15 @@ fn many_languages_btreemap_ordering() {
         total_code_lines: 0,
     };
 
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
 
     let keys: Vec<&String> = back.lang_summary.keys().collect();
     let mut sorted = keys.clone();
     sorted.sort();
     assert_eq!(keys, sorted);
     assert_eq!(keys.len(), langs.len());
+    Ok(())
 }
 
 // =============================================================================
@@ -394,7 +404,7 @@ fn diff_files_intersection_with_lang_filter() {
 // =============================================================================
 
 #[test]
-fn lang_summary_zero_values_roundtrip() {
+fn lang_summary_zero_values_roundtrip() -> anyhow::Result<()> {
     let ls = LangSummary {
         files: 0,
         code: 0,
@@ -402,10 +412,11 @@ fn lang_summary_zero_values_roundtrip() {
         bytes: 0,
         tokens: 0,
     };
-    let json = serde_json::to_string(&ls).unwrap();
-    let back: LangSummary = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&ls)?;
+    let back: LangSummary = serde_json::from_str(&json)?;
     assert_eq!(back.files, 0);
     assert_eq!(back.code, 0);
+    Ok(())
 }
 
 // =============================================================================
@@ -413,7 +424,7 @@ fn lang_summary_zero_values_roundtrip() {
 // =============================================================================
 
 #[test]
-fn lang_summary_max_values_roundtrip() {
+fn lang_summary_max_values_roundtrip() -> anyhow::Result<()> {
     let ls = LangSummary {
         files: usize::MAX,
         code: usize::MAX,
@@ -421,10 +432,11 @@ fn lang_summary_max_values_roundtrip() {
         bytes: usize::MAX,
         tokens: usize::MAX,
     };
-    let json = serde_json::to_string(&ls).unwrap();
-    let back: LangSummary = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&ls)?;
+    let back: LangSummary = serde_json::from_str(&json)?;
     assert_eq!(back.files, usize::MAX);
     assert_eq!(back.tokens, usize::MAX);
+    Ok(())
 }
 
 // =============================================================================
@@ -432,17 +444,18 @@ fn lang_summary_max_values_roundtrip() {
 // =============================================================================
 
 #[test]
-fn pretty_vs_compact_json_data_equivalence() {
+fn pretty_vs_compact_json_data_equivalence() -> anyhow::Result<()> {
     let sub = single_file_substrate();
-    let compact = serde_json::to_string(&sub).unwrap();
-    let pretty = serde_json::to_string_pretty(&sub).unwrap();
+    let compact = serde_json::to_string(&sub)?;
+    let pretty = serde_json::to_string_pretty(&sub)?;
 
-    let from_compact: RepoSubstrate = serde_json::from_str(&compact).unwrap();
-    let from_pretty: RepoSubstrate = serde_json::from_str(&pretty).unwrap();
+    let from_compact: RepoSubstrate = serde_json::from_str(&compact)?;
+    let from_pretty: RepoSubstrate = serde_json::from_str(&pretty)?;
 
-    let re1 = serde_json::to_string(&from_compact).unwrap();
-    let re2 = serde_json::to_string(&from_pretty).unwrap();
+    let re1 = serde_json::to_string(&from_compact)?;
+    let re2 = serde_json::to_string(&from_pretty)?;
     assert_eq!(re1, re2);
+    Ok(())
 }
 
 // =============================================================================
@@ -450,7 +463,7 @@ fn pretty_vs_compact_json_data_equivalence() {
 // =============================================================================
 
 #[test]
-fn substrate_file_special_chars_in_path() {
+fn substrate_file_special_chars_in_path() -> anyhow::Result<()> {
     let special_paths = [
         "src/file with spaces.rs",
         "src/file-with-dashes.rs",
@@ -470,10 +483,11 @@ fn substrate_file_special_chars_in_path() {
             module: "src".to_string(),
             in_diff: false,
         };
-        let json = serde_json::to_string(&f).unwrap();
-        let back: SubstrateFile = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&f)?;
+        let back: SubstrateFile = serde_json::from_str(&json)?;
         assert_eq!(back.path, *path);
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -481,7 +495,7 @@ fn substrate_file_special_chars_in_path() {
 // =============================================================================
 
 #[test]
-fn diff_range_changed_files_order_preserved() {
+fn diff_range_changed_files_order_preserved() -> anyhow::Result<()> {
     let files: Vec<String> = (0..20).rev().map(|i| format!("file_{:03}.rs", i)).collect();
     let dr = DiffRange {
         base: "main".to_string(),
@@ -491,9 +505,10 @@ fn diff_range_changed_files_order_preserved() {
         insertions: 100,
         deletions: 50,
     };
-    let json = serde_json::to_string(&dr).unwrap();
-    let back: DiffRange = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&dr)?;
+    let back: DiffRange = serde_json::from_str(&json)?;
     assert_eq!(back.changed_files, files);
+    Ok(())
 }
 
 // =============================================================================
@@ -535,7 +550,7 @@ fn reject_in_diff_as_number() {
 // =============================================================================
 
 #[test]
-fn substrate_with_duplicate_paths() {
+fn substrate_with_duplicate_paths() -> anyhow::Result<()> {
     let sub = RepoSubstrate {
         repo_root: "/repo".to_string(),
         files: vec![
@@ -550,13 +565,14 @@ fn substrate_with_duplicate_paths() {
     };
 
     // Struct doesn't enforce uniqueness—both entries survive
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert_eq!(back.files.len(), 2);
     // diff_files returns 1 (only first has in_diff=true)
     assert_eq!(back.diff_files().count(), 1);
     // files_for_lang returns both
     assert_eq!(back.files_for_lang("Rust").count(), 2);
+    Ok(())
 }
 
 // =============================================================================
@@ -587,7 +603,7 @@ fn diff_range_clone_independence() {
 // =============================================================================
 
 #[test]
-fn forward_compat_extra_substrate_file_nested_object() {
+fn forward_compat_extra_substrate_file_nested_object() -> anyhow::Result<()> {
     let json = r#"{
         "path": "src/lib.rs",
         "lang": "Rust",
@@ -599,9 +615,10 @@ fn forward_compat_extra_substrate_file_nested_object() {
         "in_diff": true,
         "future_metadata": {"complexity": 12, "authors": ["alice", "bob"]}
     }"#;
-    let file: SubstrateFile = serde_json::from_str(json).unwrap();
+    let file: SubstrateFile = serde_json::from_str(json)?;
     assert_eq!(file.path, "src/lib.rs");
     assert!(file.in_diff);
+    Ok(())
 }
 
 // =============================================================================
@@ -609,7 +626,7 @@ fn forward_compat_extra_substrate_file_nested_object() {
 // =============================================================================
 
 #[test]
-fn substrate_totals_not_auto_computed() {
+fn substrate_totals_not_auto_computed() -> anyhow::Result<()> {
     // Total fields are stored, not computed from files
     let sub = RepoSubstrate {
         repo_root: "/repo".to_string(),
@@ -620,12 +637,13 @@ fn substrate_totals_not_auto_computed() {
         total_bytes: 888,
         total_code_lines: 777,
     };
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     // The "wrong" values should be preserved as-is (pure data struct)
     assert_eq!(back.total_tokens, 999);
     assert_eq!(back.total_bytes, 888);
     assert_eq!(back.total_code_lines, 777);
+    Ok(())
 }
 
 // =============================================================================
@@ -657,7 +675,7 @@ fn debug_formatting_all_types() {
 // =============================================================================
 
 #[test]
-fn substrate_files_preserve_insertion_order() {
+fn substrate_files_preserve_insertion_order() -> anyhow::Result<()> {
     let files: Vec<SubstrateFile> = (0..10)
         .map(|i| make_file(&format!("file_{:02}.rs", 9 - i), "Rust", 10, false))
         .collect();
@@ -672,12 +690,13 @@ fn substrate_files_preserve_insertion_order() {
         total_code_lines: 0,
     };
 
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
 
     for (i, f) in back.files.iter().enumerate() {
         assert_eq!(f.path, files[i].path);
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -685,7 +704,7 @@ fn substrate_files_preserve_insertion_order() {
 // =============================================================================
 
 #[test]
-fn diff_range_unicode_refs() {
+fn diff_range_unicode_refs() -> anyhow::Result<()> {
     let dr = DiffRange {
         base: "ブランチ/メイン".to_string(),
         head: "機能/新しい".to_string(),
@@ -694,10 +713,11 @@ fn diff_range_unicode_refs() {
         insertions: 5,
         deletions: 2,
     };
-    let json = serde_json::to_string(&dr).unwrap();
-    let back: DiffRange = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&dr)?;
+    let back: DiffRange = serde_json::from_str(&json)?;
     assert_eq!(back.base, "ブランチ/メイン");
     assert_eq!(back.head, "機能/新しい");
+    Ok(())
 }
 
 // =============================================================================
