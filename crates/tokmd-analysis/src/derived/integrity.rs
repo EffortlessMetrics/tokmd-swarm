@@ -60,41 +60,35 @@ fn compare_usize_pair_ascii(
     b_bytes: usize,
     b_lines: usize,
 ) -> std::cmp::Ordering {
-    let mut a_buf = [0_u8; 64];
-    let mut b_buf = [0_u8; 64];
-    let a_len = write_usize_pair_ascii(&mut a_buf, a_bytes, a_lines);
-    let b_len = write_usize_pair_ascii(&mut b_buf, b_bytes, b_lines);
-    a_buf[..a_len].cmp(&b_buf[..b_len])
+    // Unused bytes stay zero, below every digit and ':', so comparing whole
+    // buffers orders the records exactly like comparing the encoded text.
+    encode_usize_pair_ascii(a_bytes, a_lines).cmp(&encode_usize_pair_ascii(b_bytes, b_lines))
 }
 
-fn write_usize_pair_ascii(buf: &mut [u8; 64], bytes: usize, lines: usize) -> usize {
-    let mut len = write_usize_ascii(buf, bytes);
-    buf[len] = b':';
-    len += 1;
-    len + write_usize_ascii(&mut buf[len..], lines)
+/// Encode `bytes:lines` at the start of a zeroed buffer. The longest 64-bit
+/// pair takes 41 bytes.
+fn encode_usize_pair_ascii(bytes: usize, lines: usize) -> [u8; 64] {
+    let mut buf = [0_u8; 64];
+    let mut slots = buf.iter_mut();
+    write_usize_ascii(&mut slots, bytes);
+    if let Some(slot) = slots.next() {
+        *slot = b':';
+    }
+    write_usize_ascii(&mut slots, lines);
+    buf
 }
 
-fn write_usize_ascii(buf: &mut [u8], value: usize) -> usize {
-    if value == 0 {
-        buf[0] = b'0';
-        return 1;
+fn write_usize_ascii(slots: &mut std::slice::IterMut<'_, u8>, value: usize) {
+    let mut divisor = 1;
+    while value / divisor >= 10 {
+        divisor *= 10;
     }
-
-    let mut digits = 0;
-    let mut n = value;
-    while n > 0 {
-        digits += 1;
-        n /= 10;
+    while divisor > 0 {
+        if let Some(slot) = slots.next() {
+            *slot = b'0' + (value / divisor % 10) as u8;
+        }
+        divisor /= 10;
     }
-
-    debug_assert!(digits <= buf.len());
-
-    let mut n = value;
-    for idx in (0..digits).rev() {
-        buf[idx] = b'0' + (n % 10) as u8;
-        n /= 10;
-    }
-    digits
 }
 
 #[cfg(test)]
