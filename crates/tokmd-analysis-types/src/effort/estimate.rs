@@ -34,7 +34,8 @@ mod tests {
     use crate::EffortConfidenceLevel;
 
     #[test]
-    fn effort_estimate_report_roundtrip_preserves_optional_delta_absence() {
+    fn effort_estimate_report_roundtrip_preserves_optional_delta_absence()
+    -> Result<(), Box<dyn std::error::Error>> {
         let report = EffortEstimateReport {
             model: EffortModel::Ensemble,
             size_basis: EffortSizeBasis {
@@ -74,12 +75,13 @@ mod tests {
             delta: None,
         };
 
-        let json = serde_json::to_string(&report).unwrap();
+        let json = serde_json::to_string(&report)?;
         assert!(!json.contains("delta"));
 
-        let back: EffortEstimateReport = serde_json::from_str(&json).unwrap();
+        let back: EffortEstimateReport = serde_json::from_str(&json)?;
         assert!(back.delta.is_none());
         assert_eq!(back.model, EffortModel::Ensemble);
         assert_eq!(back.assumptions.notes, ["default blended estimate"]);
+        Ok(())
     }
 }

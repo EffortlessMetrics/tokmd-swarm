@@ -312,11 +312,12 @@ fn normalize_root_returns_path_for_nonexistent_dir() {
 }
 
 #[test]
-fn normalize_root_returns_canonical_for_existing_dir() {
-    let cwd = std::env::current_dir().unwrap();
+fn normalize_root_returns_canonical_for_existing_dir() -> Result<(), Box<dyn std::error::Error>> {
+    let cwd = std::env::current_dir()?;
     let result = normalize_root(&cwd);
     // Should be a valid absolute path
     assert!(result.is_absolute());
+    Ok(())
 }
 
 // ── Re-exported math functions ──────────────────────────────────────────────

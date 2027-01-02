@@ -86,10 +86,10 @@ fn analysis_schema_version_matches_documented_value() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn analysis_receipt_json_has_required_fields() {
+fn analysis_receipt_json_has_required_fields() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_analysis_receipt();
-    let json: Value = serde_json::to_value(&receipt).unwrap();
-    let obj = json.as_object().unwrap();
+    let json: Value = serde_json::to_value(&receipt)?;
+    let obj = json.as_object().ok_or("expected JSON object")?;
 
     assert!(obj.contains_key("schema_version"));
     assert!(obj.contains_key("generated_at_ms"));
@@ -99,13 +99,15 @@ fn analysis_receipt_json_has_required_fields() {
     assert!(obj.contains_key("warnings"));
     assert!(obj.contains_key("source"));
     assert!(obj.contains_key("args"));
+    Ok(())
 }
 
 #[test]
-fn analysis_receipt_schema_version_in_json() {
+fn analysis_receipt_schema_version_in_json() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_analysis_receipt();
-    let json: Value = serde_json::to_value(&receipt).unwrap();
+    let json: Value = serde_json::to_value(&receipt)?;
     assert_eq!(json["schema_version"], ANALYSIS_SCHEMA_VERSION);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -113,9 +115,9 @@ fn analysis_receipt_schema_version_in_json() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn missing_enrichments_serialize_as_null() {
+fn missing_enrichments_serialize_as_null() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_analysis_receipt();
-    let json: Value = serde_json::to_value(&receipt).unwrap();
+    let json: Value = serde_json::to_value(&receipt)?;
 
     assert!(json["archetype"].is_null());
     assert!(json["topics"].is_null());
@@ -124,6 +126,7 @@ fn missing_enrichments_serialize_as_null() {
     assert!(json["git"].is_null());
     assert!(json["complexity"].is_null());
     assert!(json["fun"].is_null());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -131,40 +134,44 @@ fn missing_enrichments_serialize_as_null() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn archetype_serializes_correctly() {
+fn archetype_serializes_correctly() -> Result<(), Box<dyn std::error::Error>> {
     let arch = Archetype {
         kind: "web-app".into(),
         evidence: vec!["package.json".into(), "index.html".into()],
     };
-    let json: Value = serde_json::to_value(&arch).unwrap();
+    let json: Value = serde_json::to_value(&arch)?;
     assert_eq!(json["kind"], "web-app");
     assert!(json["evidence"].is_array());
-    assert_eq!(json["evidence"].as_array().unwrap().len(), 2);
+    assert_eq!(json["evidence"].as_array().map(Vec::len), Some(2));
+    Ok(())
 }
 
 #[test]
-fn entropy_report_serializes_correctly() {
+fn entropy_report_serializes_correctly() -> Result<(), Box<dyn std::error::Error>> {
     let report = EntropyReport { suspects: vec![] };
-    let json: Value = serde_json::to_value(&report).unwrap();
+    let json: Value = serde_json::to_value(&report)?;
     assert!(json["suspects"].is_array());
+    Ok(())
 }
 
 #[test]
-fn fun_report_serializes_correctly() {
+fn fun_report_serializes_correctly() -> Result<(), Box<dyn std::error::Error>> {
     let fun = FunReport { eco_label: None };
-    let json: Value = serde_json::to_value(&fun).unwrap();
+    let json: Value = serde_json::to_value(&fun)?;
     assert!(json["eco_label"].is_null());
+    Ok(())
 }
 
 #[test]
-fn topic_clouds_serializes_correctly() {
+fn topic_clouds_serializes_correctly() -> Result<(), Box<dyn std::error::Error>> {
     let topics = TopicClouds {
         per_module: std::collections::BTreeMap::new(),
         overall: vec![],
     };
-    let json: Value = serde_json::to_value(&topics).unwrap();
+    let json: Value = serde_json::to_value(&topics)?;
     assert!(json["per_module"].is_object());
     assert!(json["overall"].is_array());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -172,18 +179,19 @@ fn topic_clouds_serializes_correctly() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn analysis_receipt_roundtrip() {
+fn analysis_receipt_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_analysis_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: AnalysisReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: AnalysisReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, ANALYSIS_SCHEMA_VERSION);
     assert_eq!(back.mode, "analyze");
     assert!(back.archetype.is_none());
     assert!(back.derived.is_none());
+    Ok(())
 }
 
 #[test]
-fn analysis_receipt_with_enrichments_roundtrip() {
+fn analysis_receipt_with_enrichments_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let mut receipt = sample_analysis_receipt();
     receipt.archetype = Some(Archetype {
         kind: "cli-tool".into(),
@@ -191,11 +199,12 @@ fn analysis_receipt_with_enrichments_roundtrip() {
     });
     receipt.fun = Some(FunReport { eco_label: None });
 
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: AnalysisReceipt = serde_json::from_str(&json).unwrap();
-    assert!(back.archetype.is_some());
-    assert_eq!(back.archetype.unwrap().kind, "cli-tool");
+    let json = serde_json::to_string(&receipt)?;
+    let back: AnalysisReceipt = serde_json::from_str(&json)?;
+    let archetype = back.archetype.ok_or("expected archetype")?;
+    assert_eq!(archetype.kind, "cli-tool");
     assert!(back.fun.is_some());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -203,13 +212,14 @@ fn analysis_receipt_with_enrichments_roundtrip() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn preset_metadata_in_args() {
+fn preset_metadata_in_args() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_analysis_receipt();
-    let json: Value = serde_json::to_value(&receipt).unwrap();
+    let json: Value = serde_json::to_value(&receipt)?;
 
     assert_eq!(json["args"]["preset"], "receipt");
     assert_eq!(json["args"]["format"], "json");
     assert_eq!(json["args"]["import_granularity"], "module");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -217,17 +227,18 @@ fn preset_metadata_in_args() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn complexity_risk_serde_roundtrip() {
+fn complexity_risk_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     for variant in [
         ComplexityRisk::Low,
         ComplexityRisk::Moderate,
         ComplexityRisk::High,
         ComplexityRisk::Critical,
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: ComplexityRisk = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: ComplexityRisk = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -235,12 +246,13 @@ fn complexity_risk_serde_roundtrip() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn analysis_source_structure() {
+fn analysis_source_structure() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_analysis_receipt();
-    let json: Value = serde_json::to_value(&receipt).unwrap();
-    let source = &json["source"];
+    let json: Value = serde_json::to_value(&receipt)?;
+    let source = json.get("source").ok_or("missing source")?;
 
     assert!(source["inputs"].is_array());
-    assert!(source.get("module_roots").unwrap().is_array());
+    assert!(source.get("module_roots").is_some_and(Value::is_array));
     assert!(source["module_depth"].is_number());
+    Ok(())
 }

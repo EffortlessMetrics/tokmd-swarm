@@ -81,19 +81,20 @@ fn minimal_receipt() -> AnalysisReceipt {
 // =============================================================================
 
 #[test]
-fn receipt_with_archetype_roundtrip() {
+fn receipt_with_archetype_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let mut receipt = minimal_receipt();
     receipt.archetype = Some(Archetype {
         kind: "cli_tool".into(),
         evidence: vec!["clap dependency".into(), "main.rs entrypoint".into()],
     });
 
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: AnalysisReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: AnalysisReceipt = serde_json::from_str(&json)?;
 
-    let arch = back.archetype.unwrap();
+    let arch = back.archetype.ok_or("expected archetype")?;
     assert_eq!(arch.kind, "cli_tool");
     assert_eq!(arch.evidence.len(), 2);
+    Ok(())
 }
 
 // =============================================================================
@@ -101,12 +102,13 @@ fn receipt_with_archetype_roundtrip() {
 // =============================================================================
 
 #[test]
-fn receipt_double_roundtrip_is_stable() {
+fn receipt_double_roundtrip_is_stable() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = minimal_receipt();
-    let json1 = serde_json::to_string(&receipt).unwrap();
-    let mid: AnalysisReceipt = serde_json::from_str(&json1).unwrap();
-    let json2 = serde_json::to_string(&mid).unwrap();
+    let json1 = serde_json::to_string(&receipt)?;
+    let mid: AnalysisReceipt = serde_json::from_str(&json1)?;
+    let json2 = serde_json::to_string(&mid)?;
     assert_eq!(json1, json2, "Double roundtrip must produce identical JSON");
+    Ok(())
 }
 
 // =============================================================================
@@ -114,7 +116,7 @@ fn receipt_double_roundtrip_is_stable() {
 // =============================================================================
 
 #[test]
-fn fun_report_with_eco_label_roundtrip() {
+fn fun_report_with_eco_label_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let fun = FunReport {
         eco_label: Some(EcoLabel {
             score: 85.5,
@@ -123,20 +125,22 @@ fn fun_report_with_eco_label_roundtrip() {
             notes: "Small, efficient codebase".into(),
         }),
     };
-    let json = serde_json::to_string(&fun).unwrap();
-    let back: FunReport = serde_json::from_str(&json).unwrap();
-    let eco = back.eco_label.unwrap();
+    let json = serde_json::to_string(&fun)?;
+    let back: FunReport = serde_json::from_str(&json)?;
+    let eco = back.eco_label.ok_or("expected eco_label")?;
     assert!((eco.score - 85.5).abs() < f64::EPSILON);
     assert_eq!(eco.label, "A");
     assert_eq!(eco.bytes, 1_234_567);
+    Ok(())
 }
 
 #[test]
-fn fun_report_none_eco_roundtrip() {
+fn fun_report_none_eco_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let fun = FunReport { eco_label: None };
-    let json = serde_json::to_string(&fun).unwrap();
-    let back: FunReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&fun)?;
+    let back: FunReport = serde_json::from_str(&json)?;
     assert!(back.eco_label.is_none());
+    Ok(())
 }
 
 // =============================================================================
@@ -189,17 +193,18 @@ fn commit_intent_counts_default_is_zeroed() {
 // =============================================================================
 
 #[test]
-fn near_dup_scope_all_variants_roundtrip() {
+fn near_dup_scope_all_variants_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     for (variant, expected_json) in [
         (NearDupScope::Module, "\"module\""),
         (NearDupScope::Lang, "\"lang\""),
         (NearDupScope::Global, "\"global\""),
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(json, expected_json, "NearDupScope serializes to kebab-case");
-        let back: NearDupScope = serde_json::from_str(&json).unwrap();
+        let back: NearDupScope = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
@@ -212,33 +217,35 @@ fn near_dup_scope_default_is_module() {
 // =============================================================================
 
 #[test]
-fn complexity_risk_all_variants_snake_case() {
+fn complexity_risk_all_variants_snake_case() -> Result<(), Box<dyn std::error::Error>> {
     for (variant, expected) in [
         (ComplexityRisk::Low, "\"low\""),
         (ComplexityRisk::Moderate, "\"moderate\""),
         (ComplexityRisk::High, "\"high\""),
         (ComplexityRisk::Critical, "\"critical\""),
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(json, expected);
-        let back: ComplexityRisk = serde_json::from_str(&json).unwrap();
+        let back: ComplexityRisk = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn technical_debt_level_all_variants_snake_case() {
+fn technical_debt_level_all_variants_snake_case() -> Result<(), Box<dyn std::error::Error>> {
     for (variant, expected) in [
         (TechnicalDebtLevel::Low, "\"low\""),
         (TechnicalDebtLevel::Moderate, "\"moderate\""),
         (TechnicalDebtLevel::High, "\"high\""),
         (TechnicalDebtLevel::Critical, "\"critical\""),
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(json, expected);
-        let back: TechnicalDebtLevel = serde_json::from_str(&json).unwrap();
+        let back: TechnicalDebtLevel = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -246,7 +253,7 @@ fn technical_debt_level_all_variants_snake_case() {
 // =============================================================================
 
 #[test]
-fn topic_clouds_btreemap_keys_are_sorted() {
+fn topic_clouds_btreemap_keys_are_sorted() -> Result<(), Box<dyn std::error::Error>> {
     let mut per_module = BTreeMap::new();
     per_module.insert(
         "zebra".into(),
@@ -271,18 +278,19 @@ fn topic_clouds_btreemap_keys_are_sorted() {
         overall: vec![],
     };
 
-    let json = serde_json::to_string(&clouds).unwrap();
-    let alpha_pos = json.find("\"alpha\"").unwrap();
-    let zebra_pos = json.find("\"zebra\"").unwrap();
+    let json = serde_json::to_string(&clouds)?;
+    let alpha_pos = json.find("\"alpha\"").ok_or("missing alpha key")?;
+    let zebra_pos = json.find("\"zebra\"").ok_or("missing zebra key")?;
     assert!(
         alpha_pos < zebra_pos,
         "BTreeMap keys must appear sorted in JSON"
     );
 
     // Double roundtrip stability
-    let back: TopicClouds = serde_json::from_str(&json).unwrap();
-    let json2 = serde_json::to_string(&back).unwrap();
+    let back: TopicClouds = serde_json::from_str(&json)?;
+    let json2 = serde_json::to_string(&back)?;
     assert_eq!(json, json2);
+    Ok(())
 }
 
 // =============================================================================
@@ -290,7 +298,7 @@ fn topic_clouds_btreemap_keys_are_sorted() {
 // =============================================================================
 
 #[test]
-fn api_surface_report_roundtrip() {
+fn api_surface_report_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let mut by_language = BTreeMap::new();
     by_language.insert(
         "Rust".into(),
@@ -323,8 +331,8 @@ fn api_surface_report_roundtrip() {
         }],
     };
 
-    let json = serde_json::to_string(&report).unwrap();
-    let back: ApiSurfaceReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: ApiSurfaceReport = serde_json::from_str(&json)?;
     assert_eq!(back.total_items, 100);
     assert_eq!(back.public_items, 30);
     assert!((back.documented_ratio - 0.8).abs() < f64::EPSILON);
@@ -332,6 +340,7 @@ fn api_surface_report_roundtrip() {
     assert_eq!(back.by_module.len(), 1);
     assert_eq!(back.top_exporters.len(), 1);
     assert_eq!(back.top_exporters[0].path, "src/lib.rs");
+    Ok(())
 }
 
 // =============================================================================
@@ -339,7 +348,7 @@ fn api_surface_report_roundtrip() {
 // =============================================================================
 
 #[test]
-fn complexity_report_minimal_roundtrip() {
+fn complexity_report_minimal_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let report = ComplexityReport {
         total_functions: 10,
         avg_function_length: 15.5,
@@ -368,14 +377,15 @@ fn complexity_report_minimal_roundtrip() {
         }],
     };
 
-    let json = serde_json::to_string(&report).unwrap();
-    let back: ComplexityReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: ComplexityReport = serde_json::from_str(&json)?;
     assert_eq!(back.total_functions, 10);
     assert!((back.avg_cyclomatic - 3.2).abs() < f64::EPSILON);
     assert_eq!(back.files.len(), 1);
     assert_eq!(back.files[0].risk_level, ComplexityRisk::High);
     assert!(back.avg_cognitive.is_none());
     assert!(back.histogram.is_none());
+    Ok(())
 }
 
 // =============================================================================
@@ -383,7 +393,7 @@ fn complexity_report_minimal_roundtrip() {
 // =============================================================================
 
 #[test]
-fn git_report_roundtrip() {
+fn git_report_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let report = GitReport {
         commits_scanned: 500,
         files_seen: 120,
@@ -417,8 +427,8 @@ fn git_report_roundtrip() {
         intent: None,
     };
 
-    let json = serde_json::to_string(&report).unwrap();
-    let back: GitReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: GitReport = serde_json::from_str(&json)?;
     assert_eq!(back.commits_scanned, 500);
     assert_eq!(back.hotspots.len(), 1);
     assert_eq!(back.hotspots[0].score, 13500);
@@ -427,6 +437,7 @@ fn git_report_roundtrip() {
     assert!(back.coupling[0].jaccard.is_some());
     assert!(back.age_distribution.is_none());
     assert!(back.intent.is_none());
+    Ok(())
 }
 
 // =============================================================================
@@ -434,7 +445,7 @@ fn git_report_roundtrip() {
 // =============================================================================
 
 #[test]
-fn duplicate_report_roundtrip() {
+fn duplicate_report_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let report = DuplicateReport {
         groups: vec![DuplicateGroup {
             hash: "abc123".into(),
@@ -454,14 +465,15 @@ fn duplicate_report_roundtrip() {
         near: None,
     };
 
-    let json = serde_json::to_string(&report).unwrap();
-    let back: DuplicateReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: DuplicateReport = serde_json::from_str(&json)?;
     assert_eq!(back.groups.len(), 1);
     assert_eq!(back.wasted_bytes, 1024);
     assert_eq!(back.strategy, "blake3");
-    let density = back.density.unwrap();
+    let density = back.density.ok_or("expected density")?;
     assert_eq!(density.duplicate_groups, 1);
     assert!((density.wasted_pct_of_codebase - 5.0).abs() < f64::EPSILON);
+    Ok(())
 }
 
 // =============================================================================
@@ -469,7 +481,7 @@ fn duplicate_report_roundtrip() {
 // =============================================================================
 
 #[test]
-fn analysis_source_all_fields_roundtrip() {
+fn analysis_source_all_fields_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let source = AnalysisSource {
         inputs: vec!["src".into(), "lib".into()],
         export_path: Some("export.jsonl".into()),
@@ -482,12 +494,13 @@ fn analysis_source_all_fields_roundtrip() {
         children: "collapse".into(),
     };
 
-    let json = serde_json::to_string(&source).unwrap();
-    let back: AnalysisSource = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&source)?;
+    let back: AnalysisSource = serde_json::from_str(&json)?;
     assert_eq!(back.export_path.as_deref(), Some("export.jsonl"));
     assert_eq!(back.base_receipt_path.as_deref(), Some("base.json"));
     assert_eq!(back.export_schema_version, Some(2));
     assert_eq!(back.base_signature.as_deref(), Some("abc123def456"));
+    Ok(())
 }
 
 // =============================================================================
@@ -495,7 +508,7 @@ fn analysis_source_all_fields_roundtrip() {
 // =============================================================================
 
 #[test]
-fn analysis_args_meta_all_fields_roundtrip() {
+fn analysis_args_meta_all_fields_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let args = AnalysisArgsMeta {
         preset: "deep".into(),
         format: "json".into(),
@@ -509,14 +522,15 @@ fn analysis_args_meta_all_fields_roundtrip() {
         import_granularity: "file".into(),
     };
 
-    let json = serde_json::to_string(&args).unwrap();
-    let back: AnalysisArgsMeta = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&args)?;
+    let back: AnalysisArgsMeta = serde_json::from_str(&json)?;
     assert_eq!(back.preset, "deep");
     assert_eq!(back.window_tokens, Some(128000));
     assert_eq!(back.git, Some(true));
     assert_eq!(back.max_files, Some(1000));
     assert_eq!(back.max_bytes, Some(50_000_000));
     assert_eq!(back.max_file_bytes, Some(500_000));
+    Ok(())
 }
 
 // =============================================================================
@@ -552,7 +566,7 @@ fn complexity_histogram_single_bucket() {
 // =============================================================================
 
 #[test]
-fn complexity_baseline_serde_roundtrip() {
+fn complexity_baseline_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let baseline = ComplexityBaseline {
         baseline_version: BASELINE_VERSION,
         generated_at: "2024-01-15T10:30:00.000Z".into(),
@@ -582,11 +596,12 @@ fn complexity_baseline_serde_roundtrip() {
         determinism: None,
     };
 
-    let json = serde_json::to_string(&baseline).unwrap();
-    let back: ComplexityBaseline = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&baseline)?;
+    let back: ComplexityBaseline = serde_json::from_str(&json)?;
     assert_eq!(back.baseline_version, BASELINE_VERSION);
     assert_eq!(back.commit.as_deref(), Some("abc123"));
     assert_eq!(back.metrics.total_code_lines, 5000);
     assert_eq!(back.files.len(), 1);
     assert_eq!(back.files[0].content_hash.as_deref(), Some("deadbeef"));
+    Ok(())
 }
