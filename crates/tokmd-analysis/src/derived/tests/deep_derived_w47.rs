@@ -11,17 +11,11 @@ use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "policy:clippy-0015 derived test fixture builds FileRow in one call"
-)]
 fn row(
     path: &str,
     module: &str,
     lang: &str,
-    code: usize,
-    comments: usize,
-    blanks: usize,
+    (code, comments, blanks): (usize, usize, usize),
     bytes: usize,
     tokens: usize,
 ) -> FileRow {
@@ -40,7 +34,7 @@ fn row(
 }
 
 fn simple_row(path: &str, lang: &str, code: usize) -> FileRow {
-    row(path, "src", lang, code, 0, 0, code * 40, code * 8)
+    row(path, "src", lang, (code, 0, 0), code * 40, code * 8)
 }
 
 fn export(rows: Vec<FileRow>) -> ExportData {
@@ -94,7 +88,7 @@ mod cocomo {
     #[test]
     fn cocomo_none_for_zero_code() {
         let r = derive_report(
-            &export(vec![row("a.rs", "src", "Rust", 0, 10, 5, 100, 0)]),
+            &export(vec![row("a.rs", "src", "Rust", (0, 10, 5), 100, 0)]),
             None,
         );
         assert!(r.cocomo.is_none());
@@ -124,7 +118,7 @@ mod density {
     #[test]
     fn doc_density_50_percent() {
         let r = derive_report(
-            &export(vec![row("a.rs", "src", "Rust", 50, 50, 0, 4000, 800)]),
+            &export(vec![row("a.rs", "src", "Rust", (50, 50, 0), 4000, 800)]),
             None,
         );
         assert!((r.doc_density.total.ratio - 0.5).abs() < 0.001);
@@ -134,7 +128,7 @@ mod density {
     fn whitespace_ratio_computed_correctly() {
         // blanks / (code + comments) = 10 / 100 = 0.1
         let r = derive_report(
-            &export(vec![row("a.rs", "src", "Rust", 80, 20, 10, 4000, 800)]),
+            &export(vec![row("a.rs", "src", "Rust", (80, 20, 10), 4000, 800)]),
             None,
         );
         assert_eq!(r.whitespace.total.numerator, 10);
@@ -145,7 +139,7 @@ mod density {
     #[test]
     fn density_zero_for_code_only_file() {
         let r = derive_report(
-            &export(vec![row("a.rs", "src", "Rust", 100, 0, 0, 4000, 800)]),
+            &export(vec![row("a.rs", "src", "Rust", (100, 0, 0), 4000, 800)]),
             None,
         );
         assert_eq!(r.doc_density.total.ratio, 0.0);
@@ -231,7 +225,7 @@ mod edge_cases {
     #[test]
     fn zero_line_file() {
         let r = derive_report(
-            &export(vec![row("a.rs", "src", "Rust", 0, 0, 0, 0, 0)]),
+            &export(vec![row("a.rs", "src", "Rust", (0, 0, 0), 0, 0)]),
             None,
         );
         assert_eq!(r.totals.files, 1);
@@ -242,7 +236,7 @@ mod edge_cases {
     #[test]
     fn all_blanks_file() {
         let r = derive_report(
-            &export(vec![row("a.rs", "src", "Rust", 0, 0, 100, 100, 0)]),
+            &export(vec![row("a.rs", "src", "Rust", (0, 0, 100), 100, 0)]),
             None,
         );
         assert_eq!(r.totals.blanks, 100);
@@ -261,7 +255,7 @@ mod edge_cases {
     #[test]
     fn context_window_fits_when_tokens_under_budget() -> anyhow::Result<()> {
         let r = derive_report(
-            &export(vec![row("a.rs", "src", "Rust", 10, 0, 0, 100, 50)]),
+            &export(vec![row("a.rs", "src", "Rust", (10, 0, 0), 100, 50)]),
             Some(1000),
         );
         let cw = r
@@ -277,7 +271,7 @@ mod edge_cases {
     #[test]
     fn context_window_does_not_fit() -> anyhow::Result<()> {
         let r = derive_report(
-            &export(vec![row("a.rs", "src", "Rust", 10, 0, 0, 100, 2000)]),
+            &export(vec![row("a.rs", "src", "Rust", (10, 0, 0), 100, 2000)]),
             Some(100),
         );
         let cw = r

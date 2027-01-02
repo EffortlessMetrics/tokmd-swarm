@@ -6,17 +6,11 @@ use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "policy:clippy-0010 derived test fixture builds FileRow in one call"
-)]
 fn make_row(
     path: &str,
     module: &str,
     lang: &str,
-    code: usize,
-    comments: usize,
-    blanks: usize,
+    (code, comments, blanks): (usize, usize, usize),
     bytes: usize,
     tokens: usize,
 ) -> FileRow {
@@ -98,7 +92,14 @@ mod density {
 
     #[test]
     fn given_well_documented_file_when_derived_then_doc_density_is_high() {
-        let rows = vec![make_row("src/lib.rs", "src", "Rust", 50, 50, 10, 3000, 600)];
+        let rows = vec![make_row(
+            "src/lib.rs",
+            "src",
+            "Rust",
+            (50, 50, 10),
+            3000,
+            600,
+        )];
         let report = derive_report(&export(rows), None);
         // 50 comments / (50 code + 50 comments) = 0.5
         assert_eq!(report.doc_density.total.ratio, 0.5);
@@ -112,9 +113,7 @@ mod density {
             "src/main.rs",
             "src",
             "Rust",
-            100,
-            0,
-            5,
+            (100, 0, 5),
             5000,
             1000,
         )];
@@ -124,7 +123,7 @@ mod density {
 
     #[test]
     fn given_only_comments_when_derived_then_doc_density_is_one() {
-        let rows = vec![make_row("src/doc.rs", "src", "Rust", 0, 80, 0, 2400, 480)];
+        let rows = vec![make_row("src/doc.rs", "src", "Rust", (0, 80, 0), 2400, 480)];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.doc_density.total.ratio, 1.0);
     }
@@ -132,8 +131,8 @@ mod density {
     #[test]
     fn given_multi_lang_files_when_derived_then_density_has_by_lang_breakdown() {
         let rows = vec![
-            make_row("src/lib.rs", "src", "Rust", 80, 20, 10, 4000, 800),
-            make_row("src/app.ts", "src", "TypeScript", 60, 40, 5, 3000, 600),
+            make_row("src/lib.rs", "src", "Rust", (80, 20, 10), 4000, 800),
+            make_row("src/app.ts", "src", "TypeScript", (60, 40, 5), 3000, 600),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.doc_density.by_lang.len(), 2);
@@ -145,8 +144,8 @@ mod density {
     #[test]
     fn given_multi_module_files_when_derived_then_density_has_by_module_breakdown() {
         let rows = vec![
-            make_row("src/a.rs", "src", "Rust", 80, 20, 5, 4000, 800),
-            make_row("lib/b.rs", "lib", "Rust", 40, 60, 5, 3000, 600),
+            make_row("src/a.rs", "src", "Rust", (80, 20, 5), 4000, 800),
+            make_row("lib/b.rs", "lib", "Rust", (40, 60, 5), 3000, 600),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.doc_density.by_module.len(), 2);
@@ -166,9 +165,7 @@ mod whitespace {
             "src/main.rs",
             "src",
             "Rust",
-            20,
-            10,
-            70,
+            (20, 10, 70),
             2000,
             400,
         )];
@@ -183,9 +180,7 @@ mod whitespace {
             "src/dense.rs",
             "src",
             "Rust",
-            100,
-            50,
-            0,
+            (100, 50, 0),
             5000,
             1000,
         )];
@@ -205,9 +200,7 @@ mod distribution {
             "src/only.rs",
             "src",
             "Rust",
-            100,
-            20,
-            10,
+            (100, 20, 10),
             5000,
             1000,
         )];
@@ -223,8 +216,8 @@ mod distribution {
     #[test]
     fn given_two_files_when_derived_then_median_is_average_of_sizes() {
         let rows = vec![
-            make_row("a.rs", "src", "Rust", 100, 0, 0, 4000, 800),
-            make_row("b.rs", "src", "Rust", 200, 0, 0, 8000, 1600),
+            make_row("a.rs", "src", "Rust", (100, 0, 0), 4000, 800),
+            make_row("b.rs", "src", "Rust", (200, 0, 0), 8000, 1600),
         ];
         let report = derive_report(&export(rows), None);
         let d = &report.distribution;
@@ -237,9 +230,9 @@ mod distribution {
     #[test]
     fn given_uniform_file_sizes_when_derived_then_gini_is_zero() {
         let rows = vec![
-            make_row("a.rs", "src", "Rust", 100, 0, 0, 4000, 800),
-            make_row("b.rs", "src", "Rust", 100, 0, 0, 4000, 800),
-            make_row("c.rs", "src", "Rust", 100, 0, 0, 4000, 800),
+            make_row("a.rs", "src", "Rust", (100, 0, 0), 4000, 800),
+            make_row("b.rs", "src", "Rust", (100, 0, 0), 4000, 800),
+            make_row("c.rs", "src", "Rust", (100, 0, 0), 4000, 800),
         ];
         let report = derive_report(&export(rows), None);
         assert!(report.distribution.gini < 0.01);
@@ -248,9 +241,9 @@ mod distribution {
     #[test]
     fn given_skewed_file_sizes_when_derived_then_gini_is_positive() {
         let rows = vec![
-            make_row("tiny.rs", "src", "Rust", 1, 0, 0, 40, 8),
-            make_row("small.rs", "src", "Rust", 5, 0, 0, 200, 40),
-            make_row("huge.rs", "src", "Rust", 1000, 0, 0, 40000, 8000),
+            make_row("tiny.rs", "src", "Rust", (1, 0, 0), 40, 8),
+            make_row("small.rs", "src", "Rust", (5, 0, 0), 200, 40),
+            make_row("huge.rs", "src", "Rust", (1000, 0, 0), 40000, 8000),
         ];
         let report = derive_report(&export(rows), None);
         assert!(report.distribution.gini > 0.3);
@@ -264,9 +257,7 @@ mod distribution {
                     &format!("f{i}.rs"),
                     "src",
                     "Rust",
-                    (i + 1) * 10,
-                    0,
-                    0,
+                    ((i + 1) * 10, 0, 0),
                     400,
                     80,
                 )
@@ -285,7 +276,7 @@ mod cocomo {
 
     #[test]
     fn given_zero_code_when_derived_then_cocomo_is_none() {
-        let rows = vec![make_row("empty.rs", "src", "Rust", 0, 10, 5, 500, 100)];
+        let rows = vec![make_row("empty.rs", "src", "Rust", (0, 10, 5), 500, 100)];
         let report = derive_report(&export(rows), None);
         assert!(report.cocomo.is_none());
     }
@@ -293,7 +284,12 @@ mod cocomo {
     #[test]
     fn given_code_when_derived_then_cocomo_uses_organic_mode() -> anyhow::Result<()> {
         let rows = vec![make_row(
-            "lib.rs", "src", "Rust", 1000, 200, 50, 40000, 8000,
+            "lib.rs",
+            "src",
+            "Rust",
+            (1000, 200, 50),
+            40000,
+            8000,
         )];
         let report = derive_report(&export(rows), None);
         let cocomo = report.cocomo.as_ref().context("missing COCOMO estimate")?;
@@ -303,7 +299,7 @@ mod cocomo {
 
     #[test]
     fn given_1000_loc_when_derived_then_kloc_is_1() -> anyhow::Result<()> {
-        let rows = vec![make_row("lib.rs", "src", "Rust", 1000, 0, 0, 40000, 8000)];
+        let rows = vec![make_row("lib.rs", "src", "Rust", (1000, 0, 0), 40000, 8000)];
         let report = derive_report(&export(rows), None);
         let cocomo = report.cocomo.as_ref().context("missing COCOMO estimate")?;
         assert_eq!(cocomo.kloc, 1.0);
@@ -312,7 +308,14 @@ mod cocomo {
 
     #[test]
     fn given_code_when_derived_then_cocomo_coefficients_are_standard() -> anyhow::Result<()> {
-        let rows = vec![make_row("lib.rs", "src", "Rust", 5000, 0, 0, 200000, 40000)];
+        let rows = vec![make_row(
+            "lib.rs",
+            "src",
+            "Rust",
+            (5000, 0, 0),
+            200000,
+            40000,
+        )];
         let report = derive_report(&export(rows), None);
         let cocomo = report.cocomo.as_ref().context("missing COCOMO estimate")?;
         assert_eq!(cocomo.a, 2.4);
@@ -325,7 +328,12 @@ mod cocomo {
     #[test]
     fn given_code_when_derived_then_effort_and_duration_are_positive() -> anyhow::Result<()> {
         let rows = vec![make_row(
-            "lib.rs", "src", "Rust", 10000, 0, 0, 400000, 80000,
+            "lib.rs",
+            "src",
+            "Rust",
+            (10000, 0, 0),
+            400000,
+            80000,
         )];
         let report = derive_report(&export(rows), None);
         let cocomo = report.cocomo.as_ref().context("missing COCOMO estimate")?;
@@ -337,8 +345,15 @@ mod cocomo {
 
     #[test]
     fn given_more_code_when_derived_then_effort_increases() -> anyhow::Result<()> {
-        let small = vec![make_row("s.rs", "src", "Rust", 1000, 0, 0, 40000, 8000)];
-        let large = vec![make_row("l.rs", "src", "Rust", 10000, 0, 0, 400000, 80000)];
+        let small = vec![make_row("s.rs", "src", "Rust", (1000, 0, 0), 40000, 8000)];
+        let large = vec![make_row(
+            "l.rs",
+            "src",
+            "Rust",
+            (10000, 0, 0),
+            400000,
+            80000,
+        )];
         let r_small = derive_report(&export(small), None);
         let r_large = derive_report(&export(large), None);
         assert!(
@@ -364,14 +379,14 @@ mod context_window {
 
     #[test]
     fn given_no_window_when_derived_then_context_window_is_none() {
-        let rows = vec![make_row("lib.rs", "src", "Rust", 100, 0, 0, 4000, 800)];
+        let rows = vec![make_row("lib.rs", "src", "Rust", (100, 0, 0), 4000, 800)];
         let report = derive_report(&export(rows), None);
         assert!(report.context_window.is_none());
     }
 
     #[test]
     fn given_tokens_within_budget_when_derived_then_fits_is_true() -> anyhow::Result<()> {
-        let rows = vec![make_row("lib.rs", "src", "Rust", 100, 10, 5, 4000, 500)];
+        let rows = vec![make_row("lib.rs", "src", "Rust", (100, 10, 5), 4000, 500)];
         let report = derive_report(&export(rows), Some(128_000));
         let cw = report
             .context_window
@@ -386,7 +401,14 @@ mod context_window {
 
     #[test]
     fn given_tokens_exceeding_budget_when_derived_then_fits_is_false() -> anyhow::Result<()> {
-        let rows = vec![make_row("lib.rs", "src", "Rust", 100, 0, 0, 4000, 200_000)];
+        let rows = vec![make_row(
+            "lib.rs",
+            "src",
+            "Rust",
+            (100, 0, 0),
+            4000,
+            200_000,
+        )];
         let report = derive_report(&export(rows), Some(128_000));
         let cw = report
             .context_window
@@ -399,7 +421,7 @@ mod context_window {
 
     #[test]
     fn given_exact_fit_when_derived_then_fits_is_true_and_pct_is_one() -> anyhow::Result<()> {
-        let rows = vec![make_row("lib.rs", "src", "Rust", 100, 0, 0, 4000, 1000)];
+        let rows = vec![make_row("lib.rs", "src", "Rust", (100, 0, 0), 4000, 1000)];
         let report = derive_report(&export(rows), Some(1000));
         let cw = report
             .context_window
@@ -412,7 +434,7 @@ mod context_window {
 
     #[test]
     fn given_zero_window_when_derived_then_pct_is_zero() -> anyhow::Result<()> {
-        let rows = vec![make_row("lib.rs", "src", "Rust", 100, 0, 0, 4000, 500)];
+        let rows = vec![make_row("lib.rs", "src", "Rust", (100, 0, 0), 4000, 500)];
         let report = derive_report(&export(rows), Some(0));
         let cw = report
             .context_window
@@ -425,8 +447,8 @@ mod context_window {
     #[test]
     fn given_multi_file_tokens_when_derived_then_total_is_summed() -> anyhow::Result<()> {
         let rows = vec![
-            make_row("a.rs", "src", "Rust", 50, 0, 0, 2000, 300),
-            make_row("b.rs", "src", "Rust", 50, 0, 0, 2000, 700),
+            make_row("a.rs", "src", "Rust", (50, 0, 0), 2000, 300),
+            make_row("b.rs", "src", "Rust", (50, 0, 0), 2000, 700),
         ];
         let report = derive_report(&export(rows), Some(128_000));
         let cw = report
@@ -446,8 +468,8 @@ mod totals {
     #[test]
     fn given_multiple_files_when_derived_then_totals_are_summed() {
         let rows = vec![
-            make_row("a.rs", "src", "Rust", 100, 20, 10, 5000, 1000),
-            make_row("b.rs", "src", "Rust", 200, 30, 20, 8000, 1500),
+            make_row("a.rs", "src", "Rust", (100, 20, 10), 5000, 1000),
+            make_row("b.rs", "src", "Rust", (200, 30, 20), 8000, 1500),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.totals.files, 2);
@@ -461,7 +483,7 @@ mod totals {
 
     #[test]
     fn given_child_rows_when_derived_then_children_are_excluded_from_totals() {
-        let mut rows = vec![make_row("a.rs", "src", "Rust", 100, 10, 5, 5000, 1000)];
+        let mut rows = vec![make_row("a.rs", "src", "Rust", (100, 10, 5), 5000, 1000)];
         rows.push(FileRow {
             path: "a.rs::embedded".to_string(),
             module: "src".to_string(),
@@ -498,8 +520,8 @@ mod histogram {
     #[test]
     fn given_tiny_files_when_derived_then_all_in_tiny_bucket() {
         let rows = vec![
-            make_row("a.rs", "src", "Rust", 10, 0, 0, 400, 80),
-            make_row("b.rs", "src", "Rust", 20, 0, 0, 800, 160),
+            make_row("a.rs", "src", "Rust", (10, 0, 0), 400, 80),
+            make_row("b.rs", "src", "Rust", (20, 0, 0), 800, 160),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.histogram[0].label, "Tiny");
@@ -509,7 +531,14 @@ mod histogram {
 
     #[test]
     fn given_huge_file_when_derived_then_in_huge_bucket() -> anyhow::Result<()> {
-        let rows = vec![make_row("big.rs", "src", "Rust", 2000, 0, 0, 80000, 16000)];
+        let rows = vec![make_row(
+            "big.rs",
+            "src",
+            "Rust",
+            (2000, 0, 0),
+            80000,
+            16000,
+        )];
         let report = derive_report(&export(rows), None);
         let huge = report
             .histogram
@@ -528,9 +557,7 @@ mod histogram {
                     &format!("f{i}.rs"),
                     "src",
                     "Rust",
-                    (i + 1) * 100,
-                    0,
-                    0,
+                    ((i + 1) * 100, 0, 0),
                     (i + 1) * 4000,
                     (i + 1) * 800,
                 )
@@ -549,7 +576,7 @@ mod reading_time {
 
     #[test]
     fn given_200_code_lines_when_derived_then_reading_time_is_10_minutes() {
-        let rows = vec![make_row("lib.rs", "src", "Rust", 200, 0, 0, 8000, 1600)];
+        let rows = vec![make_row("lib.rs", "src", "Rust", (200, 0, 0), 8000, 1600)];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.reading_time.minutes, 10.0);
         assert_eq!(report.reading_time.lines_per_minute, 20);
@@ -565,8 +592,8 @@ mod polyglot {
     #[test]
     fn given_single_language_when_derived_then_entropy_is_zero() {
         let rows = vec![
-            make_row("a.rs", "src", "Rust", 100, 0, 0, 4000, 800),
-            make_row("b.rs", "src", "Rust", 200, 0, 0, 8000, 1600),
+            make_row("a.rs", "src", "Rust", (100, 0, 0), 4000, 800),
+            make_row("b.rs", "src", "Rust", (200, 0, 0), 8000, 1600),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.polyglot.lang_count, 1);
@@ -578,8 +605,8 @@ mod polyglot {
     #[test]
     fn given_two_equal_languages_when_derived_then_entropy_is_one() {
         let rows = vec![
-            make_row("a.rs", "src", "Rust", 100, 0, 0, 4000, 800),
-            make_row("b.py", "src", "Python", 100, 0, 0, 4000, 800),
+            make_row("a.rs", "src", "Rust", (100, 0, 0), 4000, 800),
+            make_row("b.py", "src", "Python", (100, 0, 0), 4000, 800),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.polyglot.lang_count, 2);
@@ -595,8 +622,8 @@ mod test_density {
     #[test]
     fn given_test_and_prod_files_when_derived_then_ratio_reflects_test_proportion() {
         let rows = vec![
-            make_row("src/lib.rs", "src", "Rust", 200, 0, 0, 8000, 1600),
-            make_row("tests/test_lib.rs", "tests", "Rust", 100, 0, 0, 4000, 800),
+            make_row("src/lib.rs", "src", "Rust", (200, 0, 0), 8000, 1600),
+            make_row("tests/test_lib.rs", "tests", "Rust", (100, 0, 0), 4000, 800),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.test_density.prod_lines, 200);
@@ -611,9 +638,7 @@ mod test_density {
             "src/main.rs",
             "src",
             "Rust",
-            300,
-            0,
-            0,
+            (300, 0, 0),
             12000,
             2400,
         )];
@@ -630,7 +655,7 @@ mod integrity {
 
     #[test]
     fn given_files_when_derived_then_integrity_uses_blake3() {
-        let rows = vec![make_row("a.rs", "src", "Rust", 100, 0, 0, 4000, 800)];
+        let rows = vec![make_row("a.rs", "src", "Rust", (100, 0, 0), 4000, 800)];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.integrity.algo, "blake3");
         assert_eq!(report.integrity.entries, 1);
@@ -640,8 +665,8 @@ mod integrity {
     #[test]
     fn given_same_files_when_derived_twice_then_hash_is_deterministic() {
         let rows = vec![
-            make_row("a.rs", "src", "Rust", 100, 0, 0, 4000, 800),
-            make_row("b.rs", "src", "Rust", 200, 0, 0, 8000, 1600),
+            make_row("a.rs", "src", "Rust", (100, 0, 0), 4000, 800),
+            make_row("b.rs", "src", "Rust", (200, 0, 0), 8000, 1600),
         ];
         let r1 = derive_report(&export(rows.clone()), None);
         let r2 = derive_report(&export(rows), None);
@@ -650,8 +675,8 @@ mod integrity {
 
     #[test]
     fn given_different_files_when_derived_then_hashes_differ() {
-        let rows_a = vec![make_row("a.rs", "src", "Rust", 100, 0, 0, 4000, 800)];
-        let rows_b = vec![make_row("b.rs", "src", "Rust", 200, 0, 0, 8000, 1600)];
+        let rows_a = vec![make_row("a.rs", "src", "Rust", (100, 0, 0), 4000, 800)];
+        let rows_b = vec![make_row("b.rs", "src", "Rust", (200, 0, 0), 8000, 1600)];
         let r1 = derive_report(&export(rows_a), None);
         let r2 = derive_report(&export(rows_b), None);
         assert_ne!(r1.integrity.hash, r2.integrity.hash);
@@ -666,8 +691,8 @@ mod nesting {
     #[test]
     fn given_deep_path_when_derived_then_nesting_reflects_depth() {
         let rows = vec![
-            make_row("a.rs", "src", "Rust", 100, 0, 0, 4000, 800),
-            make_row("a/b/c/d.rs", "src", "Rust", 50, 0, 0, 2000, 400),
+            make_row("a.rs", "src", "Rust", (100, 0, 0), 4000, 800),
+            make_row("a/b/c/d.rs", "src", "Rust", (50, 0, 0), 2000, 400),
         ];
         let report = derive_report(&export(rows), None);
         assert!(report.nesting.max >= 3);
@@ -676,8 +701,8 @@ mod nesting {
     #[test]
     fn given_flat_files_when_derived_then_nesting_max_is_one() {
         let rows = vec![
-            make_row("a.rs", "src", "Rust", 100, 0, 0, 4000, 800),
-            make_row("b.rs", "src", "Rust", 50, 0, 0, 2000, 400),
+            make_row("a.rs", "src", "Rust", (100, 0, 0), 4000, 800),
+            make_row("b.rs", "src", "Rust", (50, 0, 0), 2000, 400),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.nesting.max, 1);

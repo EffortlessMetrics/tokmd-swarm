@@ -7,17 +7,11 @@ use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "policy:clippy-0011 derived test fixture builds FileRow in one call"
-)]
 fn make_row(
     path: &str,
     module: &str,
     lang: &str,
-    code: usize,
-    comments: usize,
-    blanks: usize,
+    (code, comments, blanks): (usize, usize, usize),
     bytes: usize,
     tokens: usize,
 ) -> FileRow {
@@ -52,8 +46,8 @@ mod boilerplate {
     #[test]
     fn given_only_logic_langs_then_boilerplate_ratio_is_zero() {
         let rows = vec![
-            make_row("src/lib.rs", "src", "Rust", 200, 10, 5, 8000, 1600),
-            make_row("src/app.py", "src", "Python", 100, 5, 3, 4000, 800),
+            make_row("src/lib.rs", "src", "Rust", (200, 10, 5), 8000, 1600),
+            make_row("src/app.py", "src", "Python", (100, 5, 3), 4000, 800),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.boilerplate.ratio, 0.0);
@@ -64,9 +58,9 @@ mod boilerplate {
     #[test]
     fn given_infra_files_then_boilerplate_ratio_is_positive() {
         let rows = vec![
-            make_row("src/lib.rs", "src", "Rust", 100, 0, 0, 4000, 800),
-            make_row("Cargo.toml", ".", "TOML", 50, 5, 5, 2000, 400),
-            make_row("config.json", ".", "JSON", 30, 0, 0, 1200, 240),
+            make_row("src/lib.rs", "src", "Rust", (100, 0, 0), 4000, 800),
+            make_row("Cargo.toml", ".", "TOML", (50, 5, 5), 2000, 400),
+            make_row("config.json", ".", "JSON", (30, 0, 0), 1200, 240),
         ];
         let report = derive_report(&export(rows), None);
         assert!(report.boilerplate.ratio > 0.0);
@@ -78,8 +72,8 @@ mod boilerplate {
     #[test]
     fn given_only_infra_files_then_ratio_is_one() {
         let rows = vec![
-            make_row("Cargo.toml", ".", "TOML", 50, 0, 0, 2000, 400),
-            make_row("package.json", ".", "JSON", 30, 0, 0, 1200, 240),
+            make_row("Cargo.toml", ".", "TOML", (50, 0, 0), 2000, 400),
+            make_row("package.json", ".", "JSON", (30, 0, 0), 1200, 240),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.boilerplate.ratio, 1.0);
@@ -103,7 +97,14 @@ mod verbosity {
     #[test]
     fn given_files_then_verbosity_rate_is_bytes_per_line() {
         // 4000 bytes / 110 lines ≈ 36.36
-        let rows = vec![make_row("src/lib.rs", "src", "Rust", 100, 5, 5, 4000, 800)];
+        let rows = vec![make_row(
+            "src/lib.rs",
+            "src",
+            "Rust",
+            (100, 5, 5),
+            4000,
+            800,
+        )];
         let report = derive_report(&export(rows), None);
         let expected_rate = 4000.0 / 110.0;
         assert!(
@@ -116,8 +117,8 @@ mod verbosity {
     #[test]
     fn given_multi_lang_files_then_verbosity_has_lang_breakdown() {
         let rows = vec![
-            make_row("a.rs", "src", "Rust", 100, 0, 0, 8000, 1600),
-            make_row("b.py", "src", "Python", 100, 0, 0, 3000, 600),
+            make_row("a.rs", "src", "Rust", (100, 0, 0), 8000, 1600),
+            make_row("b.py", "src", "Python", (100, 0, 0), 3000, 600),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.verbosity.by_lang.len(), 2);
@@ -140,8 +141,8 @@ mod lang_purity {
     #[test]
     fn given_single_lang_module_then_purity_is_one() {
         let rows = vec![
-            make_row("src/a.rs", "src", "Rust", 100, 0, 0, 4000, 800),
-            make_row("src/b.rs", "src", "Rust", 200, 0, 0, 8000, 1600),
+            make_row("src/a.rs", "src", "Rust", (100, 0, 0), 4000, 800),
+            make_row("src/b.rs", "src", "Rust", (200, 0, 0), 8000, 1600),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.lang_purity.rows.len(), 1);
@@ -153,8 +154,8 @@ mod lang_purity {
     #[test]
     fn given_mixed_lang_module_then_purity_reflects_dominant() -> anyhow::Result<()> {
         let rows = vec![
-            make_row("src/lib.rs", "src", "Rust", 300, 0, 0, 12000, 2400),
-            make_row("src/helper.py", "src", "Python", 100, 0, 0, 4000, 800),
+            make_row("src/lib.rs", "src", "Rust", (300, 0, 0), 12000, 2400),
+            make_row("src/helper.py", "src", "Python", (100, 0, 0), 4000, 800),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.lang_purity.rows.len(), 1);
@@ -173,9 +174,9 @@ mod lang_purity {
     #[test]
     fn repeated_languages_accumulate_lines_and_ties_keep_lexical_order() {
         let rows = vec![
-            make_row("a.rs", "src", "Rust", 2, 1, 1, 40, 10),
-            make_row("b.py", "src", "Python", 5, 0, 0, 50, 12),
-            make_row("c.rs", "src", "Rust", 1, 0, 0, 10, 2),
+            make_row("a.rs", "src", "Rust", (2, 1, 1), 40, 10),
+            make_row("b.py", "src", "Python", (5, 0, 0), 50, 12),
+            make_row("c.rs", "src", "Rust", (1, 0, 0), 10, 2),
         ];
         let report = derive_report(&export(rows), None);
         let row = report.lang_purity.rows.first();
@@ -188,8 +189,8 @@ mod lang_purity {
     #[test]
     fn given_multiple_modules_then_purity_rows_per_module() {
         let rows = vec![
-            make_row("src/a.rs", "src", "Rust", 100, 0, 0, 4000, 800),
-            make_row("lib/b.py", "lib", "Python", 100, 0, 0, 4000, 800),
+            make_row("src/a.rs", "src", "Rust", (100, 0, 0), 4000, 800),
+            make_row("lib/b.py", "lib", "Python", (100, 0, 0), 4000, 800),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.lang_purity.rows.len(), 2);
@@ -213,9 +214,9 @@ mod top_offenders {
     #[test]
     fn given_files_then_largest_by_lines_sorted_desc() {
         let rows = vec![
-            make_row("small.rs", "src", "Rust", 10, 0, 0, 400, 80),
-            make_row("big.rs", "src", "Rust", 500, 0, 0, 20000, 4000),
-            make_row("medium.rs", "src", "Rust", 100, 0, 0, 4000, 800),
+            make_row("small.rs", "src", "Rust", (10, 0, 0), 400, 80),
+            make_row("big.rs", "src", "Rust", (500, 0, 0), 20000, 4000),
+            make_row("medium.rs", "src", "Rust", (100, 0, 0), 4000, 800),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.top.largest_lines[0].path, "big.rs");
@@ -226,8 +227,8 @@ mod top_offenders {
     #[test]
     fn given_files_then_largest_by_tokens_sorted_desc() {
         let rows = vec![
-            make_row("low_tok.rs", "src", "Rust", 100, 0, 0, 4000, 100),
-            make_row("high_tok.rs", "src", "Rust", 100, 0, 0, 4000, 5000),
+            make_row("low_tok.rs", "src", "Rust", (100, 0, 0), 4000, 100),
+            make_row("high_tok.rs", "src", "Rust", (100, 0, 0), 4000, 5000),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.top.largest_tokens[0].path, "high_tok.rs");
@@ -242,9 +243,7 @@ mod top_offenders {
                     &format!("f{i:02}.rs"),
                     "src",
                     "Rust",
-                    (i + 1) * 10,
-                    0,
-                    0,
+                    ((i + 1) * 10, 0, 0),
                     (i + 1) * 400,
                     (i + 1) * 80,
                 )
@@ -260,8 +259,8 @@ mod top_offenders {
     fn given_undocumented_large_files_then_least_documented_populated() {
         // Files >= 50 lines with zero comments show up in least_documented
         let rows = vec![
-            make_row("nodoc.rs", "src", "Rust", 100, 0, 0, 4000, 800),
-            make_row("doc.rs", "src", "Rust", 50, 50, 0, 4000, 800),
+            make_row("nodoc.rs", "src", "Rust", (100, 0, 0), 4000, 800),
+            make_row("doc.rs", "src", "Rust", (50, 50, 0), 4000, 800),
         ];
         let report = derive_report(&export(rows), None);
         assert!(!report.top.least_documented.is_empty());
@@ -273,8 +272,8 @@ mod top_offenders {
     fn given_dense_files_then_most_dense_populated() {
         // Files >= 10 lines with high bytes-per-line
         let rows = vec![
-            make_row("sparse.rs", "src", "Rust", 50, 0, 0, 500, 100),
-            make_row("dense.rs", "src", "Rust", 50, 0, 0, 50000, 10000),
+            make_row("sparse.rs", "src", "Rust", (50, 0, 0), 500, 100),
+            make_row("dense.rs", "src", "Rust", (50, 0, 0), 50000, 10000),
         ];
         let report = derive_report(&export(rows), None);
         assert!(!report.top.most_dense.is_empty());

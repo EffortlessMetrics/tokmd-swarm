@@ -10,17 +10,11 @@ use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "policy:clippy-0017 derived test fixture builds FileRow in one call"
-)]
 fn make_row(
     path: &str,
     module: &str,
     lang: &str,
-    code: usize,
-    comments: usize,
-    blanks: usize,
+    (code, comments, blanks): (usize, usize, usize),
     bytes: usize,
     tokens: usize,
 ) -> FileRow {
@@ -39,7 +33,7 @@ fn make_row(
 }
 
 fn make_simple_row(path: &str, lang: &str, code: usize) -> FileRow {
-    make_row(path, "src", lang, code, 0, 0, code * 40, code * 8)
+    make_row(path, "src", lang, (code, 0, 0), code * 40, code * 8)
 }
 
 fn export(rows: Vec<FileRow>) -> ExportData {
@@ -58,7 +52,7 @@ mod density {
 
     #[test]
     fn doc_density_ratio_is_comments_over_code_plus_comments() {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 80, 20, 10, 4000, 800)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (80, 20, 10), 4000, 800)];
         let report = derive_report(&export(rows), None);
         // doc density = comments / (code + comments) = 20 / 100 = 0.2
         assert_eq!(report.doc_density.total.numerator, 20);
@@ -68,14 +62,14 @@ mod density {
 
     #[test]
     fn doc_density_zero_when_no_comments() {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 100, 0, 5, 4000, 800)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (100, 0, 5), 4000, 800)];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.doc_density.total.ratio, 0.0);
     }
 
     #[test]
     fn doc_density_one_when_all_comments() {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 0, 100, 0, 4000, 800)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (0, 100, 0), 4000, 800)];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.doc_density.total.numerator, 100);
         assert_eq!(report.doc_density.total.denominator, 100);
@@ -88,9 +82,7 @@ mod density {
             "docs/guide.md",
             "docs",
             "Markdown",
-            0,
-            7110,
-            0,
+            (0, 7110, 0),
             100_000,
             20_000,
         )];
@@ -111,7 +103,7 @@ mod density {
 
     #[test]
     fn whitespace_ratio_is_blanks_over_code_plus_comments() {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 60, 20, 20, 4000, 800)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (60, 20, 20), 4000, 800)];
         let report = derive_report(&export(rows), None);
         // whitespace = blanks / (code + comments) = 20 / 80 = 0.25
         assert_eq!(report.whitespace.total.numerator, 20);
@@ -122,8 +114,8 @@ mod density {
     #[test]
     fn doc_density_by_lang_is_grouped() {
         let rows = vec![
-            make_row("src/a.rs", "src", "Rust", 80, 20, 0, 4000, 800),
-            make_row("src/b.py", "src", "Python", 50, 50, 0, 4000, 800),
+            make_row("src/a.rs", "src", "Rust", (80, 20, 0), 4000, 800),
+            make_row("src/b.py", "src", "Python", (50, 50, 0), 4000, 800),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.doc_density.by_lang.len(), 2);
@@ -141,7 +133,7 @@ mod distribution {
 
     #[test]
     fn single_file_has_equal_min_max_mean_median() {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 50, 10, 5, 2000, 400)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (50, 10, 5), 2000, 400)];
         let report = derive_report(&export(rows), None);
         let dist = &report.distribution;
         assert_eq!(dist.count, 1);
@@ -154,8 +146,8 @@ mod distribution {
     #[test]
     fn two_files_median_is_average() {
         let rows = vec![
-            make_row("src/a.rs", "src", "Rust", 40, 0, 0, 1600, 320),
-            make_row("src/b.rs", "src", "Rust", 60, 0, 0, 2400, 480),
+            make_row("src/a.rs", "src", "Rust", (40, 0, 0), 1600, 320),
+            make_row("src/b.rs", "src", "Rust", (60, 0, 0), 2400, 480),
         ];
         let report = derive_report(&export(rows), None);
         let dist = &report.distribution;
@@ -168,9 +160,9 @@ mod distribution {
     #[test]
     fn three_files_median_is_middle_value() {
         let rows = vec![
-            make_row("src/a.rs", "src", "Rust", 10, 0, 0, 400, 80),
-            make_row("src/b.rs", "src", "Rust", 50, 0, 0, 2000, 400),
-            make_row("src/c.rs", "src", "Rust", 100, 0, 0, 4000, 800),
+            make_row("src/a.rs", "src", "Rust", (10, 0, 0), 400, 80),
+            make_row("src/b.rs", "src", "Rust", (50, 0, 0), 2000, 400),
+            make_row("src/c.rs", "src", "Rust", (100, 0, 0), 4000, 800),
         ];
         let report = derive_report(&export(rows), None);
         assert!((report.distribution.median - 50.0).abs() < 0.01);
@@ -179,7 +171,16 @@ mod distribution {
     #[test]
     fn gini_zero_for_equal_sizes() {
         let rows: Vec<FileRow> = (0..5)
-            .map(|i| make_row(&format!("src/{i}.rs"), "src", "Rust", 100, 0, 0, 4000, 800))
+            .map(|i| {
+                make_row(
+                    &format!("src/{i}.rs"),
+                    "src",
+                    "Rust",
+                    (100, 0, 0),
+                    4000,
+                    800,
+                )
+            })
             .collect();
         let report = derive_report(&export(rows), None);
         assert!((report.distribution.gini - 0.0).abs() < 0.01);
@@ -188,15 +189,13 @@ mod distribution {
     #[test]
     fn gini_high_for_skewed_sizes() {
         let mut rows: Vec<FileRow> = (0..9)
-            .map(|i| make_row(&format!("src/{i}.rs"), "src", "Rust", 1, 0, 0, 40, 8))
+            .map(|i| make_row(&format!("src/{i}.rs"), "src", "Rust", (1, 0, 0), 40, 8))
             .collect();
         rows.push(make_row(
             "src/big.rs",
             "src",
             "Rust",
-            10000,
-            0,
-            0,
+            (10000, 0, 0),
             400000,
             80000,
         ));
@@ -212,9 +211,7 @@ mod distribution {
                     &format!("src/{i}.rs"),
                     "src",
                     "Rust",
-                    i * 10,
-                    0,
-                    0,
+                    (i * 10, 0, 0),
                     i * 400,
                     i * 80,
                 )
@@ -234,7 +231,7 @@ mod cocomo {
 
     #[test]
     fn cocomo_none_when_zero_code() {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 0, 10, 5, 400, 80)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (0, 10, 5), 400, 80)];
         let report = derive_report(&export(rows), None);
         assert!(report.cocomo.is_none());
     }
@@ -386,7 +383,14 @@ mod single_language {
 
     #[test]
     fn totals_correct_for_single_file() {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 100, 20, 10, 5000, 1000)];
+        let rows = vec![make_row(
+            "src/a.rs",
+            "src",
+            "Rust",
+            (100, 20, 10),
+            5000,
+            1000,
+        )];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.totals.files, 1);
         assert_eq!(report.totals.code, 100);
@@ -416,9 +420,7 @@ mod single_language {
             "src/deep/nested/file.rs",
             "src",
             "Rust",
-            100,
-            0,
-            0,
+            (100, 0, 0),
             4000,
             800,
         )];
@@ -446,8 +448,8 @@ mod multi_language {
     #[test]
     fn totals_sum_across_languages() {
         let rows = vec![
-            make_row("src/a.rs", "src", "Rust", 100, 10, 5, 4000, 800),
-            make_row("src/b.py", "src", "Python", 200, 20, 10, 8000, 1600),
+            make_row("src/a.rs", "src", "Rust", (100, 10, 5), 4000, 800),
+            make_row("src/b.py", "src", "Python", (200, 20, 10), 8000, 1600),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.totals.files, 2);
@@ -482,8 +484,8 @@ mod multi_language {
     #[test]
     fn doc_density_by_module_is_grouped() {
         let rows = vec![
-            make_row("src/a.rs", "src", "Rust", 80, 20, 0, 4000, 800),
-            make_row("lib/b.py", "lib", "Python", 50, 50, 0, 4000, 800),
+            make_row("src/a.rs", "src", "Rust", (80, 20, 0), 4000, 800),
+            make_row("lib/b.py", "lib", "Python", (50, 50, 0), 4000, 800),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.doc_density.by_module.len(), 2);
@@ -491,7 +493,7 @@ mod multi_language {
 
     #[test]
     fn verbosity_rate_calculated_correctly() {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 100, 0, 0, 5000, 800)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (100, 0, 0), 5000, 800)];
         let report = derive_report(&export(rows), None);
         // verbosity = bytes / lines = 5000 / 100 = 50.0
         assert_eq!(report.verbosity.total.numerator, 5000);
@@ -508,9 +510,9 @@ mod determinism {
     #[test]
     fn derive_report_is_deterministic() -> anyhow::Result<()> {
         let rows = vec![
-            make_row("src/a.rs", "src", "Rust", 100, 20, 10, 4000, 800),
-            make_row("src/b.py", "src", "Python", 200, 40, 20, 8000, 1600),
-            make_row("lib/c.go", "lib", "Go", 50, 5, 3, 2000, 400),
+            make_row("src/a.rs", "src", "Rust", (100, 20, 10), 4000, 800),
+            make_row("src/b.py", "src", "Python", (200, 40, 20), 8000, 1600),
+            make_row("lib/c.go", "lib", "Go", (50, 5, 3), 2000, 400),
         ];
         let r1 = derive_report(&export(rows.clone()), Some(128000));
         let r2 = derive_report(&export(rows), Some(128000));
@@ -567,7 +569,7 @@ mod boundary {
 
     #[test]
     fn single_line_file() {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 1, 0, 0, 40, 8)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (1, 0, 0), 40, 8)];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.totals.code, 1);
         assert_eq!(report.distribution.count, 1);
@@ -575,7 +577,7 @@ mod boundary {
 
     #[test]
     fn context_window_fits_when_tokens_within() -> anyhow::Result<()> {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 100, 0, 0, 4000, 500)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (100, 0, 0), 4000, 500)];
         let report = derive_report(&export(rows), Some(1000));
         let cw = report.context_window.context("missing context window")?;
         assert!(cw.fits);
@@ -587,7 +589,7 @@ mod boundary {
 
     #[test]
     fn context_window_does_not_fit_when_tokens_exceed() -> anyhow::Result<()> {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 100, 0, 0, 4000, 2000)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (100, 0, 0), 4000, 2000)];
         let report = derive_report(&export(rows), Some(1000));
         let cw = report.context_window.context("missing context window")?;
         assert!(!cw.fits);
@@ -622,7 +624,7 @@ mod boundary {
 
     #[test]
     fn histogram_tiny_for_small_file() {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 10, 0, 0, 400, 80)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (10, 0, 0), 400, 80)];
         let report = derive_report(&export(rows), None);
         // 10 lines => Tiny bucket (0..=50)
         assert_eq!(report.histogram[0].files, 1);
@@ -631,7 +633,12 @@ mod boundary {
     #[test]
     fn histogram_huge_for_large_file() {
         let rows = vec![make_row(
-            "src/a.rs", "src", "Rust", 2000, 0, 0, 80000, 16000,
+            "src/a.rs",
+            "src",
+            "Rust",
+            (2000, 0, 0),
+            80000,
+            16000,
         )];
         let report = derive_report(&export(rows), None);
         // 2000 lines => Huge bucket (1001+)
@@ -688,8 +695,8 @@ mod serialization {
     #[test]
     fn derived_report_round_trips_through_json() -> anyhow::Result<()> {
         let rows = vec![
-            make_row("src/a.rs", "src", "Rust", 100, 20, 10, 4000, 800),
-            make_row("src/b.py", "src", "Python", 200, 40, 20, 8000, 1600),
+            make_row("src/a.rs", "src", "Rust", (100, 20, 10), 4000, 800),
+            make_row("src/b.py", "src", "Python", (200, 40, 20), 8000, 1600),
         ];
         let report = derive_report(&export(rows), Some(128000));
         let json = serde_json::to_string(&report)?;
@@ -845,8 +852,8 @@ mod lang_purity {
     #[test]
     fn mixed_lang_module_has_lower_purity() {
         let rows = vec![
-            make_row("src/a.rs", "src", "Rust", 100, 0, 0, 4000, 800),
-            make_row("src/b.py", "src", "Python", 100, 0, 0, 4000, 800),
+            make_row("src/a.rs", "src", "Rust", (100, 0, 0), 4000, 800),
+            make_row("src/b.py", "src", "Python", (100, 0, 0), 4000, 800),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.lang_purity.rows.len(), 1);
