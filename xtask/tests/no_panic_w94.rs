@@ -18,33 +18,41 @@ fn workspace_root() -> PathBuf {
 fn no_panic_workflow_follows_the_running_cargo_checkout() -> anyhow::Result<()> {
     use std::process::Command;
 
-    // A shared target directory can reuse a harness built in another worktree.
-    // Only the selected checkout has this deliberately incomplete workflow.
+    // Keep the child's working directory separate from both checkouts. Only
+    // the workflow in the runtime checkout changes between the two runs.
     let temp = tempfile::tempdir()?;
     let manifest = temp.path().join("other checkout/xtask");
     let workflows = temp.path().join("other checkout/.github/workflows");
     fs::create_dir_all(&manifest)?;
     fs::create_dir_all(&workflows)?;
-    fs::write(
-        workflows.join("no-panic-policy.yml"),
-        "run: cargo xtask no-panic-propose\n",
-    )?;
+    let workflow = workflows.join("no-panic-policy.yml");
+    fs::write(&workflow, "run: cargo xtask no-panic-propose\n")?;
 
-    let output = Command::new(std::env::current_exe()?)
+    let mut check = Command::new(std::env::current_exe()?);
+    check
         .args([
             "--exact",
             "no_panic_workflow_uses_strict_json_output_artifact",
             "--nocapture",
         ])
-        .current_dir(&manifest)
-        .env("CARGO_MANIFEST_DIR", &manifest)
-        .output()
-        .context("run W94 workflow assertion in the other checkout")?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
+        .current_dir(temp.path())
+        .env("CARGO_MANIFEST_DIR", &manifest);
+    let rejected = check.output().context("check the incomplete workflow")?;
+    let stderr = String::from_utf8_lossy(&rejected.stderr);
     anyhow::ensure!(
-        !output.status.success()
+        !rejected.status.success()
             && stderr.contains("workflow should run the no-panic checker in strict mode"),
-        "W94 did not read the selected workflow: {output:?}"
+        "W94 did not reject the selected workflow: {rejected:?}"
+    );
+
+    fs::copy(
+        workspace_root().join(".github/workflows/no-panic-policy.yml"),
+        &workflow,
+    )?;
+    let accepted = check.output().context("check the restored workflow")?;
+    anyhow::ensure!(
+        accepted.status.success(),
+        "W94 did not accept the restored workflow: {accepted:?}"
     );
     Ok(())
 }
