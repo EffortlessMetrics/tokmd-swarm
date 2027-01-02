@@ -2,6 +2,14 @@
 //! Deep tests (v2) for tokmd-format::fun: OBJ geometry invariants, MIDI structural
 //! properties, edge-case inputs, determinism, and Clone/Debug contracts.
 
+#[path = "common/midi_events.rs"]
+mod midi_events;
+
+use anyhow::Context as _;
+use midi_events::{
+    Note::{Off, On},
+    note_events,
+};
 use tokmd_format::fun::{MidiNote, ObjBuilding, render_midi, render_obj};
 
 // ── helpers ─────────────────────────────────────────────────────────────
@@ -28,28 +36,33 @@ fn mk_note(key: u8, start: u32, duration: u32, channel: u8) -> MidiNote {
 }
 
 /// Parse all face lines from OBJ output, returning Vec<Vec<usize>>.
-fn parse_faces(obj: &str) -> Vec<Vec<usize>> {
+fn parse_faces(obj: &str) -> anyhow::Result<Vec<Vec<usize>>> {
     obj.lines()
-        .filter(|l| l.starts_with("f "))
-        .map(|l| {
-            l[2..]
+        .filter_map(|line| line.strip_prefix("f "))
+        .map(|face| {
+            let indices: Vec<usize> = face
                 .split_whitespace()
-                .filter_map(|s| s.parse::<usize>().ok())
-                .collect()
+                .map(str::parse)
+                .collect::<Result<_, _>>()?;
+            anyhow::ensure!(indices.len() == 4, "expected a quad, got {face}");
+            Ok(indices)
         })
         .collect()
 }
 
 /// Parse all vertex lines, returning Vec<(f32, f32, f32)>.
-fn parse_vertices(obj: &str) -> Vec<(f32, f32, f32)> {
+fn parse_vertices(obj: &str) -> anyhow::Result<Vec<(f32, f32, f32)>> {
     obj.lines()
-        .filter(|l| l.starts_with("v "))
-        .map(|l| {
-            let parts: Vec<f32> = l[2..]
+        .filter_map(|line| line.strip_prefix("v "))
+        .map(|vertex| {
+            let coordinates: Vec<f32> = vertex
                 .split_whitespace()
-                .filter_map(|s| s.parse().ok())
-                .collect();
-            (parts[0], parts[1], parts[2])
+                .map(str::parse)
+                .collect::<Result<_, _>>()?;
+            let &[x, y, z] = coordinates.as_slice() else {
+                anyhow::bail!("expected three coordinates, got {vertex}");
+            };
+            Ok((x, y, z))
         })
         .collect()
 }
@@ -59,12 +72,13 @@ fn parse_vertices(obj: &str) -> Vec<(f32, f32, f32)> {
 // =========================================================================
 
 #[test]
-fn obj_each_buildings_faces_reference_only_its_own_vertices() {
+fn obj_each_buildings_faces_reference_only_its_own_vertices() -> anyhow::Result<()> {
     let buildings: Vec<ObjBuilding> = (0..5)
         .map(|i| mk_building(&format!("m{i}"), i as f32 * 3.0, 0.0, 1.0, 1.0, 1.0))
         .collect();
     let out = render_obj(&buildings);
-    let faces = parse_faces(&out);
+    let faces = parse_faces(&out)?;
+    assert_eq!(faces.len(), buildings.len() * 6);
 
     for (b_idx, chunk) in faces.chunks(6).enumerate() {
         let base = b_idx * 8 + 1;
@@ -78,6 +92,7 @@ fn obj_each_buildings_faces_reference_only_its_own_vertices() {
             }
         }
     }
+    Ok(())
 }
 
 // =========================================================================
@@ -85,7 +100,7 @@ fn obj_each_buildings_faces_reference_only_its_own_vertices() {
 // =========================================================================
 
 #[test]
-fn obj_building_order_preserved_in_output() {
+fn obj_building_order_preserved_in_output() -> anyhow::Result<()> {
     let names = ["zeta", "alpha", "middle", "beta", "omega"];
     let buildings: Vec<ObjBuilding> = names
         .iter()
@@ -95,10 +110,10 @@ fn obj_building_order_preserved_in_output() {
     let out = render_obj(&buildings);
     let obj_names: Vec<&str> = out
         .lines()
-        .filter(|l| l.starts_with("o "))
-        .map(|l| l.strip_prefix("o ").unwrap())
+        .filter_map(|line| line.strip_prefix("o "))
         .collect();
     assert_eq!(obj_names, names);
+    Ok(())
 }
 
 // =========================================================================
@@ -106,10 +121,10 @@ fn obj_building_order_preserved_in_output() {
 // =========================================================================
 
 #[test]
-fn obj_vertex_positions_for_arbitrary_building() {
+fn obj_vertex_positions_for_arbitrary_building() -> anyhow::Result<()> {
     let b = mk_building("t", 3.0, 7.0, 4.0, 5.0, 6.0);
     let out = render_obj(&[b]);
-    let verts = parse_vertices(&out);
+    let verts = parse_vertices(&out)?;
     assert_eq!(verts.len(), 8);
 
     // Expected vertices (x,y,z) with z_base=0
@@ -126,6 +141,7 @@ fn obj_vertex_positions_for_arbitrary_building() {
     for (i, (&actual, &exp)) in verts.iter().zip(expected.iter()).enumerate() {
         assert_eq!(actual, exp, "vertex {i} mismatch");
     }
+    Ok(())
 }
 
 // =========================================================================
@@ -133,7 +149,7 @@ fn obj_vertex_positions_for_arbitrary_building() {
 // =========================================================================
 
 #[test]
-fn obj_face_patterns_consistent_across_buildings() {
+fn obj_face_patterns_consistent_across_buildings() -> anyhow::Result<()> {
     // The face patterns relative to each building's base index should be identical.
     let buildings = vec![
         mk_building("a", 0.0, 0.0, 1.0, 1.0, 1.0),
@@ -141,18 +157,28 @@ fn obj_face_patterns_consistent_across_buildings() {
         mk_building("c", 10.0, 0.0, 3.0, 3.0, 3.0),
     ];
     let out = render_obj(&buildings);
-    let faces = parse_faces(&out);
+    let faces = parse_faces(&out)?;
+    assert_eq!(faces.len(), buildings.len() * 6);
 
     // Normalize each building's 6 faces to 0-based offsets
-    let normalize = |chunk: &[Vec<usize>], base: usize| -> Vec<Vec<usize>> {
+    let normalize = |chunk: &[Vec<usize>], base: usize| -> anyhow::Result<Vec<Vec<usize>>> {
         chunk
             .iter()
-            .map(|f| f.iter().map(|&i| i - base).collect())
+            .map(|face| {
+                face.iter()
+                    .map(|&index| {
+                        index
+                            .checked_sub(base)
+                            .filter(|&local| local < 8)
+                            .context("face references another building")
+                    })
+                    .collect()
+            })
             .collect()
     };
-    let pattern0 = normalize(&faces[0..6], 1);
-    let pattern1 = normalize(&faces[6..12], 9);
-    let pattern2 = normalize(&faces[12..18], 17);
+    let pattern0 = normalize(faces.get(0..6).context("missing face 0..6")?, 1)?;
+    let pattern1 = normalize(faces.get(6..12).context("missing face 6..12")?, 9)?;
+    let pattern2 = normalize(faces.get(12..18).context("missing face 12..18")?, 17)?;
 
     assert_eq!(
         pattern0, pattern1,
@@ -162,6 +188,7 @@ fn obj_face_patterns_consistent_across_buildings() {
         pattern0, pattern2,
         "face patterns differ between building 0 and 2"
     );
+    Ok(())
 }
 
 // =========================================================================
@@ -181,36 +208,56 @@ fn obj_numeric_only_name_preserved() {
 }
 
 #[test]
-fn obj_long_name_sanitized_without_truncation() {
+fn obj_long_name_sanitized_without_truncation() -> anyhow::Result<()> {
     let long = "a".repeat(200);
     let out = render_obj(&[mk_building(&long, 0.0, 0.0, 1.0, 1.0, 1.0)]);
-    let obj_line = out.lines().find(|l| l.starts_with("o ")).unwrap();
-    let sanitized = obj_line.strip_prefix("o ").unwrap();
+    let obj_line = out
+        .lines()
+        .find(|l| l.starts_with("o "))
+        .context("missing OBJ object")?;
+    let sanitized = obj_line
+        .strip_prefix("o ")
+        .context("missing OBJ line prefix")?;
     assert_eq!(sanitized.len(), 200, "long name should not be truncated");
+    Ok(())
 }
 
 #[test]
-fn obj_tab_and_newline_chars_sanitized() {
+fn obj_tab_and_newline_chars_sanitized() -> anyhow::Result<()> {
     let out = render_obj(&[mk_building("a\tb\nc", 0.0, 0.0, 1.0, 1.0, 1.0)]);
-    let obj_line = out.lines().find(|l| l.starts_with("o ")).unwrap();
-    let sanitized = obj_line.strip_prefix("o ").unwrap();
+    let obj_line = out
+        .lines()
+        .find(|l| l.starts_with("o "))
+        .context("missing OBJ object")?;
+    let sanitized = obj_line
+        .strip_prefix("o ")
+        .context("missing OBJ line prefix")?;
     assert!(
         sanitized
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_'),
         "tabs/newlines should be sanitized: got '{sanitized}'"
     );
+    assert_eq!(sanitized, "a_b_c");
+    Ok(())
 }
 
 #[test]
-fn obj_emoji_name_sanitized_to_underscores() {
+fn obj_emoji_name_sanitized_to_underscores() -> anyhow::Result<()> {
     let out = render_obj(&[mk_building("🦀🔥", 0.0, 0.0, 1.0, 1.0, 1.0)]);
-    let obj_line = out.lines().find(|l| l.starts_with("o ")).unwrap();
-    let sanitized = obj_line.strip_prefix("o ").unwrap();
+    let obj_line = out
+        .lines()
+        .find(|l| l.starts_with("o "))
+        .context("missing OBJ object")?;
+    let sanitized = obj_line
+        .strip_prefix("o ")
+        .context("missing OBJ line prefix")?;
     assert!(
         sanitized.chars().all(|c| c == '_'),
         "emoji should be replaced with underscores: got '{sanitized}'"
     );
+    assert_eq!(sanitized, "__");
+    Ok(())
 }
 
 // =========================================================================
@@ -279,16 +326,19 @@ fn obj_building_debug_contains_fields() {
 // =========================================================================
 
 #[test]
-fn midi_overlapping_notes_all_events_present() {
+fn midi_overlapping_notes_all_events_present() -> anyhow::Result<()> {
     // Two notes that overlap in time
     let notes = vec![
         mk_note(60, 0, 960, 0),   // 0..960
         mk_note(64, 240, 960, 0), // 240..1200 (overlaps)
     ];
-    let bytes = render_midi(&notes, 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+    let bytes = render_midi(&notes, 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
 
-    let on_count = smf.tracks[0]
+    let on_count = smf
+        .tracks
+        .first()
+        .context("missing MIDI track")?
         .iter()
         .filter(|e| {
             matches!(
@@ -300,7 +350,10 @@ fn midi_overlapping_notes_all_events_present() {
             )
         })
         .count();
-    let off_count = smf.tracks[0]
+    let off_count = smf
+        .tracks
+        .first()
+        .context("missing MIDI track")?
         .iter()
         .filter(|e| {
             matches!(
@@ -314,6 +367,7 @@ fn midi_overlapping_notes_all_events_present() {
         .count();
     assert_eq!(on_count, 2, "should have 2 NoteOn events");
     assert_eq!(off_count, 2, "should have 2 NoteOff events");
+    Ok(())
 }
 
 // =========================================================================
@@ -321,14 +375,17 @@ fn midi_overlapping_notes_all_events_present() {
 // =========================================================================
 
 #[test]
-fn midi_all_16_channels_simultaneously() {
+fn midi_all_16_channels_simultaneously() -> anyhow::Result<()> {
     let notes: Vec<MidiNote> = (0u8..16)
         .map(|ch| mk_note(60 + ch % 12, 0, 480, ch))
         .collect();
-    let bytes = render_midi(&notes, 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+    let bytes = render_midi(&notes, 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
 
-    let channels: std::collections::BTreeSet<u8> = smf.tracks[0]
+    let channels: std::collections::BTreeSet<u8> = smf
+        .tracks
+        .first()
+        .context("missing MIDI track")?
         .iter()
         .filter_map(|e| match e.kind {
             midly::TrackEventKind::Midi { channel, .. } => Some(channel.as_int()),
@@ -336,6 +393,7 @@ fn midi_all_16_channels_simultaneously() {
         })
         .collect();
     assert_eq!(channels.len(), 16, "all 16 MIDI channels should be present");
+    Ok(())
 }
 
 // =========================================================================
@@ -343,19 +401,21 @@ fn midi_all_16_channels_simultaneously() {
 // =========================================================================
 
 #[test]
-fn midi_delta_times_sum_to_absolute_positions() {
+fn midi_delta_times_sum_to_absolute_positions() -> anyhow::Result<()> {
     let notes = vec![mk_note(60, 0, 480, 0), mk_note(64, 480, 480, 0)];
-    let bytes = render_midi(&notes, 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+    let bytes = render_midi(&notes, 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
 
-    let mut clock = 0u32;
-    let mut abs_times = Vec::new();
-    for event in &smf.tracks[0] {
-        clock += event.delta.as_int();
-        abs_times.push(clock);
-    }
-    // First event (tempo) at 0, note-on at 0, note-off at 480, note-on at 480, note-off at 960, end
-    assert_eq!(abs_times[0], 0, "tempo at t=0");
+    assert_eq!(
+        note_events(&smf)?,
+        [
+            (0, 0, On(60, 100)),
+            (480, 0, Off(60)),
+            (480, 0, On(64, 100)),
+            (960, 0, Off(64))
+        ]
+    );
+    Ok(())
 }
 
 // =========================================================================
@@ -363,36 +423,39 @@ fn midi_delta_times_sum_to_absolute_positions() {
 // =========================================================================
 
 #[test]
-fn midi_header_timing_is_480_tpq() {
-    let bytes = render_midi(&[mk_note(60, 0, 480, 0)], 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+fn midi_header_timing_is_480_tpq() -> anyhow::Result<()> {
+    let bytes = render_midi(&[mk_note(60, 0, 480, 0)], 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
     match smf.header.timing {
         midly::Timing::Metrical(tpq) => {
             assert_eq!(tpq.as_int(), 480, "ticks per quarter should be 480");
         }
-        _ => panic!("expected metrical timing"),
+        _ => anyhow::bail!("expected metrical timing"),
     }
+    Ok(())
 }
 
 #[test]
-fn midi_header_format_is_single_track() {
-    let bytes = render_midi(&[mk_note(60, 0, 480, 0)], 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+fn midi_header_format_is_single_track() -> anyhow::Result<()> {
+    let bytes = render_midi(&[mk_note(60, 0, 480, 0)], 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
     assert!(matches!(smf.header.format, midly::Format::SingleTrack));
+    Ok(())
 }
 
 #[test]
-fn midi_always_has_exactly_one_track() {
+fn midi_always_has_exactly_one_track() -> anyhow::Result<()> {
     for n in [0, 1, 5, 20] {
         let notes: Vec<MidiNote> = (0..n).map(|i| mk_note(60, i * 480, 240, 0)).collect();
-        let bytes = render_midi(&notes, 120).unwrap();
-        let smf = midly::Smf::parse(&bytes).unwrap();
+        let bytes = render_midi(&notes, 120)?;
+        let smf = midly::Smf::parse(&bytes)?;
         assert_eq!(
             smf.tracks.len(),
             1,
             "should always have exactly 1 track for {n} notes"
         );
     }
+    Ok(())
 }
 
 // =========================================================================
@@ -400,7 +463,7 @@ fn midi_always_has_exactly_one_track() {
 // =========================================================================
 
 #[test]
-fn midi_tempo_values_for_common_bpms() {
+fn midi_tempo_values_for_common_bpms() -> anyhow::Result<()> {
     let bpm_expected = [
         (60u16, 1_000_000u32),
         (80, 750_000),
@@ -411,9 +474,12 @@ fn midi_tempo_values_for_common_bpms() {
     ];
     let note = mk_note(60, 0, 480, 0);
     for (bpm, expected_tempo) in bpm_expected {
-        let bytes = render_midi(std::slice::from_ref(&note), bpm).unwrap();
-        let smf = midly::Smf::parse(&bytes).unwrap();
-        let tempo = smf.tracks[0]
+        let bytes = render_midi(std::slice::from_ref(&note), bpm)?;
+        let smf = midly::Smf::parse(&bytes)?;
+        let tempo = smf
+            .tracks
+            .first()
+            .context("missing MIDI track")?
             .iter()
             .find_map(|e| {
                 if let midly::TrackEventKind::Meta(midly::MetaMessage::Tempo(t)) = e.kind {
@@ -422,12 +488,13 @@ fn midi_tempo_values_for_common_bpms() {
                     None
                 }
             })
-            .expect("tempo event missing");
+            .context("tempo event missing")?;
         assert_eq!(
             tempo, expected_tempo,
             "at {bpm} BPM: expected {expected_tempo}, got {tempo}"
         );
     }
+    Ok(())
 }
 
 // =========================================================================
@@ -435,11 +502,14 @@ fn midi_tempo_values_for_common_bpms() {
 // =========================================================================
 
 #[test]
-fn midi_key_propagated_across_full_range() {
+fn midi_key_propagated_across_full_range() -> anyhow::Result<()> {
     for key in [0u8, 12, 24, 36, 48, 60, 72, 84, 96, 108, 120, 127] {
-        let bytes = render_midi(&[mk_note(key, 0, 480, 0)], 120).unwrap();
-        let smf = midly::Smf::parse(&bytes).unwrap();
-        let found_key = smf.tracks[0]
+        let bytes = render_midi(&[mk_note(key, 0, 480, 0)], 120)?;
+        let smf = midly::Smf::parse(&bytes)?;
+        let found_key = smf
+            .tracks
+            .first()
+            .context("missing MIDI track")?
             .iter()
             .find_map(|e| {
                 if let midly::TrackEventKind::Midi {
@@ -452,9 +522,10 @@ fn midi_key_propagated_across_full_range() {
                     None
                 }
             })
-            .expect("NoteOn missing");
+            .context("NoteOn missing")?;
         assert_eq!(found_key, key, "key mismatch for input {key}");
     }
+    Ok(())
 }
 
 // =========================================================================
@@ -462,12 +533,13 @@ fn midi_key_propagated_across_full_range() {
 // =========================================================================
 
 #[test]
-fn midi_note_clone_produces_identical_output() {
+fn midi_note_clone_produces_identical_output() -> anyhow::Result<()> {
     let n = mk_note(60, 0, 480, 0);
     let n2 = n.clone();
-    let r1 = render_midi(&[n], 120).unwrap();
-    let r2 = render_midi(&[n2], 120).unwrap();
+    let r1 = render_midi(&[n], 120)?;
+    let r2 = render_midi(&[n2], 120)?;
     assert_eq!(r1, r2);
+    Ok(())
 }
 
 #[test]
@@ -484,7 +556,7 @@ fn midi_note_debug_contains_fields() {
 // =========================================================================
 
 #[test]
-fn midi_saturating_sub_prevents_negative_deltas() {
+fn midi_saturating_sub_prevents_negative_deltas() -> anyhow::Result<()> {
     // Events are sorted by absolute time; saturating_sub ensures no negative deltas.
     // Even with wonky start/duration combos, output should parse.
     let notes = vec![
@@ -492,16 +564,22 @@ fn midi_saturating_sub_prevents_negative_deltas() {
         mk_note(64, 500, 10, 0),
         mk_note(67, 0, 10, 0),
     ];
-    let bytes = render_midi(&notes, 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+    let bytes = render_midi(&notes, 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
 
     // All deltas should be non-negative (they're u28 so always >= 0)
-    for event in &smf.tracks[0] {
-        assert!(
-            event.delta.as_int() < u32::MAX,
-            "delta should be reasonable"
-        );
-    }
+    assert_eq!(
+        note_events(&smf)?,
+        [
+            (0, 0, On(67, 100)),
+            (10, 0, Off(67)),
+            (500, 0, On(64, 100)),
+            (510, 0, Off(64)),
+            (1000, 0, On(60, 100)),
+            (1010, 0, Off(60))
+        ]
+    );
+    Ok(())
 }
 
 // =========================================================================
@@ -509,11 +587,11 @@ fn midi_saturating_sub_prevents_negative_deltas() {
 // =========================================================================
 
 #[test]
-fn midi_empty_notes_valid_at_various_tempos() {
+fn midi_empty_notes_valid_at_various_tempos() -> anyhow::Result<()> {
     for bpm in [1u16, 30, 60, 120, 240, 300, u16::MAX] {
-        let bytes = render_midi(&[], bpm).unwrap();
+        let bytes = render_midi(&[], bpm)?;
         assert_eq!(&bytes[..4], b"MThd", "invalid header at {bpm} BPM");
-        let smf = midly::Smf::parse(&bytes).unwrap();
+        let smf = midly::Smf::parse(&bytes)?;
         // tempo + EndOfTrack
         assert_eq!(
             smf.tracks[0].len(),
@@ -521,6 +599,7 @@ fn midi_empty_notes_valid_at_various_tempos() {
             "empty notes at {bpm} BPM: expected 2 events"
         );
     }
+    Ok(())
 }
 
 // =========================================================================
@@ -528,35 +607,46 @@ fn midi_empty_notes_valid_at_various_tempos() {
 // =========================================================================
 
 #[test]
-fn midi_note_off_key_matches_note_on_key() {
+fn midi_note_off_key_matches_note_on_key() -> anyhow::Result<()> {
     let key = 72u8;
-    let bytes = render_midi(&[mk_note(key, 0, 480, 0)], 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+    let bytes = render_midi(&[mk_note(key, 0, 480, 0)], 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
 
-    let on_key = smf.tracks[0].iter().find_map(|e| {
-        if let midly::TrackEventKind::Midi {
-            message: midly::MidiMessage::NoteOn { key: k, .. },
-            ..
-        } = e.kind
-        {
-            Some(k.as_int())
-        } else {
-            None
-        }
-    });
-    let off_key = smf.tracks[0].iter().find_map(|e| {
-        if let midly::TrackEventKind::Midi {
-            message: midly::MidiMessage::NoteOff { key: k, .. },
-            ..
-        } = e.kind
-        {
-            Some(k.as_int())
-        } else {
-            None
-        }
-    });
+    let on_key = smf
+        .tracks
+        .first()
+        .context("missing MIDI track")?
+        .iter()
+        .find_map(|e| {
+            if let midly::TrackEventKind::Midi {
+                message: midly::MidiMessage::NoteOn { key: k, .. },
+                ..
+            } = e.kind
+            {
+                Some(k.as_int())
+            } else {
+                None
+            }
+        });
+    let off_key = smf
+        .tracks
+        .first()
+        .context("missing MIDI track")?
+        .iter()
+        .find_map(|e| {
+            if let midly::TrackEventKind::Midi {
+                message: midly::MidiMessage::NoteOff { key: k, .. },
+                ..
+            } = e.kind
+            {
+                Some(k.as_int())
+            } else {
+                None
+            }
+        });
     assert_eq!(on_key, Some(key));
     assert_eq!(off_key, Some(key));
+    Ok(())
 }
 
 // =========================================================================
@@ -564,9 +654,9 @@ fn midi_note_off_key_matches_note_on_key() {
 // =========================================================================
 
 #[test]
-fn midi_large_start_offset_produces_valid_midi() {
+fn midi_large_start_offset_produces_valid_midi() -> anyhow::Result<()> {
     let note = mk_note(60, u32::MAX - 1, 1, 0);
-    let bytes = render_midi(&[note], 120).unwrap();
+    let bytes = render_midi(&[note], 120)?;
     assert_eq!(&bytes[..4], b"MThd");
     // Should parse (midly handles large variable-length quantities)
     let smf = midly::Smf::parse(&bytes);
@@ -574,6 +664,7 @@ fn midi_large_start_offset_produces_valid_midi() {
         smf.is_ok(),
         "large start offset should produce parseable MIDI"
     );
+    Ok(())
 }
 
 // =========================================================================
@@ -600,7 +691,7 @@ fn determinism_obj_complex_city() {
 }
 
 #[test]
-fn determinism_midi_complex_sequence() {
+fn determinism_midi_complex_sequence() -> anyhow::Result<()> {
     let notes: Vec<MidiNote> = (0..50)
         .map(|i| MidiNote {
             key: (48 + i % 24) as u8,
@@ -610,9 +701,10 @@ fn determinism_midi_complex_sequence() {
             channel: (i % 16) as u8,
         })
         .collect();
-    let r1 = render_midi(&notes, 90).unwrap();
-    let r2 = render_midi(&notes, 90).unwrap();
+    let r1 = render_midi(&notes, 90)?;
+    let r2 = render_midi(&notes, 90)?;
     assert_eq!(r1, r2, "complex MIDI sequence must be deterministic");
+    Ok(())
 }
 
 // =========================================================================
@@ -620,10 +712,10 @@ fn determinism_midi_complex_sequence() {
 // =========================================================================
 
 #[test]
-fn obj_all_eight_vertices_are_distinct_for_nondegenerate_building() {
+fn obj_all_eight_vertices_are_distinct_for_nondegenerate_building() -> anyhow::Result<()> {
     let b = mk_building("b2", 0.0, 0.0, 2.0, 3.0, 5.0);
     let out = render_obj(&[b]);
-    let verts = parse_vertices(&out);
+    let verts = parse_vertices(&out)?;
     let unique: std::collections::HashSet<String> = verts
         .iter()
         .map(|(x, y, z)| format!("{x},{y},{z}"))
@@ -633,6 +725,7 @@ fn obj_all_eight_vertices_are_distinct_for_nondegenerate_building() {
         8,
         "non-degenerate building should have 8 distinct vertices"
     );
+    Ok(())
 }
 
 // =========================================================================
@@ -652,12 +745,17 @@ fn obj_tiny_dimensions_produce_valid_geometry() {
 // =========================================================================
 
 #[test]
-fn midi_tempo_event_is_first() {
+fn midi_tempo_event_is_first() -> anyhow::Result<()> {
     let notes = vec![mk_note(60, 0, 480, 0), mk_note(72, 240, 480, 1)];
-    let bytes = render_midi(&notes, 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+    let bytes = render_midi(&notes, 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
 
-    let first = &smf.tracks[0][0];
+    let first = smf
+        .tracks
+        .first()
+        .context("missing MIDI track")?
+        .first()
+        .context("missing first MIDI event")?;
     assert!(
         matches!(
             first.kind,
@@ -667,4 +765,5 @@ fn midi_tempo_event_is_first() {
         first.kind
     );
     assert_eq!(first.delta.as_int(), 0, "tempo delta should be 0");
+    Ok(())
 }

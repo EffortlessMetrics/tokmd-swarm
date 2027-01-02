@@ -218,18 +218,19 @@ mod tests {
     }
 
     #[test]
-    fn absent_preset_inputs_emits_limitation_not_empty() {
+    fn absent_preset_inputs_emits_limitation_not_empty() -> anyhow::Result<()> {
         let manifest = sample_manifest(BTreeMap::new());
-        let md = render_packet_preset_markdown(&manifest, "bun-ub-handoff").unwrap();
+        let md = render_packet_preset_markdown(&manifest, "bun-ub-handoff")?;
         assert!(md.contains("## Limitations"));
         assert!(md.contains("preset_inputs"));
         assert!(md.contains("## Non-claims"));
         assert!(md.contains("Does not prove undefined behavior."));
         assert!(!md.trim().is_empty());
+        Ok(())
     }
 
     #[test]
-    fn renders_sections_and_missing_section_limitations() {
+    fn renders_sections_and_missing_section_limitations() -> anyhow::Result<()> {
         let mut sections = BTreeMap::new();
         sections.insert("candidate_identity".into(), "seed-42".into());
         let manifest = sample_manifest(BTreeMap::from([(
@@ -240,11 +241,12 @@ mod tests {
                 missing_sections: vec!["test or witness target".into()],
             },
         )]));
-        let md = render_packet_preset_markdown(&manifest, "bun-ub-handoff").unwrap();
+        let md = render_packet_preset_markdown(&manifest, "bun-ub-handoff")?;
         assert!(md.contains("## Candidate Identity"));
         assert!(md.contains("seed-42"));
         assert!(md.contains("missing required section: test or witness target"));
         assert!(md.contains("witness-plan.md absent"));
+        Ok(())
     }
 
     #[test]

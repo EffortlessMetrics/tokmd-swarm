@@ -7,15 +7,21 @@ use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 // ── strategies ───────────────────────────────────────────────────────
 
 fn arb_segment() -> impl Strategy<Value = String> {
-    prop::string::string_regex("[a-z][a-z0-9_]{0,11}")
-        .unwrap()
-        .prop_filter("non-empty", |s| !s.is_empty())
+    let suffix = ('a'..='z')
+        .chain('0'..='9')
+        .chain(['_'])
+        .collect::<Vec<_>>();
+    (
+        prop::char::range('a', 'z'),
+        prop::collection::vec(prop::sample::select(suffix), 0..=11),
+    )
+        .prop_map(|(first, rest)| std::iter::once(first).chain(rest).collect())
 }
 
 fn arb_path() -> impl Strategy<Value = String> {
-    prop::collection::vec(arb_segment(), 1..=5).prop_map(|segs| {
-        let dir = segs[..segs.len().saturating_sub(1)].join("/");
-        let file = segs.last().cloned().unwrap_or_default();
+    prop::collection::vec(arb_segment(), 1..=5).prop_map(|mut segs| {
+        let file = segs.pop().unwrap_or_default();
+        let dir = segs.join("/");
         if dir.is_empty() {
             format!("{file}.rs")
         } else {
@@ -86,6 +92,20 @@ proptest! {
     }
 
     #[test]
+    fn overall_topics_are_invariant_to_module_grouping(mut data in arb_export()) {
+        let ranking = |data: &ExportData| {
+            build_topic_clouds(data).overall.into_iter()
+                .map(|t| (t.term, t.tf, t.df, t.score))
+                .collect::<Vec<_>>()
+        };
+        let expected = ranking(&data);
+        for file in &mut data.rows {
+            file.module = String::from("group");
+        }
+        prop_assert_eq!(ranking(&data), expected);
+    }
+
+    #[test]
     fn all_scores_are_finite(export in arb_export()) {
         let clouds = build_topic_clouds(&export);
         for term in &clouds.overall {
@@ -112,11 +132,11 @@ proptest! {
     #[test]
     fn overall_sorted_descending_by_score(export in arb_export()) {
         let clouds = build_topic_clouds(&export);
-        for window in clouds.overall.windows(2) {
-            prop_assert!(window[0].score >= window[1].score,
+        for [prev, next] in clouds.overall.array_windows() {
+            prop_assert!(prev.score >= next.score,
                 "overall not sorted: {} ({}) < {} ({})",
-                window[0].term, window[0].score,
-                window[1].term, window[1].score);
+                prev.term, prev.score,
+                next.term, next.score);
         }
     }
 
@@ -124,12 +144,12 @@ proptest! {
     fn per_module_sorted_descending_by_score(export in arb_export()) {
         let clouds = build_topic_clouds(&export);
         for (module, terms) in &clouds.per_module {
-            for window in terms.windows(2) {
-                prop_assert!(window[0].score >= window[1].score,
+            for [prev, next] in terms.array_windows() {
+                prop_assert!(prev.score >= next.score,
                     "module '{}' not sorted: {} ({}) < {} ({})",
                     module,
-                    window[0].term, window[0].score,
-                    window[1].term, window[1].score);
+                    prev.term, prev.score,
+                    next.term, next.score);
             }
         }
     }

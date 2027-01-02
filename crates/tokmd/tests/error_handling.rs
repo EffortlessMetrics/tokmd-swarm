@@ -8,13 +8,16 @@
 //! directories yielding zero-row output) we verify the shape of that output.
 
 mod common;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
 
+use anyhow::Context;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use tempfile::tempdir;
 
 fn tokmd_cmd() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
+    Command::from_std(receipt_cmd::command(common::fixture_root()))
 }
 
 // ---------------------------------------------------------------------------
@@ -115,9 +118,9 @@ fn unknown_subcommand_fails() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn lang_empty_directory_succeeds_with_zero_totals() {
-    let dir = tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+fn lang_empty_directory_succeeds_with_zero_totals() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    std::fs::create_dir_all(dir.path().join(".git"))?;
 
     tokmd_cmd()
         .arg("lang")
@@ -125,12 +128,14 @@ fn lang_empty_directory_succeeds_with_zero_totals() {
         .assert()
         .success()
         .stdout(predicate::str::contains("|**Total**|0|0|0|0|"));
+
+    Ok(())
 }
 
 #[test]
-fn module_empty_directory_succeeds_with_zero_totals() {
-    let dir = tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+fn module_empty_directory_succeeds_with_zero_totals() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    std::fs::create_dir_all(dir.path().join(".git"))?;
 
     tokmd_cmd()
         .arg("module")
@@ -138,25 +143,29 @@ fn module_empty_directory_succeeds_with_zero_totals() {
         .assert()
         .success()
         .stdout(predicate::str::contains("|**Total**|0|0|0|0|0|0|"));
+
+    Ok(())
 }
 
 #[test]
-fn export_empty_directory_succeeds_with_meta_only() {
-    let dir = tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+fn export_empty_directory_succeeds_with_meta_only() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    std::fs::create_dir_all(dir.path().join(".git"))?;
 
     // JSONL export should emit only the meta record and no data rows
     let output = tokmd_cmd()
         .arg("export")
         .current_dir(dir.path())
         .output()
-        .expect("execute tokmd export");
+        .context("execute tokmd export")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).expect("valid UTF-8");
+    let stdout = String::from_utf8(output.stdout).context("valid UTF-8")?;
     let lines: Vec<&str> = stdout.lines().collect();
     assert_eq!(lines.len(), 1, "expected only the meta record");
     assert!(lines[0].contains(r#""type":"meta""#));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -204,8 +213,8 @@ fn unknown_flag_fails() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn gate_nonexistent_receipt_file_fails() {
-    let dir = tempdir().unwrap();
+fn gate_nonexistent_receipt_file_fails() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let policy = dir.path().join("policy.toml");
     std::fs::write(
         &policy,
@@ -216,8 +225,7 @@ pointer = "/schema_version"
 op = "exists"
 level = "error"
 "#,
-    )
-    .unwrap();
+    )?;
 
     tokmd_cmd()
         .arg("gate")
@@ -225,8 +233,12 @@ level = "error"
         .arg("--policy")
         .arg(&policy)
         .assert()
-        .failure()
-        .stderr(predicate::str::is_empty().not());
+        .code(1)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains("Path not found:"))
+        .stderr(predicate::str::contains("does_not_exist.json"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -234,16 +246,42 @@ level = "error"
 // ---------------------------------------------------------------------------
 
 #[test]
-fn diff_nonexistent_files_fails() {
-    tokmd_cmd()
-        .arg("diff")
-        .arg("--before")
-        .arg("/tmp/no_such_file_a.json")
-        .arg("--after")
-        .arg("/tmp/no_such_file_b.json")
+fn diff_nonexistent_files_fails() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let run = || Command::from_std(receipt_cmd::command(dir.path()));
+    run()
+        .args(["diff", "--before", "old.json", "--after", "new.json"])
         .assert()
-        .failure()
-        .stderr(predicate::str::is_empty().not());
+        .code(2)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains("unexpected argument '--before'"));
+
+    // Keep the other operand valid so either missing side must be reached.
+    let lang = tokmd_cmd()
+        .args(["lang", "--format", "json"])
+        .assert()
+        .success();
+    let valid = "current lang.json";
+    std::fs::write(dir.path().join(valid), &lang.get_output().stdout)?;
+    run()
+        .args(["diff", "--from", valid, "--to", valid])
+        .assert()
+        .success();
+    for (from, to, missing) in [
+        ("missing old.json", valid, "missing old.json"),
+        (valid, "missing new.json", "missing new.json"),
+    ] {
+        run()
+            .args(["diff", "--from", from, "--to", to])
+            .assert()
+            .code(1)
+            .stdout(predicate::str::is_empty())
+            .stderr(predicate::str::contains(format!(
+                "Failed to load diff source '{missing}'"
+            )))
+            .stderr(predicate::str::contains("path does not exist"));
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

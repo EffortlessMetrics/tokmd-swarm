@@ -4,6 +4,7 @@
 //! TOP_K truncation, determinism, and stopword filtering.
 
 use crate::topics::build_topic_clouds;
+use anyhow::Context as _;
 use tokmd_analysis_types::TopicTerm;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
@@ -57,11 +58,14 @@ fn numeric_path_segments_produce_valid_terms() {
 // ── 2. Single file: overall == per_module ───────────────────────
 
 #[test]
-fn single_file_overall_equals_per_module() {
+fn single_file_overall_equals_per_module() -> anyhow::Result<()> {
     let data = export(vec![row("m/widget.rs", "m", 50)], &[]);
     let clouds = build_topic_clouds(&data);
     let overall = &clouds.overall;
-    let per_mod = clouds.per_module.get("m").expect("module 'm' should exist");
+    let per_mod = clouds
+        .per_module
+        .get("m")
+        .context("module 'm' should exist")?;
 
     assert_eq!(
         overall.len(),
@@ -75,12 +79,13 @@ fn single_file_overall_equals_per_module() {
             "scores should match"
         );
     }
+    Ok(())
 }
 
 // ── 3. DF counts files, not token frequency ─────────────────────
 
 #[test]
-fn df_counts_files_not_token_frequency() {
+fn df_counts_files_not_token_frequency() -> anyhow::Result<()> {
     // Two files in same module, both containing "widget" in their path
     let data = export(
         vec![row("m/widget_a.rs", "m", 50), row("m/widget_b.rs", "m", 50)],
@@ -91,14 +96,15 @@ fn df_counts_files_not_token_frequency() {
         .overall
         .iter()
         .find(|t| t.term == "widget")
-        .expect("widget should exist");
+        .context("widget should exist")?;
     assert_eq!(widget.df, 2, "df should count per-file occurrences");
+    Ok(())
 }
 
 // ── 4. Term in many modules gets lower IDF boost ────────────────
 
 #[test]
-fn ubiquitous_term_has_lower_idf_than_rare_term() {
+fn ubiquitous_term_has_lower_idf_than_rare_term() -> anyhow::Result<()> {
     // "common" appears in all 5 modules; "rare" appears in only 1.
     // Score = tf * idf. "common" accumulates tf from 5 files, so its total
     // tf is higher. To isolate the IDF effect, compare per-module scores
@@ -112,8 +118,11 @@ fn ubiquitous_term_has_lower_idf_than_rare_term() {
     let clouds = build_topic_clouds(&data);
 
     // In mod_0, both "common" and "rare" have tf=50 (same weight).
-    // "rare" has df=1 module vs "common" df=5 modules → rare has higher IDF.
-    let m0 = clouds.per_module.get("mod_0").expect("mod_0 should exist");
+    // "rare" occurs in one file and "common" in five, so "rare" has higher IDF.
+    let m0 = clouds
+        .per_module
+        .get("mod_0")
+        .context("mod_0 should exist")?;
     let common = m0.iter().find(|t| t.term == "common");
     let rare = m0.iter().find(|t| t.term == "rare");
 
@@ -125,12 +134,13 @@ fn ubiquitous_term_has_lower_idf_than_rare_term() {
             c.score
         );
     }
+    Ok(())
 }
 
 // ── 5. TOP_K preserves highest-scoring terms ────────────────────
 
 #[test]
-fn top_k_preserves_highest_scoring_terms() {
+fn top_k_preserves_highest_scoring_terms() -> anyhow::Result<()> {
     // Create 20 terms with varying weights; only top 8 should survive
     let rows: Vec<FileRow> = (0..20)
         .map(|i| row(&format!("m/term{i}.rs"), "m", (i + 1) * 100))
@@ -138,15 +148,33 @@ fn top_k_preserves_highest_scoring_terms() {
     let data = export(rows, &[]);
     let clouds = build_topic_clouds(&data);
 
-    let m_terms = clouds.per_module.get("m").expect("module 'm'");
-    assert!(m_terms.len() <= 8);
-
-    // The highest-scoring term should be term19 (weight=2000)
-    // since all terms have the same IDF (single module)
+    let m_terms = clouds.per_module.get("m").context("module 'm'")?;
+    // "m" is filtered as a file extension. Each filename occurs once.
     assert_eq!(
-        m_terms[0].term, "term19",
-        "highest-weight term should rank first"
+        m_terms.iter().map(|t| t.term.as_str()).collect::<Vec<_>>(),
+        [
+            "term19", "term18", "term17", "term16", "term15", "term14", "term13", "term12"
+        ]
     );
+
+    // With an eligible directory, its combined weight wins the first slot.
+    let shared_rows = (0..20)
+        .map(|i| row(&format!("shared/term{i}.rs"), "shared", (i + 1) * 100))
+        .collect();
+    let shared_clouds = build_topic_clouds(&export(shared_rows, &[]));
+    let terms = shared_clouds
+        .per_module
+        .get("shared")
+        .context("module 'shared'")?;
+    let shared = terms.first().context("expected shared directory")?;
+    assert_eq!((shared.tf, shared.df, shared.score), (21_000, 20, 21_000.0));
+    assert_eq!(
+        terms.iter().map(|t| t.term.as_str()).collect::<Vec<_>>(),
+        [
+            "shared", "term19", "term18", "term17", "term16", "term15", "term14", "term13"
+        ]
+    );
+    Ok(())
 }
 
 // ── 6. Consecutive separators: no empty terms ───────────────────
@@ -193,12 +221,16 @@ fn per_module_keys_are_lexicographically_sorted() {
 // ── 9. Weight overflow: u32::MAX tokens still works ─────────────
 
 #[test]
-fn u32_max_tokens_does_not_overflow() {
+fn u32_max_tokens_does_not_overflow() -> anyhow::Result<()> {
     let data = export(vec![row("m/overflow.rs", "m", u32::MAX as usize)], &[]);
     let clouds = build_topic_clouds(&data);
     let overflow = clouds.overall.iter().find(|t| t.term == "overflow");
     assert!(overflow.is_some(), "term should exist with MAX weight");
-    assert!(overflow.unwrap().tf > 0, "tf should be positive");
+    assert!(
+        overflow.context("missing overflow term")?.tf > 0,
+        "tf should be positive"
+    );
+    Ok(())
 }
 
 // ── 10. Module depth doesn't affect extraction ──────────────────
@@ -235,7 +267,7 @@ fn backslash_and_forward_slash_paths_equivalent() {
 // ── 12. TF accumulates across files in same module ──────────────
 
 #[test]
-fn tf_accumulates_across_files_in_same_module() {
+fn tf_accumulates_across_files_in_same_module() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("m/widget_a.rs", "m", 100),
@@ -244,17 +276,21 @@ fn tf_accumulates_across_files_in_same_module() {
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    let m_terms = clouds.per_module.get("m").expect("module 'm'");
+    let m_terms = clouds.per_module.get("m").context("module 'm'")?;
 
-    let widget = m_terms.iter().find(|t| t.term == "widget").unwrap();
+    let widget = m_terms
+        .iter()
+        .find(|t| t.term == "widget")
+        .context("expected widget entry")?;
     // tf should be sum of weights: 100 + 200 = 300
     assert_eq!(widget.tf, 300, "tf should accumulate weights across files");
+    Ok(())
 }
 
 // ── 13. Determinism with many modules ───────────────────────────
 
 #[test]
-fn determinism_with_many_modules() {
+fn determinism_with_many_modules() -> anyhow::Result<()> {
     let rows: Vec<FileRow> = (0..50)
         .map(|i| row(&format!("mod_{i}/feature.rs"), &format!("mod_{i}"), 50))
         .collect();
@@ -262,9 +298,11 @@ fn determinism_with_many_modules() {
 
     let results: Vec<Vec<TopicTerm>> = (0..3).map(|_| build_topic_clouds(&data).overall).collect();
 
-    for i in 1..3 {
-        assert_eq!(results[0].len(), results[i].len(), "run count mismatch");
-        for (a, b) in results[0].iter().zip(results[i].iter()) {
+    assert_eq!(results.len(), 3);
+    let (first, rest) = results.split_first().context("expected a baseline run")?;
+    for current in rest {
+        assert_eq!(first.len(), current.len(), "run count mismatch");
+        for (a, b) in first.iter().zip(current.iter()) {
             assert_eq!(a.term, b.term);
             assert!(
                 (a.score - b.score).abs() < f64::EPSILON,
@@ -273,6 +311,7 @@ fn determinism_with_many_modules() {
             );
         }
     }
+    Ok(())
 }
 
 // ── 14. All documented extensions are stopwords ─────────────────

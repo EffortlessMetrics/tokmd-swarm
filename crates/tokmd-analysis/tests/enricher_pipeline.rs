@@ -3,6 +3,7 @@
 //! Verifies preset expansion, determinism, schema versioning, and
 //! empty-input handling across the analysis enricher pipeline.
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_analysis::{
@@ -170,36 +171,52 @@ fn fun_preset_enables_fun_only() {
 // ============================================================================
 
 #[test]
-fn analysis_receipt_deterministic_across_runs() {
+fn analysis_receipt_deterministic_across_runs() -> anyhow::Result<()> {
     let export = sample_export();
 
-    let r1 = analyze(make_ctx(export.clone()), make_req(AnalysisPreset::Receipt)).unwrap();
-    let r2 = analyze(make_ctx(export), make_req(AnalysisPreset::Receipt)).unwrap();
+    let r1 = analyze(make_ctx(export.clone()), make_req(AnalysisPreset::Receipt))?;
+    let r2 = analyze(make_ctx(export), make_req(AnalysisPreset::Receipt))?;
 
-    let d1 = r1.derived.as_ref().expect("derived present");
-    let d2 = r2.derived.as_ref().expect("derived present");
+    let d1 = r1.derived.as_ref().context("derived present")?;
+    let d2 = r2.derived.as_ref().context("derived present")?;
 
     assert_eq!(d1.totals.code, d2.totals.code);
     assert_eq!(d1.totals.files, d2.totals.files);
     assert_eq!(d1.totals.lines, d2.totals.lines);
     assert_eq!(d1.integrity.hash, d2.integrity.hash);
+    Ok(())
 }
 
 #[test]
-fn integrity_hash_changes_with_different_input() {
+fn integrity_hash_changes_with_different_input() -> anyhow::Result<()> {
     let mut export_a = sample_export();
     let export_b = sample_export();
 
     // Modify one row.
-    export_a.rows[0].code = 999;
-    export_a.rows[0].lines = 1199;
+    let row = export_a
+        .rows
+        .first_mut()
+        .context("expected a row to modify")?;
+    row.code = 999;
+    row.lines = 1199;
 
-    let r1 = analyze(make_ctx(export_a), make_req(AnalysisPreset::Receipt)).unwrap();
-    let r2 = analyze(make_ctx(export_b), make_req(AnalysisPreset::Receipt)).unwrap();
+    let r1 = analyze(make_ctx(export_a), make_req(AnalysisPreset::Receipt))?;
+    let r2 = analyze(make_ctx(export_b), make_req(AnalysisPreset::Receipt))?;
 
-    let h1 = &r1.derived.as_ref().unwrap().integrity.hash;
-    let h2 = &r2.derived.as_ref().unwrap().integrity.hash;
+    let h1 = &r1
+        .derived
+        .as_ref()
+        .context("missing derived")?
+        .integrity
+        .hash;
+    let h2 = &r2
+        .derived
+        .as_ref()
+        .context("missing derived")?
+        .integrity
+        .hash;
     assert_ne!(h1, h2, "different inputs must produce different hashes");
+    Ok(())
 }
 
 // ============================================================================
@@ -207,21 +224,24 @@ fn integrity_hash_changes_with_different_input() {
 // ============================================================================
 
 #[test]
-fn analysis_receipt_schema_version_matches_constant() {
-    let receipt = analyze(make_ctx(sample_export()), make_req(AnalysisPreset::Receipt)).unwrap();
+fn analysis_receipt_schema_version_matches_constant() -> anyhow::Result<()> {
+    let receipt = analyze(make_ctx(sample_export()), make_req(AnalysisPreset::Receipt))?;
     assert_eq!(receipt.schema_version, ANALYSIS_SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn analysis_receipt_mode_is_analysis() {
-    let receipt = analyze(make_ctx(sample_export()), make_req(AnalysisPreset::Receipt)).unwrap();
+fn analysis_receipt_mode_is_analysis() -> anyhow::Result<()> {
+    let receipt = analyze(make_ctx(sample_export()), make_req(AnalysisPreset::Receipt))?;
     assert_eq!(receipt.mode, "analysis");
+    Ok(())
 }
 
 #[test]
-fn analysis_receipt_generated_at_ms_positive() {
-    let receipt = analyze(make_ctx(sample_export()), make_req(AnalysisPreset::Receipt)).unwrap();
+fn analysis_receipt_generated_at_ms_positive() -> anyhow::Result<()> {
+    let receipt = analyze(make_ctx(sample_export()), make_req(AnalysisPreset::Receipt))?;
     assert!(receipt.generated_at_ms > 0);
+    Ok(())
 }
 
 // ============================================================================
@@ -229,32 +249,34 @@ fn analysis_receipt_generated_at_ms_positive() {
 // ============================================================================
 
 #[test]
-fn empty_export_receipt_preset_succeeds() {
-    let receipt = analyze(make_ctx(empty_export()), make_req(AnalysisPreset::Receipt)).unwrap();
+fn empty_export_receipt_preset_succeeds() -> anyhow::Result<()> {
+    let receipt = analyze(make_ctx(empty_export()), make_req(AnalysisPreset::Receipt))?;
 
-    let derived = receipt.derived.expect("derived should be present");
+    let derived = receipt.derived.context("derived should be present")?;
     assert_eq!(derived.totals.files, 0);
     assert_eq!(derived.totals.code, 0);
     assert_eq!(derived.totals.lines, 0);
+    Ok(())
 }
 
 #[test]
-fn empty_export_health_preset_succeeds() {
-    let receipt = analyze(make_ctx(empty_export()), make_req(AnalysisPreset::Health)).unwrap();
+fn empty_export_health_preset_succeeds() -> anyhow::Result<()> {
+    let receipt = analyze(make_ctx(empty_export()), make_req(AnalysisPreset::Health))?;
 
     // Health adds TODO scanning; with empty input it should still succeed.
-    let derived = receipt.derived.expect("derived should be present");
+    let derived = receipt.derived.context("derived should be present")?;
     assert_eq!(derived.totals.files, 0);
+    Ok(())
 }
 
 #[test]
-fn empty_export_has_complete_status() {
+fn empty_export_has_complete_status() -> anyhow::Result<()> {
     let mut req = make_req(AnalysisPreset::Receipt);
     // Keep this assertion focused on empty file-backed enrichment. The receipt
     // preset requests git, and Nix check sources intentionally do not contain
     // `.git`, which would make the status Partial for an unrelated reason.
     req.git = Some(false);
-    let receipt = analyze(make_ctx(empty_export()), req).unwrap();
+    let receipt = analyze(make_ctx(empty_export()), req)?;
     if cfg!(all(feature = "content", feature = "walk")) {
         assert!(
             matches!(receipt.status, ScanStatus::Complete),
@@ -269,18 +291,22 @@ fn empty_export_has_complete_status() {
             receipt.status
         );
     }
+    Ok(())
 }
 
 #[test]
-fn empty_export_json_round_trips() {
-    let receipt = analyze(make_ctx(empty_export()), make_req(AnalysisPreset::Receipt)).unwrap();
+fn empty_export_json_round_trips() -> anyhow::Result<()> {
+    let receipt = analyze(make_ctx(empty_export()), make_req(AnalysisPreset::Receipt))?;
 
-    let json = serde_json::to_string(&receipt).expect("serialize");
-    let parsed: serde_json::Value = serde_json::from_str(&json).expect("parse");
+    let json = serde_json::to_string(&receipt)?;
+    let parsed: serde_json::Value = serde_json::from_str(&json)?;
 
     assert_eq!(parsed["mode"], "analysis");
     assert_eq!(
-        parsed["schema_version"].as_u64().unwrap() as u32,
-        ANALYSIS_SCHEMA_VERSION
+        parsed
+            .get("schema_version")
+            .and_then(serde_json::Value::as_u64),
+        Some(u64::from(ANALYSIS_SCHEMA_VERSION))
     );
+    Ok(())
 }

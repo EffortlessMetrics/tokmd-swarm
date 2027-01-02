@@ -73,22 +73,23 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn extracts_database_ids_in_source_order() {
+    fn extracts_database_ids_in_source_order() -> Result<()> {
         let runs = json!([
             {"databaseId": 333, "headSha": "c"},
             {"databaseId": "222", "headSha": "b"},
             {"databaseId": 111, "headSha": "a"}
         ]);
 
-        let ids: Vec<_> = runs
-            .as_array()
-            .unwrap()
-            .iter()
-            .enumerate()
-            .map(|(index, run)| run_id_at(run, index).unwrap())
-            .collect();
-
+        let temp = tempfile::tempdir()?;
+        let input = temp.path().join("runs.json");
+        fs::write(&input, serde_json::to_vec(&runs)?)?;
+        let ids = read_run_ids(&input)?;
         assert_eq!(ids, ["333", "222", "111"]);
+
+        let output = temp.path().join("observations").join("run-ids.txt");
+        write_run_ids(&output, &ids)?;
+        assert_eq!(fs::read_to_string(output)?, "333\n222\n111\n");
+        Ok(())
     }
 
     #[test]

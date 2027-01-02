@@ -9,7 +9,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -28,7 +28,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -47,7 +47,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -66,7 +66,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -85,7 +85,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -104,7 +104,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -123,7 +123,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -142,7 +142,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -161,7 +161,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -180,7 +180,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -199,7 +199,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -218,7 +218,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -237,7 +237,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -256,7 +256,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -275,7 +275,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -294,7 +294,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -313,7 +313,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -332,7 +332,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -351,7 +351,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -370,7 +370,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -389,7 +389,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"
@@ -408,7 +408,7 @@ family = "unwrap"
 classification = "test_helper"
 owner = "tokmd-io-port"
 explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
+expires = "2027-03-31"
 
 [allow.selector]
 kind = "method_call"

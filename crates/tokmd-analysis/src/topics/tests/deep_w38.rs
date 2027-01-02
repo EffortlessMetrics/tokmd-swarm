@@ -3,6 +3,7 @@
 //! Covers TF-IDF scoring, path tokenization, stopword filtering,
 //! TOP_K truncation, sort stability, and determinism.
 
+use anyhow::Context as _;
 use std::collections::BTreeSet;
 
 use crate::topics::build_topic_clouds;
@@ -53,16 +54,24 @@ fn score_zero_tf_produces_zero_score() {
 }
 
 #[test]
-fn single_module_idf_is_ln2_plus_one() {
-    // With module_count=1 and df=1: idf = ln((1+1)/(1+1)) + 1 = ln(1) + 1 = 1.0
+fn single_module_idf_is_ln2_plus_one() -> anyhow::Result<()> {
+    // The login term appears in one of three files, for IDF = ln(4/2) + 1.
     let rows = vec![
         make_row("crates/auth/login.rs", "crates/auth", "Rust", 50),
         make_row("crates/auth/token.rs", "crates/auth", "Rust", 50),
+        make_row("crates/auth/logout.rs", "crates/auth", "Rust", 50),
     ];
     let export = make_export(rows, vec![]);
     let topics = build_topic_clouds(&export);
-    // Only 1 module → idf=1.0, so score = tf * 1.0
     assert_eq!(topics.per_module.len(), 1);
+    let login = topics
+        .overall
+        .iter()
+        .find(|t| t.term == "login")
+        .context("login")?;
+    assert_eq!((login.tf, login.df), (50, 1));
+    assert!((login.score - 50.0 * (1.0 + 2.0_f64.ln())).abs() < 1e-10);
+    Ok(())
 }
 
 #[test]
@@ -88,7 +97,7 @@ fn two_modules_term_in_both_has_low_idf() {
 }
 
 #[test]
-fn rare_term_has_higher_score_than_common() {
+fn rare_term_has_higher_score_than_common() -> anyhow::Result<()> {
     // "unique" appears in 1 module, "common" in 3 → "unique" should score higher per occurrence
     let rows = vec![
         make_row("crates/auth/common_helper.rs", "crates/auth", "Rust", 50),
@@ -104,7 +113,10 @@ fn rare_term_has_higher_score_than_common() {
     let export = make_export(rows, vec![]);
     let topics = build_topic_clouds(&export);
 
-    let auth_cloud = topics.per_module.get("crates/auth").unwrap();
+    let auth_cloud = topics
+        .per_module
+        .get("crates/auth")
+        .context("expected crates/auth module topics")?;
     let unique_score = auth_cloud
         .iter()
         .find(|t| t.term == "unique")
@@ -118,6 +130,7 @@ fn rare_term_has_higher_score_than_common() {
         // "unique" (df=1) should have higher IDF-weighted score than "common" (df=3)
         assert!(u > c, "unique ({u}) should score higher than common ({c})");
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -265,7 +278,7 @@ fn module_roots_are_stopwords() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn per_module_truncated_to_at_most_8() {
+fn per_module_truncated_to_at_most_8() -> anyhow::Result<()> {
     // Create many unique file names in one module → many terms
     let mut rows = Vec::new();
     for i in 0..20 {
@@ -279,12 +292,16 @@ fn per_module_truncated_to_at_most_8() {
     let export = make_export(rows, vec![]);
     let topics = build_topic_clouds(&export);
 
-    let mod_a = topics.per_module.get("mod_a").unwrap();
+    let mod_a = topics
+        .per_module
+        .get("mod_a")
+        .context("expected mod_a module topics")?;
     assert!(
         mod_a.len() <= 8,
         "per-module should be truncated to TOP_K=8, got {}",
         mod_a.len()
     );
+    Ok(())
 }
 
 #[test]
@@ -309,7 +326,7 @@ fn overall_truncated_to_at_most_8() {
 }
 
 #[test]
-fn fewer_than_8_terms_not_padded() {
+fn fewer_than_8_terms_not_padded() -> anyhow::Result<()> {
     let rows = vec![
         make_row("mod_a/alpha.rs", "mod_a", "Rust", 50),
         make_row("mod_a/beta.rs", "mod_a", "Rust", 50),
@@ -317,9 +334,13 @@ fn fewer_than_8_terms_not_padded() {
     let export = make_export(rows, vec![]);
     let topics = build_topic_clouds(&export);
 
-    let mod_a = topics.per_module.get("mod_a").unwrap();
+    let mod_a = topics
+        .per_module
+        .get("mod_a")
+        .context("expected mod_a module topics")?;
     // Only 2 unique meaningful terms → should be <= 2
     assert!(mod_a.len() <= 8);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -327,7 +348,7 @@ fn fewer_than_8_terms_not_padded() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn ties_broken_by_term_name_ascending() {
+fn ties_broken_by_term_name_ascending() -> anyhow::Result<()> {
     // All terms have same tf and df → same score → sorted by name
     let rows = vec![
         make_row("mod_a/zebra.rs", "mod_a", "Rust", 50),
@@ -337,19 +358,23 @@ fn ties_broken_by_term_name_ascending() {
     let export = make_export(rows, vec![]);
     let topics = build_topic_clouds(&export);
 
-    let mod_a = topics.per_module.get("mod_a").unwrap();
-    // All have same tf and df (each appears once, df=1, module_count=1)
+    let mod_a = topics
+        .per_module
+        .get("mod_a")
+        .context("expected mod_a module topics")?;
+    // The three filenames have equal counts and each occurs in one file.
     // Verify alphabetical tiebreak
-    for i in 1..mod_a.len() {
-        if (mod_a[i - 1].score - mod_a[i].score).abs() < 1e-10 {
+    for [prev, next] in mod_a.array_windows() {
+        if (prev.score - next.score).abs() < 1e-10 {
             assert!(
-                mod_a[i - 1].term <= mod_a[i].term,
+                prev.term <= next.term,
                 "tie not broken by name: {} vs {}",
-                mod_a[i - 1].term,
-                mod_a[i].term
+                prev.term,
+                next.term
             );
         }
     }
+    Ok(())
 }
 
 #[test]
@@ -366,10 +391,11 @@ fn overall_sorted_by_score_desc() {
     let export = make_export(rows, vec![]);
     let topics = build_topic_clouds(&export);
 
-    for i in 1..topics.overall.len() {
+    for (offset, [prev, next]) in topics.overall.array_windows().enumerate() {
         assert!(
-            topics.overall[i - 1].score >= topics.overall[i].score,
-            "overall not sorted by score desc at index {i}"
+            prev.score >= next.score,
+            "overall not sorted by score desc at index {}",
+            offset + 1
         );
     }
 }
@@ -442,7 +468,7 @@ fn empty_export_empty_topics() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn weight_from_tokens_boosts_large_files() {
+fn weight_from_tokens_boosts_large_files() -> anyhow::Result<()> {
     // File with tokens=1000 should contribute more than tokens=1
     let rows = vec![
         make_row("mod_a/heavy.rs", "mod_a", "Rust", 1000),
@@ -451,13 +477,17 @@ fn weight_from_tokens_boosts_large_files() {
     let export = make_export(rows, vec![]);
     let topics = build_topic_clouds(&export);
 
-    let mod_a = topics.per_module.get("mod_a").unwrap();
+    let mod_a = topics
+        .per_module
+        .get("mod_a")
+        .context("expected mod_a module topics")?;
     let heavy_tf = mod_a.iter().find(|t| t.term == "heavy").map(|t| t.tf);
     let light_tf = mod_a.iter().find(|t| t.term == "light").map(|t| t.tf);
 
     if let (Some(h), Some(l)) = (heavy_tf, light_tf) {
         assert!(h > l, "heavy ({h}) should have higher tf than light ({l})");
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

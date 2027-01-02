@@ -2,6 +2,7 @@
 
 //! Integration tests for the `tokmd gate` command.
 
+use anyhow::Context;
 use assert_cmd::Command;
 use assert_cmd::cargo::cargo_bin_cmd;
 use predicates::prelude::*;
@@ -9,11 +10,19 @@ use std::fs;
 use tempfile::TempDir;
 
 fn tokmd() -> Command {
-    cargo_bin_cmd!("tokmd")
+    let mut cmd: Command = cargo_bin_cmd!("tokmd");
+    // Let each test select a file or exercise discovery within its fixture.
+    cmd.env_remove("TOKMD_CONFIG")
+        .env_remove("TOKMD_PROFILE")
+        .env_remove("TOKMD_PROGRESS_EVENTS")
+        .env("NO_COLOR", "1")
+        .env_remove("CLICOLOR_FORCE")
+        .env_remove("FORCE_COLOR");
+    cmd
 }
 
 /// Create a test receipt JSON file.
-fn create_test_receipt(dir: &TempDir) -> std::path::PathBuf {
+fn create_test_receipt(dir: &TempDir) -> anyhow::Result<std::path::PathBuf> {
     let receipt = serde_json::json!({
         "schema_version": 2,
         "derived": {
@@ -34,12 +43,12 @@ fn create_test_receipt(dir: &TempDir) -> std::path::PathBuf {
     });
 
     let path = dir.path().join("receipt.json");
-    fs::write(&path, serde_json::to_string_pretty(&receipt).unwrap()).unwrap();
-    path
+    fs::write(&path, serde_json::to_string_pretty(&receipt)?)?;
+    Ok(path)
 }
 
 /// Create a passing policy file.
-fn create_passing_policy(dir: &TempDir) -> std::path::PathBuf {
+fn create_passing_policy(dir: &TempDir) -> anyhow::Result<std::path::PathBuf> {
     let policy = r#"
 fail_fast = false
 
@@ -60,12 +69,12 @@ level = "error"
 "#;
 
     let path = dir.path().join("policy.toml");
-    fs::write(&path, policy).unwrap();
-    path
+    fs::write(&path, policy)?;
+    Ok(path)
 }
 
 /// Create a failing policy file.
-fn create_failing_policy(dir: &TempDir) -> std::path::PathBuf {
+fn create_failing_policy(dir: &TempDir) -> anyhow::Result<std::path::PathBuf> {
     let policy = r#"
 fail_fast = false
 
@@ -79,8 +88,8 @@ message = "Token budget exceeded"
 "#;
 
     let path = dir.path().join("policy.toml");
-    fs::write(&path, policy).unwrap();
-    path
+    fs::write(&path, policy)?;
+    Ok(path)
 }
 
 #[test]
@@ -98,72 +107,77 @@ fn test_gate_requires_policy() {
 }
 
 #[test]
-fn test_gate_passing_policy() {
+fn test_gate_passing_policy() -> anyhow::Result<()> {
     // Given: A receipt with 100000 tokens and a policy allowing up to 500000 tokens
     // When: User runs `tokmd gate receipt.json --policy policy.toml`
     // Then: Gate should pass and output should contain "PASSED"
-    let dir = TempDir::new().unwrap();
-    let receipt = create_test_receipt(&dir);
-    let policy = create_passing_policy(&dir);
+    let dir = TempDir::new()?;
+    let receipt = create_test_receipt(&dir)?;
+    let policy = create_passing_policy(&dir)?;
 
     tokmd()
         .args([
             "gate",
-            receipt.to_str().unwrap(),
+            receipt.to_str().context("expected a UTF-8 fixture path")?,
             "--policy",
-            policy.to_str().unwrap(),
+            policy.to_str().context("expected a UTF-8 fixture path")?,
         ])
         .assert()
         .success()
         .stdout(predicate::str::contains("PASSED"));
+
+    Ok(())
 }
 
 #[test]
-fn test_gate_failing_policy() {
+fn test_gate_failing_policy() -> anyhow::Result<()> {
     // Given: A receipt with 100000 tokens and a policy allowing only 1000 tokens
     // When: User runs `tokmd gate receipt.json --policy policy.toml`
     // Then: Gate should fail with exit code 1 and output should contain "FAILED"
-    let dir = TempDir::new().unwrap();
-    let receipt = create_test_receipt(&dir);
-    let policy = create_failing_policy(&dir);
+    let dir = TempDir::new()?;
+    let receipt = create_test_receipt(&dir)?;
+    let policy = create_failing_policy(&dir)?;
 
     tokmd()
         .args([
             "gate",
-            receipt.to_str().unwrap(),
+            receipt.to_str().context("expected a UTF-8 fixture path")?,
             "--policy",
-            policy.to_str().unwrap(),
+            policy.to_str().context("expected a UTF-8 fixture path")?,
         ])
         .assert()
         .code(1)
         .stdout(predicate::str::contains("FAILED"));
+
+    Ok(())
 }
 
 #[test]
-fn test_gate_json_output() {
+fn test_gate_json_output() -> anyhow::Result<()> {
     // Given: A receipt and a passing policy
     // When: User runs `tokmd gate receipt.json --policy policy.toml --format json`
     // Then: Output should be valid JSON with passed, policy.rule_results, total_errors, total_warnings
-    let dir = TempDir::new().unwrap();
-    let receipt = create_test_receipt(&dir);
-    let policy = create_passing_policy(&dir);
+    let dir = TempDir::new()?;
+    let receipt = create_test_receipt(&dir)?;
+    let policy = create_passing_policy(&dir)?;
 
     let output = tokmd()
         .args([
             "gate",
-            receipt.to_str().unwrap(),
+            receipt.to_str().context("expected a UTF-8 fixture path")?,
             "--policy",
-            policy.to_str().unwrap(),
+            policy.to_str().context("expected a UTF-8 fixture path")?,
             "--format",
             "json",
         ])
         .output()
-        .expect("Failed to execute command");
+        .context("Failed to execute command")?;
 
     assert!(output.status.success());
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).expect("Should be valid JSON");
+    let parsed: serde_json::Value =
+        serde_json::from_str(&stdout).context("Should be valid JSON")?;
 
     assert!(parsed.get("passed").is_some());
     // New structure has policy.rule_results instead of flat rule_results
@@ -171,35 +185,41 @@ fn test_gate_json_output() {
     assert!(parsed["policy"].get("rule_results").is_some());
     assert!(parsed.get("total_errors").is_some());
     assert!(parsed.get("total_warnings").is_some());
+
+    Ok(())
 }
 
 #[test]
-fn test_gate_invalid_policy_file() {
+fn test_gate_invalid_policy_file() -> anyhow::Result<()> {
     // Given: A receipt and a non-existent policy file path
     // When: User runs `tokmd gate receipt.json --policy nonexistent.toml`
     // Then: Command should fail
-    let dir = TempDir::new().unwrap();
-    let receipt = create_test_receipt(&dir);
+    let dir = TempDir::new()?;
+    let receipt = create_test_receipt(&dir)?;
     let policy_path = dir.path().join("nonexistent.toml");
 
     tokmd()
         .args([
             "gate",
-            receipt.to_str().unwrap(),
+            receipt.to_str().context("expected a UTF-8 fixture path")?,
             "--policy",
-            policy_path.to_str().unwrap(),
+            policy_path
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
         ])
         .assert()
         .failure();
+
+    Ok(())
 }
 
 #[test]
-fn test_gate_operators() {
+fn test_gate_operators() -> anyhow::Result<()> {
     // Given: A receipt and a policy testing various operators (gt, lt, eq, exists, in)
     // When: User runs `tokmd gate receipt.json --policy operators.toml`
     // Then: Gate should pass and output should contain "PASSED"
-    let dir = TempDir::new().unwrap();
-    let receipt = create_test_receipt(&dir);
+    let dir = TempDir::new()?;
+    let receipt = create_test_receipt(&dir)?;
 
     // Test various operators
     let policy = r#"
@@ -241,27 +261,31 @@ level = "error"
 "#;
 
     let policy_path = dir.path().join("operators.toml");
-    fs::write(&policy_path, policy).unwrap();
+    fs::write(&policy_path, policy)?;
 
     tokmd()
         .args([
             "gate",
-            receipt.to_str().unwrap(),
+            receipt.to_str().context("expected a UTF-8 fixture path")?,
             "--policy",
-            policy_path.to_str().unwrap(),
+            policy_path
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
         ])
         .assert()
         .success()
         .stdout(predicate::str::contains("PASSED"));
+
+    Ok(())
 }
 
 #[test]
-fn test_gate_warn_level() {
+fn test_gate_warn_level() -> anyhow::Result<()> {
     // Given: A receipt and a policy with only warn-level rules that fail
     // When: User runs `tokmd gate receipt.json --policy warn.toml --format json`
     // Then: Gate should pass (exit 0) because warnings don't fail the gate
-    let dir = TempDir::new().unwrap();
-    let receipt = create_test_receipt(&dir);
+    let dir = TempDir::new()?;
+    let receipt = create_test_receipt(&dir)?;
 
     // Policy with only warn-level rules that fail
     let policy = r#"
@@ -275,39 +299,43 @@ message = "Token count high"
 "#;
 
     let policy_path = dir.path().join("warn.toml");
-    fs::write(&policy_path, policy).unwrap();
+    fs::write(&policy_path, policy)?;
 
     // Should pass (exit 0) because warnings don't fail the gate
     let output = tokmd()
         .args([
             "gate",
-            receipt.to_str().unwrap(),
+            receipt.to_str().context("expected a UTF-8 fixture path")?,
             "--policy",
-            policy_path.to_str().unwrap(),
+            policy_path
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
             "--format",
             "json",
         ])
         .output()
-        .expect("Failed to execute command");
+        .context("Failed to execute command")?;
 
     assert!(output.status.success(), "Warnings should not cause failure");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&stdout)?;
 
     assert_eq!(parsed["passed"], true);
     // New structure uses total_warnings and total_errors
     assert_eq!(parsed["total_warnings"], 1);
     assert_eq!(parsed["total_errors"], 0);
+
+    Ok(())
 }
 
 #[test]
-fn test_gate_negate() {
+fn test_gate_negate() -> anyhow::Result<()> {
     // Given: A receipt without a "/secrets" field and a policy checking it should not exist
     // When: User runs `tokmd gate receipt.json --policy negate.toml`
     // Then: Gate should pass because negate=true inverts the exists check
-    let dir = TempDir::new().unwrap();
-    let receipt = create_test_receipt(&dir);
+    let dir = TempDir::new()?;
+    let receipt = create_test_receipt(&dir)?;
 
     // Test negate - "secrets" should NOT exist
     let policy = r#"
@@ -320,17 +348,21 @@ level = "error"
 "#;
 
     let policy_path = dir.path().join("negate.toml");
-    fs::write(&policy_path, policy).unwrap();
+    fs::write(&policy_path, policy)?;
 
     tokmd()
         .args([
             "gate",
-            receipt.to_str().unwrap(),
+            receipt.to_str().context("expected a UTF-8 fixture path")?,
             "--policy",
-            policy_path.to_str().unwrap(),
+            policy_path
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
         ])
         .assert()
         .success();
+
+    Ok(())
 }
 
 // =============================================================================
@@ -338,7 +370,7 @@ level = "error"
 // =============================================================================
 
 /// Create a baseline JSON file for ratchet tests.
-fn create_test_baseline(dir: &TempDir) -> std::path::PathBuf {
+fn create_test_baseline(dir: &TempDir) -> anyhow::Result<std::path::PathBuf> {
     let baseline = serde_json::json!({
         "baseline_version": 1,
         "generated_at": "1700000000:000000000",
@@ -370,12 +402,12 @@ fn create_test_baseline(dir: &TempDir) -> std::path::PathBuf {
     });
 
     let path = dir.path().join("baseline.json");
-    fs::write(&path, serde_json::to_string_pretty(&baseline).unwrap()).unwrap();
-    path
+    fs::write(&path, serde_json::to_string_pretty(&baseline)?)?;
+    Ok(path)
 }
 
 /// Create a current receipt for ratchet tests (slight increase from baseline).
-fn create_current_receipt_slight_increase(dir: &TempDir) -> std::path::PathBuf {
+fn create_current_receipt_slight_increase(dir: &TempDir) -> anyhow::Result<std::path::PathBuf> {
     let receipt = serde_json::json!({
         "schema_version": 4,
         "complexity": {
@@ -400,12 +432,12 @@ fn create_current_receipt_slight_increase(dir: &TempDir) -> std::path::PathBuf {
     });
 
     let path = dir.path().join("current.json");
-    fs::write(&path, serde_json::to_string_pretty(&receipt).unwrap()).unwrap();
-    path
+    fs::write(&path, serde_json::to_string_pretty(&receipt)?)?;
+    Ok(path)
 }
 
 /// Create a current receipt for ratchet tests (significant increase from baseline).
-fn create_current_receipt_large_increase(dir: &TempDir) -> std::path::PathBuf {
+fn create_current_receipt_large_increase(dir: &TempDir) -> anyhow::Result<std::path::PathBuf> {
     let receipt = serde_json::json!({
         "schema_version": 4,
         "complexity": {
@@ -430,12 +462,12 @@ fn create_current_receipt_large_increase(dir: &TempDir) -> std::path::PathBuf {
     });
 
     let path = dir.path().join("current.json");
-    fs::write(&path, serde_json::to_string_pretty(&receipt).unwrap()).unwrap();
-    path
+    fs::write(&path, serde_json::to_string_pretty(&receipt)?)?;
+    Ok(path)
 }
 
 /// Create a ratchet config file.
-fn create_ratchet_config(dir: &TempDir) -> std::path::PathBuf {
+fn create_ratchet_config(dir: &TempDir) -> anyhow::Result<std::path::PathBuf> {
     let config = r#"
 fail_fast = false
 allow_missing_baseline = false
@@ -455,33 +487,35 @@ level = "error"
 "#;
 
     let path = dir.path().join("ratchet.toml");
-    fs::write(&path, config).unwrap();
-    path
+    fs::write(&path, config)?;
+    Ok(path)
 }
 
 #[test]
-fn test_gate_ratchet_passing() {
+fn test_gate_ratchet_passing() -> anyhow::Result<()> {
     // Given: A baseline and current receipt with slight complexity increase (under 10% threshold)
     // When: User runs `tokmd gate current.json --baseline baseline.json --ratchet-config ratchet.toml`
     // Then: Gate should pass and output should contain "PASSED" and "Ratchet Rules"
-    let dir = TempDir::new().unwrap();
-    let baseline = create_test_baseline(&dir);
-    let current = create_current_receipt_slight_increase(&dir);
-    let ratchet = create_ratchet_config(&dir);
+    let dir = TempDir::new()?;
+    let baseline = create_test_baseline(&dir)?;
+    let current = create_current_receipt_slight_increase(&dir)?;
+    let ratchet = create_ratchet_config(&dir)?;
 
     tokmd()
         .args([
             "gate",
-            current.to_str().unwrap(),
+            current.to_str().context("expected a UTF-8 fixture path")?,
             "--baseline",
-            baseline.to_str().unwrap(),
+            baseline.to_str().context("expected a UTF-8 fixture path")?,
             "--ratchet-config",
-            ratchet.to_str().unwrap(),
+            ratchet.to_str().context("expected a UTF-8 fixture path")?,
         ])
         .assert()
         .success()
         .stdout(predicate::str::contains("PASSED"))
         .stdout(predicate::str::contains("Ratchet Rules"));
+
+    Ok(())
 }
 
 #[test]
@@ -516,9 +550,9 @@ fn documented_ratchet_file_is_enforced() -> anyhow::Result<()> {
 #[test]
 fn test_gate_ratchet_only_passes_without_policy() -> anyhow::Result<()> {
     let dir = TempDir::new()?;
-    let baseline = create_test_baseline(&dir);
-    let current = create_current_receipt_slight_increase(&dir);
-    let ratchet = create_ratchet_config(&dir);
+    let baseline = create_test_baseline(&dir)?;
+    let current = create_current_receipt_slight_increase(&dir)?;
+    let ratchet = create_ratchet_config(&dir)?;
 
     let output = tokmd()
         .args([
@@ -551,99 +585,106 @@ fn test_gate_ratchet_only_passes_without_policy() -> anyhow::Result<()> {
 }
 
 #[test]
-fn test_gate_ratchet_failing_percentage() {
+fn test_gate_ratchet_failing_percentage() -> anyhow::Result<()> {
     // Given: A baseline and current receipt with large complexity increase (over 10% threshold)
     // When: User runs `tokmd gate current.json --baseline baseline.json --ratchet-config ratchet.toml`
     // Then: Gate should fail with exit code 1 and output should contain "FAILED" and "exceeds"
-    let dir = TempDir::new().unwrap();
-    let baseline = create_test_baseline(&dir);
-    let current = create_current_receipt_large_increase(&dir);
-    let ratchet = create_ratchet_config(&dir);
+    let dir = TempDir::new()?;
+    let baseline = create_test_baseline(&dir)?;
+    let current = create_current_receipt_large_increase(&dir)?;
+    let ratchet = create_ratchet_config(&dir)?;
 
     tokmd()
         .args([
             "gate",
-            current.to_str().unwrap(),
+            current.to_str().context("expected a UTF-8 fixture path")?,
             "--baseline",
-            baseline.to_str().unwrap(),
+            baseline.to_str().context("expected a UTF-8 fixture path")?,
             "--ratchet-config",
-            ratchet.to_str().unwrap(),
+            ratchet.to_str().context("expected a UTF-8 fixture path")?,
         ])
         .assert()
         .code(1)
         .stdout(predicate::str::contains("FAILED"))
         .stdout(predicate::str::contains("exceeds"));
+
+    Ok(())
 }
 
 #[test]
-fn test_gate_ratchet_failing_max_value() {
+fn test_gate_ratchet_failing_max_value() -> anyhow::Result<()> {
     // Given: A baseline and current receipt where max_cyclomatic exceeds the max_value ceiling
     // When: User runs `tokmd gate current.json --baseline baseline.json --ratchet-config ratchet.toml`
     // Then: Gate should fail with exit code 1 and output should contain "exceeds maximum"
-    let dir = TempDir::new().unwrap();
-    let baseline = create_test_baseline(&dir);
-    let current = create_current_receipt_large_increase(&dir);
-    let ratchet = create_ratchet_config(&dir);
+    let dir = TempDir::new()?;
+    let baseline = create_test_baseline(&dir)?;
+    let current = create_current_receipt_large_increase(&dir)?;
+    let ratchet = create_ratchet_config(&dir)?;
 
     // Current has max_cyclomatic = 35, which exceeds the max_value = 30 ceiling
     tokmd()
         .args([
             "gate",
-            current.to_str().unwrap(),
+            current.to_str().context("expected a UTF-8 fixture path")?,
             "--baseline",
-            baseline.to_str().unwrap(),
+            baseline.to_str().context("expected a UTF-8 fixture path")?,
             "--ratchet-config",
-            ratchet.to_str().unwrap(),
+            ratchet.to_str().context("expected a UTF-8 fixture path")?,
         ])
         .assert()
         .code(1)
         .stdout(predicate::str::contains("exceeds maximum"));
+
+    Ok(())
 }
 
 #[test]
-fn test_gate_ratchet_json_output() {
+fn test_gate_ratchet_json_output() -> anyhow::Result<()> {
     // Given: A baseline and current receipt with slight complexity increase
     // When: User runs `tokmd gate current.json --baseline baseline.json --ratchet-config ratchet.toml --format json`
     // Then: Output should be valid JSON with passed, ratchet.ratchet_results, total_errors, total_warnings
-    let dir = TempDir::new().unwrap();
-    let baseline = create_test_baseline(&dir);
-    let current = create_current_receipt_slight_increase(&dir);
-    let ratchet = create_ratchet_config(&dir);
+    let dir = TempDir::new()?;
+    let baseline = create_test_baseline(&dir)?;
+    let current = create_current_receipt_slight_increase(&dir)?;
+    let ratchet = create_ratchet_config(&dir)?;
 
     let output = tokmd()
         .args([
             "gate",
-            current.to_str().unwrap(),
+            current.to_str().context("expected a UTF-8 fixture path")?,
             "--baseline",
-            baseline.to_str().unwrap(),
+            baseline.to_str().context("expected a UTF-8 fixture path")?,
             "--ratchet-config",
-            ratchet.to_str().unwrap(),
+            ratchet.to_str().context("expected a UTF-8 fixture path")?,
             "--format",
             "json",
         ])
         .output()
-        .expect("Failed to execute command");
+        .context("Failed to execute command")?;
 
     assert!(output.status.success());
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).expect("Should be valid JSON");
+    let parsed: serde_json::Value =
+        serde_json::from_str(&stdout).context("Should be valid JSON")?;
 
     assert!(parsed.get("passed").is_some());
     assert!(parsed.get("ratchet").is_some());
     assert!(parsed["ratchet"].get("ratchet_results").is_some());
     assert!(parsed.get("total_errors").is_some());
     assert!(parsed.get("total_warnings").is_some());
+
+    Ok(())
 }
 
 #[test]
-fn test_gate_ratchet_warn_level() {
+fn test_gate_ratchet_warn_level() -> anyhow::Result<()> {
     // Given: A baseline and current receipt with large complexity increase and a warn-level ratchet rule
     // When: User runs `tokmd gate current.json --baseline baseline.json --ratchet-config ratchet_warn.toml --format json`
     // Then: Gate should pass (exit 0) because warnings don't fail the gate
-    let dir = TempDir::new().unwrap();
-    let baseline = create_test_baseline(&dir);
-    let current = create_current_receipt_large_increase(&dir);
+    let dir = TempDir::new()?;
+    let baseline = create_test_baseline(&dir)?;
+    let current = create_current_receipt_large_increase(&dir)?;
 
     // Ratchet config with warn level
     let config = r#"
@@ -655,61 +696,67 @@ level = "warn"
 "#;
 
     let ratchet_path = dir.path().join("ratchet_warn.toml");
-    fs::write(&ratchet_path, config).unwrap();
+    fs::write(&ratchet_path, config)?;
 
     // Should pass (exit 0) because warnings don't fail the gate
     let output = tokmd()
         .args([
             "gate",
-            current.to_str().unwrap(),
+            current.to_str().context("expected a UTF-8 fixture path")?,
             "--baseline",
-            baseline.to_str().unwrap(),
+            baseline.to_str().context("expected a UTF-8 fixture path")?,
             "--ratchet-config",
-            ratchet_path.to_str().unwrap(),
+            ratchet_path
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
             "--format",
             "json",
         ])
         .output()
-        .expect("Failed to execute command");
+        .context("Failed to execute command")?;
 
     assert!(output.status.success(), "Warnings should not cause failure");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&stdout)?;
 
     assert_eq!(parsed["passed"], true);
     assert_eq!(parsed["total_warnings"], 1);
     assert_eq!(parsed["total_errors"], 0);
+
+    Ok(())
 }
 
 #[test]
-fn test_gate_combined_policy_and_ratchet() {
+fn test_gate_combined_policy_and_ratchet() -> anyhow::Result<()> {
     // Given: A baseline, current receipt, passing policy, and passing ratchet config
     // When: User runs `tokmd gate current.json --policy policy.toml --baseline baseline.json --ratchet-config ratchet.toml`
     // Then: Gate should pass and output should contain both "Policy Rules" and "Ratchet Rules"
-    let dir = TempDir::new().unwrap();
-    let baseline = create_test_baseline(&dir);
-    let current = create_current_receipt_slight_increase(&dir);
-    let policy = create_passing_policy(&dir);
-    let ratchet = create_ratchet_config(&dir);
+    let dir = TempDir::new()?;
+    let baseline = create_test_baseline(&dir)?;
+    let current = create_current_receipt_slight_increase(&dir)?;
+    let policy = create_passing_policy(&dir)?;
+    let ratchet = create_ratchet_config(&dir)?;
 
     // Both policy and ratchet should pass
     tokmd()
         .args([
             "gate",
-            current.to_str().unwrap(),
+            current.to_str().context("expected a UTF-8 fixture path")?,
             "--policy",
-            policy.to_str().unwrap(),
+            policy.to_str().context("expected a UTF-8 fixture path")?,
             "--baseline",
-            baseline.to_str().unwrap(),
+            baseline.to_str().context("expected a UTF-8 fixture path")?,
             "--ratchet-config",
-            ratchet.to_str().unwrap(),
+            ratchet.to_str().context("expected a UTF-8 fixture path")?,
         ])
         .assert()
         .success()
         .stdout(predicate::str::contains("PASSED"))
         .stdout(predicate::str::contains("Policy Rules"))
         .stdout(predicate::str::contains("Ratchet Rules"));
+
+    Ok(())
 }
 
 fn assert_selected_policy_error_with_passing_ratchet(
@@ -717,9 +764,9 @@ fn assert_selected_policy_error_with_passing_ratchet(
     expected_detail: &str,
 ) -> anyhow::Result<()> {
     let dir = TempDir::new()?;
-    let baseline = create_test_baseline(&dir);
-    let current = create_current_receipt_slight_increase(&dir);
-    let ratchet = create_ratchet_config(&dir);
+    let baseline = create_test_baseline(&dir)?;
+    let current = create_current_receipt_slight_increase(&dir)?;
+    let ratchet = create_ratchet_config(&dir)?;
 
     tokmd()
         .args([
@@ -781,8 +828,8 @@ value = 500000
 #[test]
 fn test_gate_configured_policy_is_relative_to_discovered_config() -> anyhow::Result<()> {
     let dir = TempDir::new()?;
-    let receipt = create_test_receipt(&dir);
-    create_passing_policy(&dir);
+    let receipt = create_test_receipt(&dir)?;
+    create_passing_policy(&dir)?;
     fs::write(
         dir.path().join("tokmd.toml"),
         "[gate]\npolicy = \"policy.toml\"\n",
@@ -803,8 +850,8 @@ fn test_gate_configured_policy_is_relative_to_discovered_config() -> anyhow::Res
 #[test]
 fn test_gate_selected_ratchet_is_not_masked_without_baseline() -> anyhow::Result<()> {
     let dir = TempDir::new()?;
-    let current = create_current_receipt_slight_increase(&dir);
-    let policy = create_passing_policy(&dir);
+    let current = create_current_receipt_slight_increase(&dir)?;
+    let policy = create_passing_policy(&dir)?;
     let ratchet = dir.path().join("missing-ratchet.toml");
 
     tokmd()
@@ -827,27 +874,29 @@ fn test_gate_selected_ratchet_is_not_masked_without_baseline() -> anyhow::Result
 }
 
 #[test]
-fn test_gate_ratchet_no_baseline() {
+fn test_gate_ratchet_no_baseline() -> anyhow::Result<()> {
     // Given: A current receipt and a ratchet config but no baseline
     // When: User runs `tokmd gate current.json --ratchet-config ratchet.toml`
     // Then: Command should fail with error about missing policy or ratchet rules
-    let dir = TempDir::new().unwrap();
-    let current = create_current_receipt_slight_increase(&dir);
-    let ratchet = create_ratchet_config(&dir);
+    let dir = TempDir::new()?;
+    let current = create_current_receipt_slight_increase(&dir)?;
+    let ratchet = create_ratchet_config(&dir)?;
 
     // Ratchet without baseline should error
     tokmd()
         .args([
             "gate",
-            current.to_str().unwrap(),
+            current.to_str().context("expected a UTF-8 fixture path")?,
             "--ratchet-config",
-            ratchet.to_str().unwrap(),
+            ratchet.to_str().context("expected a UTF-8 fixture path")?,
         ])
         .assert()
         .failure()
         .stderr(predicate::str::contains(
             "Ratchet rules require a baseline receipt",
         ));
+
+    Ok(())
 }
 
 // Configured baselines must use the same path provenance as configured policies.

@@ -153,9 +153,10 @@ fn given_cockpit_receipt_then_all_required_fields_accessible() {
 // =============================================================================
 
 #[test]
-fn given_cockpit_receipt_when_serialized_then_json_has_required_envelope_fields() {
+fn given_cockpit_receipt_when_serialized_then_json_has_required_envelope_fields()
+-> serde_json::Result<()> {
     let receipt = sample_cockpit_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
+    let json: Value = serde_json::to_value(receipt)?;
 
     assert_eq!(json["schema_version"], COCKPIT_SCHEMA_VERSION);
     assert!(json["generated_at_ms"].is_number());
@@ -169,17 +170,19 @@ fn given_cockpit_receipt_when_serialized_then_json_has_required_envelope_fields(
     assert!(json["contracts"].is_object());
     assert!(json["evidence"].is_object());
     assert!(json["review_plan"].is_array());
+    Ok(())
 }
 
 #[test]
-fn given_cockpit_receipt_when_trend_is_none_then_omitted_from_json() {
+fn given_cockpit_receipt_when_trend_is_none_then_omitted_from_json() -> serde_json::Result<()> {
     let receipt = sample_cockpit_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
+    let json = serde_json::to_string(&receipt)?;
     assert!(!json.contains("\"trend\""));
+    Ok(())
 }
 
 #[test]
-fn given_cockpit_receipt_with_trend_then_trend_in_json() {
+fn given_cockpit_receipt_with_trend_then_trend_in_json() -> serde_json::Result<()> {
     let mut receipt = sample_cockpit_receipt();
     receipt.trend = Some(TrendComparison {
         baseline_available: true,
@@ -196,10 +199,11 @@ fn given_cockpit_receipt_with_trend_then_trend_in_json() {
         complexity: None,
     });
 
-    let json: Value = serde_json::to_value(receipt).unwrap();
+    let json: Value = serde_json::to_value(receipt)?;
     assert!(json["trend"].is_object());
     assert_eq!(json["trend"]["baseline_available"], true);
     assert_eq!(json["trend"]["health"]["direction"], "improving");
+    Ok(())
 }
 
 // =============================================================================
@@ -207,10 +211,10 @@ fn given_cockpit_receipt_with_trend_then_trend_in_json() {
 // =============================================================================
 
 #[test]
-fn given_cockpit_receipt_when_roundtripped_then_data_preserved() {
+fn given_cockpit_receipt_when_roundtripped_then_data_preserved() -> serde_json::Result<()> {
     let receipt = sample_cockpit_receipt();
-    let json_str = serde_json::to_string(&receipt).unwrap();
-    let back: CockpitReceipt = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&receipt)?;
+    let back: CockpitReceipt = serde_json::from_str(&json_str)?;
 
     assert_eq!(back.schema_version, receipt.schema_version);
     assert_eq!(back.mode, receipt.mode);
@@ -225,6 +229,7 @@ fn given_cockpit_receipt_when_roundtripped_then_data_preserved() {
         receipt.evidence.overall_status
     );
     assert_eq!(back.review_plan.len(), receipt.review_plan.len());
+    Ok(())
 }
 
 // =============================================================================
@@ -232,11 +237,12 @@ fn given_cockpit_receipt_when_roundtripped_then_data_preserved() {
 // =============================================================================
 
 #[test]
-fn given_cockpit_receipt_when_serialized_twice_then_output_identical() {
+fn given_cockpit_receipt_when_serialized_twice_then_output_identical() -> serde_json::Result<()> {
     let receipt = sample_cockpit_receipt();
-    let json1 = serde_json::to_string_pretty(&receipt).unwrap();
-    let json2 = serde_json::to_string_pretty(&receipt).unwrap();
+    let json1 = serde_json::to_string_pretty(&receipt)?;
+    let json2 = serde_json::to_string_pretty(&receipt)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // =============================================================================
@@ -272,7 +278,7 @@ fn given_change_surface_with_more_deletions_then_net_lines_negative() {
 }
 
 #[test]
-fn given_change_surface_when_serialized_then_all_fields_present() {
+fn given_change_surface_when_serialized_then_all_fields_present() -> serde_json::Result<()> {
     let cs = ChangeSurface {
         commits: 2,
         files_changed: 4,
@@ -282,7 +288,7 @@ fn given_change_surface_when_serialized_then_all_fields_present() {
         churn_velocity: 65.0,
         change_concentration: 0.5,
     };
-    let json: Value = serde_json::to_value(cs).unwrap();
+    let json: Value = serde_json::to_value(cs)?;
     assert!(json["commits"].is_number());
     assert!(json["files_changed"].is_number());
     assert!(json["insertions"].is_number());
@@ -290,6 +296,7 @@ fn given_change_surface_when_serialized_then_all_fields_present() {
     assert!(json["net_lines"].is_number());
     assert!(json["churn_velocity"].is_number());
     assert!(json["change_concentration"].is_number());
+    Ok(())
 }
 
 // =============================================================================
@@ -330,9 +337,9 @@ fn given_mutation_gate_with_survivors_then_survivors_accessible() {
 }
 
 #[test]
-fn given_mutation_gate_when_serialized_then_meta_fields_flattened() {
+fn given_mutation_gate_when_serialized_then_meta_fields_flattened() -> serde_json::Result<()> {
     let gate = sample_mutation_gate(GateStatus::Pass);
-    let json: Value = serde_json::to_value(gate).unwrap();
+    let json: Value = serde_json::to_value(gate)?;
 
     // GateMeta is flattened, so status/source/commit_match appear at top level
     assert_eq!(json["status"], "pass");
@@ -341,6 +348,7 @@ fn given_mutation_gate_when_serialized_then_meta_fields_flattened() {
     assert!(json["scope"].is_object());
     assert!(json["survivors"].is_array());
     assert!(json["killed"].is_number());
+    Ok(())
 }
 
 #[test]
@@ -363,7 +371,7 @@ fn given_diff_coverage_gate_then_coverage_pct_accessible() {
 }
 
 #[test]
-fn given_diff_coverage_gate_when_roundtripped_then_preserved() {
+fn given_diff_coverage_gate_when_roundtripped_then_preserved() -> serde_json::Result<()> {
     let gate = DiffCoverageGate {
         meta: sample_gate_meta(GateStatus::Pass),
         lines_added: 50,
@@ -371,10 +379,11 @@ fn given_diff_coverage_gate_when_roundtripped_then_preserved() {
         coverage_pct: 100.0,
         uncovered_hunks: vec![],
     };
-    let json_str = serde_json::to_string(&gate).unwrap();
-    let back: DiffCoverageGate = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&gate)?;
+    let back: DiffCoverageGate = serde_json::from_str(&json_str)?;
     assert_eq!(back.coverage_pct, 100.0);
     assert_eq!(back.lines_added, 50);
+    Ok(())
 }
 
 #[test]
@@ -435,7 +444,8 @@ fn given_complexity_gate_with_high_files_then_threshold_exceeded() {
 }
 
 #[test]
-fn given_contract_diff_gate_with_semver_break_then_failures_nonzero() {
+fn given_contract_diff_gate_with_semver_break_then_failures_nonzero()
+-> Result<(), Box<dyn std::error::Error>> {
     let gate = ContractDiffGate {
         meta: sample_gate_meta(GateStatus::Fail),
         semver: Some(SemverSubGate {
@@ -458,8 +468,19 @@ fn given_contract_diff_gate_with_semver_break_then_failures_nonzero() {
     };
 
     assert_eq!(gate.failures, 1);
-    assert_eq!(gate.semver.as_ref().unwrap().status, GateStatus::Fail);
-    assert_eq!(gate.semver.as_ref().unwrap().breaking_changes.len(), 1);
+    assert_eq!(
+        gate.semver.as_ref().ok_or("missing semver")?.status,
+        GateStatus::Fail
+    );
+    assert_eq!(
+        gate.semver
+            .as_ref()
+            .ok_or("missing semver")?
+            .breaking_changes
+            .len(),
+        1
+    );
+    Ok(())
 }
 
 // =============================================================================
@@ -467,7 +488,7 @@ fn given_contract_diff_gate_with_semver_break_then_failures_nonzero() {
 // =============================================================================
 
 #[test]
-fn given_evidence_with_all_gates_when_serialized_then_all_present() {
+fn given_evidence_with_all_gates_when_serialized_then_all_present() -> serde_json::Result<()> {
     let evidence = Evidence {
         overall_status: GateStatus::Warn,
         mutation: sample_mutation_gate(GateStatus::Pass),
@@ -508,25 +529,27 @@ fn given_evidence_with_all_gates_when_serialized_then_all_present() {
         }),
     };
 
-    let json: Value = serde_json::to_value(evidence).unwrap();
+    let json: Value = serde_json::to_value(evidence)?;
     assert!(json["mutation"].is_object());
     assert!(json["diff_coverage"].is_object());
     assert!(json["contracts"].is_object());
     assert!(json["supply_chain"].is_object());
     assert!(json["determinism"].is_object());
     assert!(json["complexity"].is_object());
+    Ok(())
 }
 
 #[test]
-fn given_evidence_without_optional_gates_then_omitted_from_json() {
+fn given_evidence_without_optional_gates_then_omitted_from_json() -> serde_json::Result<()> {
     let evidence = sample_evidence(GateStatus::Pass);
-    let json = serde_json::to_string(&evidence).unwrap();
+    let json = serde_json::to_string(&evidence)?;
 
     assert!(!json.contains("\"diff_coverage\""));
     assert!(!json.contains("\"contracts\""));
     assert!(!json.contains("\"supply_chain\""));
     assert!(!json.contains("\"determinism\""));
     assert!(!json.contains("\"complexity\""));
+    Ok(())
 }
 
 // =============================================================================
@@ -642,7 +665,7 @@ fn given_review_items_when_sorted_by_priority_then_lowest_first() {
 }
 
 #[test]
-fn given_review_item_with_optional_fields_omitted_then_json_clean() {
+fn given_review_item_with_optional_fields_omitted_then_json_clean() -> serde_json::Result<()> {
     let item = ReviewItem {
         path: "x.rs".to_string(),
         reason: "test".to_string(),
@@ -650,9 +673,10 @@ fn given_review_item_with_optional_fields_omitted_then_json_clean() {
         complexity: None,
         lines_changed: None,
     };
-    let json = serde_json::to_string(&item).unwrap();
+    let json = serde_json::to_string(&item)?;
     assert!(!json.contains("\"complexity\""));
     assert!(!json.contains("\"lines_changed\""));
+    Ok(())
 }
 
 // =============================================================================
@@ -696,7 +720,7 @@ fn given_trend_metric_degrading_then_negative_delta() {
 }
 
 #[test]
-fn given_trend_indicator_with_complexity_deltas_then_roundtrip() {
+fn given_trend_indicator_with_complexity_deltas_then_roundtrip() -> serde_json::Result<()> {
     let indicator = TrendIndicator {
         direction: TrendDirection::Stable,
         summary: "No significant changes".to_string(),
@@ -706,11 +730,12 @@ fn given_trend_indicator_with_complexity_deltas_then_roundtrip() {
         avg_cognitive_delta: Some(-0.05),
     };
 
-    let json_str = serde_json::to_string(&indicator).unwrap();
-    let back: TrendIndicator = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&indicator)?;
+    let back: TrendIndicator = serde_json::from_str(&json_str)?;
     assert_eq!(back.direction, TrendDirection::Stable);
     assert_eq!(back.files_increased, 2);
     assert!(back.avg_cyclomatic_delta.is_some());
+    Ok(())
 }
 
 // =============================================================================
@@ -772,10 +797,11 @@ fn snapshot_change_surface() {
 // =============================================================================
 
 #[test]
-fn given_cockpit_receipt_then_json_has_no_null_required_fields() {
+fn given_cockpit_receipt_then_json_has_no_null_required_fields()
+-> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_cockpit_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
-    let obj = json.as_object().unwrap();
+    let json: Value = serde_json::to_value(receipt)?;
+    let obj = json.as_object().ok_or("expected a JSON object")?;
 
     for (key, value) in obj {
         assert!(
@@ -783,6 +809,7 @@ fn given_cockpit_receipt_then_json_has_no_null_required_fields() {
             "CockpitReceipt field '{key}' should not be null"
         );
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -790,7 +817,7 @@ fn given_cockpit_receipt_then_json_has_no_null_required_fields() {
 // =============================================================================
 
 #[test]
-fn given_risk_levels_then_display_matches_serde() {
+fn given_risk_levels_then_display_matches_serde() -> serde_json::Result<()> {
     let cases = [
         (RiskLevel::Low, "low"),
         (RiskLevel::Medium, "medium"),
@@ -799,9 +826,10 @@ fn given_risk_levels_then_display_matches_serde() {
     ];
     for (level, expected) in &cases {
         assert_eq!(level.to_string(), *expected);
-        let json = serde_json::to_string(level).unwrap();
+        let json = serde_json::to_string(level)?;
         assert_eq!(json, format!("\"{}\"", expected));
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -809,18 +837,19 @@ fn given_risk_levels_then_display_matches_serde() {
 // =============================================================================
 
 #[test]
-fn given_contracts_with_breaking_changes_then_indicators_nonzero() {
+fn given_contracts_with_breaking_changes_then_indicators_nonzero() -> serde_json::Result<()> {
     let contracts = Contracts {
         api_changed: true,
         cli_changed: true,
         schema_changed: false,
         breaking_indicators: 2,
     };
-    let json: Value = serde_json::to_value(contracts).unwrap();
+    let json: Value = serde_json::to_value(contracts)?;
     assert_eq!(json["api_changed"], true);
     assert_eq!(json["cli_changed"], true);
     assert_eq!(json["schema_changed"], false);
     assert_eq!(json["breaking_indicators"], 2);
+    Ok(())
 }
 
 // =============================================================================
@@ -828,7 +857,7 @@ fn given_contracts_with_breaking_changes_then_indicators_nonzero() {
 // =============================================================================
 
 #[test]
-fn given_gate_meta_without_evidence_commit_then_omitted_from_json() {
+fn given_gate_meta_without_evidence_commit_then_omitted_from_json() -> serde_json::Result<()> {
     let meta = GateMeta {
         status: GateStatus::Skipped,
         source: EvidenceSource::Cached,
@@ -843,7 +872,8 @@ fn given_gate_meta_without_evidence_commit_then_omitted_from_json() {
         evidence_commit: None,
         evidence_generated_at_ms: None,
     };
-    let json = serde_json::to_string(&meta).unwrap();
+    let json = serde_json::to_string(&meta)?;
     assert!(!json.contains("\"evidence_commit\""));
     assert!(!json.contains("\"evidence_generated_at_ms\""));
+    Ok(())
 }

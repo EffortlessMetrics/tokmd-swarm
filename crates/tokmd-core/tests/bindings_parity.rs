@@ -9,6 +9,7 @@
 //!   4. The `version` mode returns valid version info.
 //!   5. Arbitrary JSON never causes a panic inside `run_json` (property test).
 
+use anyhow::Context as _;
 use std::fs;
 use std::path::Path;
 
@@ -22,35 +23,36 @@ use tokmd_core::{export_workflow, lang_workflow, module_workflow};
 // Helpers
 // ============================================================================
 
-fn parse_envelope(json: &str) -> Value {
-    let v: Value = serde_json::from_str(json).expect("run_json must return valid JSON");
+fn parse_envelope(json: &str) -> anyhow::Result<Value> {
+    let v: Value = serde_json::from_str(json).context("run_json must return valid JSON")?;
     assert!(v.get("ok").is_some(), "envelope must contain 'ok': {json}");
-    v
+    Ok(v)
 }
 
-fn assert_ok(json: &str) -> Value {
-    let v = parse_envelope(json);
+fn assert_ok(json: &str) -> anyhow::Result<Value> {
+    let v = parse_envelope(json)?;
     assert_eq!(v["ok"], true, "expected ok:true – {json}");
-    v
+    Ok(v)
 }
 
-fn assert_err(json: &str) -> Value {
-    let v = parse_envelope(json);
+fn assert_err(json: &str) -> anyhow::Result<Value> {
+    let v = parse_envelope(json)?;
     assert_eq!(v["ok"], false, "expected ok:false – {json}");
     assert!(v.get("error").is_some(), "error envelope needs 'error'");
-    v
+    Ok(v)
 }
 
-fn write_file(root: &Path, rel: &str, contents: &str) {
+fn write_file(root: &Path, rel: &str, contents: &str) -> anyhow::Result<()> {
     let p = root.join(rel);
-    fs::create_dir_all(p.parent().unwrap()).unwrap();
-    fs::write(p, contents).unwrap();
+    fs::create_dir_all(p.parent().context("fixture parent directory")?)?;
+    fs::write(p, contents)?;
+    Ok(())
 }
 
-fn make_repo(code: &str) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("tempdir");
-    write_file(dir.path(), "src/lib.rs", code);
-    dir
+fn make_repo(code: &str) -> anyhow::Result<tempfile::TempDir> {
+    let dir = tempfile::tempdir().context("tempdir")?;
+    write_file(dir.path(), "src/lib.rs", code)?;
+    Ok(dir)
 }
 
 // ============================================================================
@@ -58,28 +60,31 @@ fn make_repo(code: &str) -> tempfile::TempDir {
 // ============================================================================
 
 #[test]
-fn lang_workflow_is_accessible() {
+fn lang_workflow_is_accessible() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".into()]);
     let settings = LangSettings::default();
-    let receipt = lang_workflow(&scan, &settings).expect("lang_workflow");
+    let receipt = lang_workflow(&scan, &settings).context("lang_workflow")?;
     assert_eq!(receipt.mode, "lang");
     assert!(!receipt.report.rows.is_empty());
+    Ok(())
 }
 
 #[test]
-fn module_workflow_is_accessible() {
+fn module_workflow_is_accessible() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".into()]);
     let settings = ModuleSettings::default();
-    let receipt = module_workflow(&scan, &settings).expect("module_workflow");
+    let receipt = module_workflow(&scan, &settings).context("module_workflow")?;
     assert_eq!(receipt.mode, "module");
+    Ok(())
 }
 
 #[test]
-fn export_workflow_is_accessible() {
+fn export_workflow_is_accessible() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".into()]);
     let settings = ExportSettings::default();
-    let receipt = export_workflow(&scan, &settings).expect("export_workflow");
+    let receipt = export_workflow(&scan, &settings).context("export_workflow")?;
     assert_eq!(receipt.mode, "export");
+    Ok(())
 }
 
 // ============================================================================
@@ -87,84 +92,93 @@ fn export_workflow_is_accessible() {
 // ============================================================================
 
 #[test]
-fn run_json_lang_mode_succeeds() {
+fn run_json_lang_mode_succeeds() -> anyhow::Result<()> {
     let r = run_json("lang", r#"{"paths":["src"]}"#);
-    let v = assert_ok(&r);
+    let v = assert_ok(&r)?;
     assert_eq!(v["data"]["mode"].as_str(), Some("lang"));
+    Ok(())
 }
 
 #[test]
-fn run_json_module_mode_succeeds() {
+fn run_json_module_mode_succeeds() -> anyhow::Result<()> {
     let r = run_json("module", r#"{"paths":["src"]}"#);
-    let v = assert_ok(&r);
+    let v = assert_ok(&r)?;
     assert_eq!(v["data"]["mode"].as_str(), Some("module"));
+    Ok(())
 }
 
 #[test]
-fn run_json_export_mode_succeeds() {
+fn run_json_export_mode_succeeds() -> anyhow::Result<()> {
     let r = run_json("export", r#"{"paths":["src"]}"#);
-    let v = assert_ok(&r);
+    let v = assert_ok(&r)?;
     assert_eq!(v["data"]["mode"].as_str(), Some("export"));
+    Ok(())
 }
 
 #[cfg(feature = "analysis")]
 #[test]
-fn run_json_analyze_mode_succeeds() {
-    let repo = make_repo("fn main() {}\n");
+fn run_json_analyze_mode_succeeds() -> anyhow::Result<()> {
+    let repo = make_repo("fn main() {}\n")?;
     let p = repo.path().to_string_lossy();
     let args = format!(r#"{{"paths":["{p}"],"preset":"receipt"}}"#).replace('\\', "/");
     let r = run_json("analyze", &args);
-    let v = assert_ok(&r);
+    let v = assert_ok(&r)?;
     assert_eq!(v["data"]["mode"].as_str(), Some("analysis"));
+    Ok(())
 }
 
 #[cfg(not(feature = "analysis"))]
 #[test]
-fn run_json_analyze_mode_returns_not_implemented() {
+fn run_json_analyze_mode_returns_not_implemented() -> anyhow::Result<()> {
     let r = run_json("analyze", "{}");
-    let v = assert_err(&r);
+    let v = assert_err(&r)?;
     assert_eq!(v["error"]["code"].as_str(), Some("not_implemented"));
+    Ok(())
 }
 
 #[test]
-fn run_json_diff_mode_succeeds() {
-    let a = make_repo("fn a() {}\n");
-    let b = make_repo("fn b() {}\n");
+fn run_json_diff_mode_succeeds() -> anyhow::Result<()> {
+    let a = make_repo("fn a() {}\n")?;
+    let b = make_repo("fn b() {}\n")?;
     let pa = a.path().to_string_lossy().replace('\\', "/");
     let pb = b.path().to_string_lossy().replace('\\', "/");
     let args = format!(r#"{{"from":"{pa}","to":"{pb}"}}"#);
     let r = run_json("diff", &args);
-    let v = assert_ok(&r);
+    let v = assert_ok(&r)?;
     assert_eq!(v["data"]["mode"].as_str(), Some("diff"));
+    Ok(())
 }
 
 #[test]
-fn run_json_version_mode_succeeds() {
+fn run_json_version_mode_succeeds() -> anyhow::Result<()> {
     let r = run_json("version", "{}");
-    let v = assert_ok(&r);
+    let v = assert_ok(&r)?;
     assert!(v["data"]["version"].as_str().is_some());
     assert!(v["data"]["schema_version"].as_u64().unwrap_or(0) > 0);
+    Ok(())
 }
 
 #[test]
-fn run_json_unknown_mode_returns_error() {
+fn run_json_unknown_mode_returns_error() -> anyhow::Result<()> {
     let r = run_json("nonexistent_mode", "{}");
-    let v = assert_err(&r);
+    let v = assert_err(&r)?;
     assert_eq!(
         v["error"]["code"].as_str(),
         Some("unknown_mode"),
         "unknown mode should produce unknown_mode error code"
     );
+    Ok(())
 }
 
 #[test]
-fn run_json_cockpit_mode_returns_error_envelope_for_invalid_refs() {
+fn run_json_cockpit_mode_returns_error_envelope_for_invalid_refs() -> anyhow::Result<()> {
     let r = run_json(
         "cockpit",
         r#"{"base":"__tokmd_missing_base_ref__","head":"__tokmd_missing_head_ref__"}"#,
     );
-    let v = assert_err(&r);
+    let v = assert_err(&r)?;
     assert!(v["error"]["code"].is_string());
+    Ok(())
 }
 
 // ============================================================================
@@ -172,18 +186,19 @@ fn run_json_cockpit_mode_returns_error_envelope_for_invalid_refs() {
 // ============================================================================
 
 #[test]
-fn success_envelope_has_ok_and_data() {
+fn success_envelope_has_ok_and_data() -> anyhow::Result<()> {
     let r = run_json("version", "{}");
-    let v: Value = serde_json::from_str(&r).unwrap();
+    let v: Value = serde_json::from_str(&r)?;
     assert_eq!(v["ok"], true);
     assert!(v["data"].is_object(), "data must be an object");
     assert!(v.get("error").is_none(), "success must not have error");
+    Ok(())
 }
 
 #[test]
-fn error_envelope_has_ok_and_error() {
+fn error_envelope_has_ok_and_error() -> anyhow::Result<()> {
     let r = run_json("lang", "{invalid json");
-    let v: Value = serde_json::from_str(&r).unwrap();
+    let v: Value = serde_json::from_str(&r)?;
     assert_eq!(v["ok"], false);
     assert!(v["error"].is_object(), "error must be an object");
     assert!(
@@ -194,13 +209,15 @@ fn error_envelope_has_ok_and_error() {
         v["error"]["message"].is_string(),
         "error.message must be a string"
     );
+    Ok(())
 }
 
 #[test]
-fn error_envelope_invalid_json_code() {
+fn error_envelope_invalid_json_code() -> anyhow::Result<()> {
     let r = run_json("lang", "not json at all");
-    let v = assert_err(&r);
+    let v = assert_err(&r)?;
     assert_eq!(v["error"]["code"].as_str(), Some("invalid_json"));
+    Ok(())
 }
 
 // ============================================================================
@@ -221,14 +238,15 @@ fn schema_version_is_positive() {
 }
 
 #[test]
-fn version_mode_matches_function() {
+fn version_mode_matches_function() -> anyhow::Result<()> {
     let r = run_json("version", "{}");
-    let v = assert_ok(&r);
+    let v = assert_ok(&r)?;
     assert_eq!(v["data"]["version"].as_str().unwrap(), version());
     assert_eq!(
         v["data"]["schema_version"].as_u64().unwrap(),
         u64::from(schema_version()),
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -262,8 +280,8 @@ proptest! {
             0..5,
         ),
     ) {
-        let repo = make_repo("fn main() {}\n");
-        let other = make_repo("fn other() {}\n");
+        let repo = make_repo("fn main() {}\n").map_err(|error| TestCaseError::fail(format!("fixture setup failed: {error:#}")))?;
+        let other = make_repo("fn other() {}\n").map_err(|error| TestCaseError::fail(format!("fixture setup failed: {error:#}")))?;
         let path = repo.path().to_string_lossy().replace('\\', "/");
         let other_path = other.path().to_string_lossy().replace('\\', "/");
 

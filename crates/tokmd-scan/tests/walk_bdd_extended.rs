@@ -7,6 +7,7 @@
 #[path = "support/git.rs"]
 mod fixture_git;
 
+use anyhow::Context as _;
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
@@ -17,15 +18,15 @@ use tokmd_scan::walk::{LicenseCandidates, file_size, license_candidates, list_fi
 // ============================================================================
 
 /// Create a temp directory without git init (WalkBuilder fallback path).
-fn plain_tempdir() -> TempDir {
-    TempDir::new().expect("failed to create tempdir")
+fn plain_tempdir() -> anyhow::Result<TempDir> {
+    TempDir::new().context("failed to create tempdir")
 }
 
 /// Create a temp directory with `git init` so gitignore is recognised.
-fn git_tempdir() -> TempDir {
-    let tmp = TempDir::new().expect("tempdir");
+fn git_tempdir() -> anyhow::Result<TempDir> {
+    let tmp = TempDir::new().context("tempdir")?;
     fixture_git::run(tmp.path(), &["init"]);
-    tmp
+    Ok(tmp)
 }
 
 fn names(files: &[PathBuf]) -> Vec<String> {
@@ -40,21 +41,22 @@ fn names(files: &[PathBuf]) -> Vec<String> {
 // ============================================================================
 
 #[test]
-fn test_given_empty_dir_when_listed_then_returns_empty_vec() {
+fn test_given_empty_dir_when_listed_then_returns_empty_vec() -> anyhow::Result<()> {
     // Given a directory with no files at all
-    let tmp = plain_tempdir();
+    let tmp = plain_tempdir()?;
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     // Then the result is an empty vec
     assert!(files.is_empty(), "empty dir should yield empty vec");
+    Ok(())
 }
 
 #[test]
-fn test_given_empty_git_dir_when_listed_then_returns_empty_vec() {
+fn test_given_empty_git_dir_when_listed_then_returns_empty_vec() -> anyhow::Result<()> {
     // Given a git-initialised directory with no committed or tracked files
-    let tmp = git_tempdir();
+    let tmp = git_tempdir()?;
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     // Then the result should contain no user files (only .git/ internals may appear
     // depending on git version and WalkBuilder behavior)
     let user_files: Vec<_> = files.iter().filter(|p| !p.starts_with(".git")).collect();
@@ -63,6 +65,7 @@ fn test_given_empty_git_dir_when_listed_then_returns_empty_vec() {
         "empty git dir should yield no user files, got {:?}",
         names(&files)
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -70,16 +73,16 @@ fn test_given_empty_git_dir_when_listed_then_returns_empty_vec() {
 // ============================================================================
 
 #[test]
-fn test_given_nested_files_when_listed_then_paths_are_relative_to_root() {
+fn test_given_nested_files_when_listed_then_paths_are_relative_to_root() -> anyhow::Result<()> {
     // Given files at various depths
-    let tmp = plain_tempdir();
-    std::fs::create_dir_all(tmp.path().join("src/module")).unwrap();
-    std::fs::write(tmp.path().join("root.txt"), "r").unwrap();
-    std::fs::write(tmp.path().join("src/lib.rs"), "l").unwrap();
-    std::fs::write(tmp.path().join("src/module/mod.rs"), "m").unwrap();
+    let tmp = plain_tempdir()?;
+    std::fs::create_dir_all(tmp.path().join("src/module"))?;
+    std::fs::write(tmp.path().join("root.txt"), "r")?;
+    std::fs::write(tmp.path().join("src/lib.rs"), "l")?;
+    std::fs::write(tmp.path().join("src/module/mod.rs"), "m")?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let n = names(&files);
 
     // Then all paths are relative (no absolute prefix)
@@ -92,6 +95,7 @@ fn test_given_nested_files_when_listed_then_paths_are_relative_to_root() {
     }
     // And the nested paths are preserved
     assert!(n.iter().any(|p| p.contains("src")));
+    Ok(())
 }
 
 // ============================================================================
@@ -99,18 +103,18 @@ fn test_given_nested_files_when_listed_then_paths_are_relative_to_root() {
 // ============================================================================
 
 #[test]
-fn test_given_10_levels_deep_when_listed_then_file_found() {
+fn test_given_10_levels_deep_when_listed_then_file_found() -> anyhow::Result<()> {
     // Given a file nested 10 directories deep
-    let tmp = plain_tempdir();
+    let tmp = plain_tempdir()?;
     let mut deep = tmp.path().to_path_buf();
     for i in 0..10 {
         deep = deep.join(format!("d{i}"));
     }
-    std::fs::create_dir_all(&deep).unwrap();
-    std::fs::write(deep.join("leaf.txt"), "leaf").unwrap();
+    std::fs::create_dir_all(&deep)?;
+    std::fs::write(deep.join("leaf.txt"), "leaf")?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
 
     // Then the deeply nested file is found
     assert_eq!(files.len(), 1);
@@ -118,6 +122,7 @@ fn test_given_10_levels_deep_when_listed_then_file_found() {
         files[0].to_string_lossy().contains("leaf.txt"),
         "should find leaf.txt"
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -125,20 +130,21 @@ fn test_given_10_levels_deep_when_listed_then_file_found() {
 // ============================================================================
 
 #[test]
-fn test_given_files_with_spaces_when_listed_then_included() {
+fn test_given_files_with_spaces_when_listed_then_included() -> anyhow::Result<()> {
     // Given files whose names contain spaces
-    let tmp = plain_tempdir();
-    std::fs::write(tmp.path().join("my file.txt"), "a").unwrap();
-    std::fs::write(tmp.path().join("another file.rs"), "b").unwrap();
+    let tmp = plain_tempdir()?;
+    std::fs::write(tmp.path().join("my file.txt"), "a")?;
+    std::fs::write(tmp.path().join("another file.rs"), "b")?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let n = names(&files);
 
     // Then both files are returned
     assert_eq!(files.len(), 2);
     assert!(n.iter().any(|p| p.contains("my file.txt")));
     assert!(n.iter().any(|p| p.contains("another file.rs")));
+    Ok(())
 }
 
 // ============================================================================
@@ -146,17 +152,18 @@ fn test_given_files_with_spaces_when_listed_then_included() {
 // ============================================================================
 
 #[test]
-fn test_given_large_binary_file_when_size_checked_then_correct() {
+fn test_given_large_binary_file_when_size_checked_then_correct() -> anyhow::Result<()> {
     // Given a 10 KB binary file
-    let tmp = plain_tempdir();
+    let tmp = plain_tempdir()?;
     let data = vec![0xABu8; 10_240];
-    std::fs::write(tmp.path().join("big.bin"), &data).unwrap();
+    std::fs::write(tmp.path().join("big.bin"), &data)?;
 
     // When we check its size
-    let size = file_size(tmp.path(), Path::new("big.bin")).unwrap();
+    let size = file_size(tmp.path(), Path::new("big.bin"))?;
 
     // Then size matches exactly
     assert_eq!(size, 10_240);
+    Ok(())
 }
 
 // ============================================================================
@@ -164,16 +171,17 @@ fn test_given_large_binary_file_when_size_checked_then_correct() {
 // ============================================================================
 
 #[test]
-fn test_given_multiline_file_when_size_checked_then_bytes_not_lines() {
+fn test_given_multiline_file_when_size_checked_then_bytes_not_lines() -> anyhow::Result<()> {
     // Given a file with 3 lines (each "line\n" = 5 bytes)
-    let tmp = plain_tempdir();
-    std::fs::write(tmp.path().join("lines.txt"), "line\nline\nline\n").unwrap();
+    let tmp = plain_tempdir()?;
+    std::fs::write(tmp.path().join("lines.txt"), "line\nline\nline\n")?;
 
     // When we check its size
-    let size = file_size(tmp.path(), Path::new("lines.txt")).unwrap();
+    let size = file_size(tmp.path(), Path::new("lines.txt"))?;
 
     // Then size is byte count (15), not line count (3)
     assert_eq!(size, 15);
+    Ok(())
 }
 
 // ============================================================================
@@ -232,17 +240,18 @@ fn test_given_mixed_files_when_candidates_checked_then_no_overlap() {
 // ============================================================================
 
 #[test]
-fn test_given_few_files_when_max_exceeds_count_then_all_returned() {
+fn test_given_few_files_when_max_exceeds_count_then_all_returned() -> anyhow::Result<()> {
     // Given 2 files
-    let tmp = plain_tempdir();
-    std::fs::write(tmp.path().join("a.txt"), "a").unwrap();
-    std::fs::write(tmp.path().join("b.txt"), "b").unwrap();
+    let tmp = plain_tempdir()?;
+    std::fs::write(tmp.path().join("a.txt"), "a")?;
+    std::fs::write(tmp.path().join("b.txt"), "b")?;
 
     // When max_files is much larger than the count
-    let files = list_files(tmp.path(), Some(100)).unwrap();
+    let files = list_files(tmp.path(), Some(100))?;
 
     // Then all files are returned
     assert_eq!(files.len(), 2);
+    Ok(())
 }
 
 // ============================================================================
@@ -250,16 +259,16 @@ fn test_given_few_files_when_max_exceeds_count_then_all_returned() {
 // ============================================================================
 
 #[test]
-fn test_given_gitignore_wildcard_dir_when_listed_then_matches_excluded() {
+fn test_given_gitignore_wildcard_dir_when_listed_then_matches_excluded() -> anyhow::Result<()> {
     // Given a gitignore with a double-star pattern
-    let tmp = git_tempdir();
-    std::fs::write(tmp.path().join(".gitignore"), "**/generated/*.rs\n").unwrap();
-    std::fs::create_dir_all(tmp.path().join("src/generated")).unwrap();
-    std::fs::write(tmp.path().join("src/generated/auto.rs"), "gen").unwrap();
-    std::fs::write(tmp.path().join("src/hand.rs"), "hand").unwrap();
+    let tmp = git_tempdir()?;
+    std::fs::write(tmp.path().join(".gitignore"), "**/generated/*.rs\n")?;
+    std::fs::create_dir_all(tmp.path().join("src/generated"))?;
+    std::fs::write(tmp.path().join("src/generated/auto.rs"), "gen")?;
+    std::fs::write(tmp.path().join("src/hand.rs"), "hand")?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let n = names(&files);
 
     // Then the generated file is excluded
@@ -268,6 +277,7 @@ fn test_given_gitignore_wildcard_dir_when_listed_then_matches_excluded() {
         !n.iter().any(|p| p.contains("auto.rs")),
         "generated file should be excluded"
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -275,19 +285,20 @@ fn test_given_gitignore_wildcard_dir_when_listed_then_matches_excluded() {
 // ============================================================================
 
 #[test]
-fn test_given_many_files_when_listed_twice_then_identical_order() {
+fn test_given_many_files_when_listed_twice_then_identical_order() -> anyhow::Result<()> {
     // Given a directory with several files
-    let tmp = plain_tempdir();
+    let tmp = plain_tempdir()?;
     for name in ["z.txt", "a.txt", "m.txt", "c.txt", "x.txt"] {
-        std::fs::write(tmp.path().join(name), name).unwrap();
+        std::fs::write(tmp.path().join(name), name)?;
     }
 
     // When listed twice
-    let first = list_files(tmp.path(), None).unwrap();
-    let second = list_files(tmp.path(), None).unwrap();
+    let first = list_files(tmp.path(), None)?;
+    let second = list_files(tmp.path(), None)?;
 
     // Then results are identical
     assert_eq!(first, second, "list_files must be deterministic");
+    Ok(())
 }
 
 // ============================================================================
@@ -295,18 +306,19 @@ fn test_given_many_files_when_listed_twice_then_identical_order() {
 // ============================================================================
 
 #[test]
-fn test_given_unsorted_files_when_listed_then_sorted_lexicographically() {
-    let tmp = plain_tempdir();
+fn test_given_unsorted_files_when_listed_then_sorted_lexicographically() -> anyhow::Result<()> {
+    let tmp = plain_tempdir()?;
     for name in ["z.rs", "a.rs", "m.rs"] {
-        std::fs::write(tmp.path().join(name), "x").unwrap();
+        std::fs::write(tmp.path().join(name), "x")?;
     }
 
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let n = names(&files);
 
     let mut sorted = n.clone();
     sorted.sort();
     assert_eq!(n, sorted, "list_files output must be sorted");
+    Ok(())
 }
 
 // ============================================================================

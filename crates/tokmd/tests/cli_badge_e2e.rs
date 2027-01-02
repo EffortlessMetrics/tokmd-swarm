@@ -5,6 +5,7 @@
 
 mod common;
 
+use anyhow::Context;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use tempfile::tempdir;
@@ -51,17 +52,19 @@ fn badge_lines_svg_contains_xmlns_attribute() {
 }
 
 #[test]
-fn badge_tokens_svg_is_well_formed() {
+fn badge_tokens_svg_is_well_formed() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["badge", "--metric", "tokens"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let svg = String::from_utf8(output.stdout).expect("valid UTF-8");
+    let svg = String::from_utf8(output.stdout).context("valid UTF-8")?;
     assert!(svg.starts_with("<svg"), "SVG should start with <svg tag");
     assert!(svg.contains("</svg>"), "SVG should have closing tag");
     assert!(svg.contains("tokens"), "SVG should contain metric label");
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

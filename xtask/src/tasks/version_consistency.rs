@@ -806,17 +806,24 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_workspace_version() {
-        let workspace_root = find_workspace_root().expect("workspace root should parse");
-        let version =
-            load_workspace_version(&workspace_root).expect("workspace version should parse");
+    fn test_parse_workspace_version() -> Result<()> {
+        let workspace_root = find_workspace_root()?;
+        let version = load_workspace_version(&workspace_root)?;
         assert!(!version.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn test_read_package_manifest_errors() {
-        let workspace_root = find_workspace_root().expect("workspace root should parse");
-        assert!(read_package_manifest(&workspace_root, "no-such-file.json").is_err());
+    fn test_read_package_manifest_errors() -> Result<()> {
+        let workspace_root = find_workspace_root()?;
+        let error = read_package_manifest(&workspace_root, "no-such-file.json")
+            .err()
+            .context("missing package manifest should fail")?;
+        assert_eq!(
+            error.to_string(),
+            "Missing package manifest: no-such-file.json"
+        );
+        Ok(())
     }
 
     #[test]

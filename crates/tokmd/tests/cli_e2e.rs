@@ -5,7 +5,14 @@
 //! hermetic fixture directory.
 
 mod common;
+#[path = "support/fixture_export.rs"]
+mod fixture_export;
+#[path = "support/inventory.rs"]
+mod inventory;
 
+use anyhow::Context;
+#[path = "support/export_jsonl.rs"]
+mod export_jsonl;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use serde_json::Value;
@@ -76,47 +83,57 @@ fn given_powershell_when_completions_then_outputs_script() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_repo_when_lang_json_then_valid_json_with_schema() {
+fn given_repo_when_lang_json_then_valid_json_with_schema() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["schema_version"].is_number());
     assert_eq!(json["mode"], "lang");
+
+    Ok(())
 }
 
 #[test]
-fn given_repo_when_lang_json_then_rows_have_code_field() {
+fn given_repo_when_lang_json_then_rows_have_code_field() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let rows = json["rows"].as_array().expect("rows should be an array");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows should be an array")?;
     assert!(!rows.is_empty(), "should detect at least one language");
     for row in rows {
         assert!(row["code"].is_number(), "each row should have a code count");
     }
+
+    Ok(())
 }
 
 #[test]
-fn given_repo_when_lang_tsv_then_tab_separated() {
+fn given_repo_when_lang_tsv_then_tab_separated() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "tsv"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(
         stdout.contains('\t'),
         "TSV output should contain tab characters"
     );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -124,33 +141,41 @@ fn given_repo_when_lang_tsv_then_tab_separated() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_repo_when_module_json_then_has_rows() {
+fn given_repo_when_module_json_then_has_rows() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["rows"].is_array());
-    let rows = json["rows"].as_array().unwrap();
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected an array")?;
     assert!(!rows.is_empty(), "should have at least one module row");
+
+    Ok(())
 }
 
 #[test]
-fn given_repo_when_module_json_then_total_present() {
+fn given_repo_when_module_json_then_total_present() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["total"].is_object(), "total should be present");
     assert!(
         json["total"]["code"].is_number(),
         "total should have code count"
     );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -158,38 +183,31 @@ fn given_repo_when_module_json_then_total_present() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_repo_when_export_jsonl_then_each_line_valid() {
-    let output = tokmd_cmd()
-        .args(["export", "--format", "jsonl"])
-        .output()
-        .expect("failed to run");
-
-    assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let lines: Vec<&str> = stdout.lines().filter(|l| !l.trim().is_empty()).collect();
-    assert!(lines.len() >= 2, "should have meta + at least one data row");
-    for (i, line) in lines.iter().enumerate() {
-        let _: Value = serde_json::from_str(line)
-            .unwrap_or_else(|e| panic!("line {} is not valid JSON: {}", i + 1, e));
-    }
+fn given_repo_when_export_jsonl_then_each_line_valid() -> anyhow::Result<()> {
+    let text = inventory::run(common::fixture_root(), &["export", "--format", "jsonl"])?;
+    let rows = export_jsonl::rows(&text)?;
+    fixture_export::check(&rows, None)?;
+    Ok(())
 }
 
 #[test]
-fn given_repo_when_export_csv_then_has_header_and_rows() {
+fn given_repo_when_export_csv_then_has_header_and_rows() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "csv"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     let lines: Vec<&str> = stdout.lines().collect();
     assert!(lines.len() >= 2, "should have header + at least one row");
-    let header = lines[0];
+    let header = lines.first().context("missing header")?;
     assert!(
         header.contains("path") || header.contains("language"),
         "CSV header should contain column names"
     );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -210,33 +228,37 @@ fn given_when_init_print_then_generates_tokeignore() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_openai_when_tools_then_valid_json() {
+fn given_openai_when_tools_then_valid_json() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["tools", "--format", "openai"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(
         json.get("functions").is_some(),
         "OpenAI format should have 'functions' key"
     );
+
+    Ok(())
 }
 
 #[test]
-fn given_anthropic_when_tools_then_valid_json() {
+fn given_anthropic_when_tools_then_valid_json() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["tools", "--format", "anthropic"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(
         json.get("tools").is_some(),
         "Anthropic format should have 'tools' key"
     );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -244,12 +266,14 @@ fn given_anthropic_when_tools_then_valid_json() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_version_flag_then_shows_semver() {
+fn given_version_flag_then_shows_semver() -> anyhow::Result<()> {
     tokmd_cmd()
         .arg("--version")
         .assert()
         .success()
-        .stdout(predicate::str::is_match(r"\d+\.\d+\.\d+").unwrap());
+        .stdout(predicate::str::is_match(r"\d+\.\d+\.\d+")?);
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -257,16 +281,18 @@ fn given_version_flag_then_shows_semver() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_repo_when_analyze_receipt_json_then_has_derived() {
+fn given_repo_when_analyze_receipt_json_then_has_derived() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["analyze", "--preset", "receipt", "--format", "json"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["schema_version"].is_number());
     assert!(json["derived"].is_object(), "should have derived metrics");
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

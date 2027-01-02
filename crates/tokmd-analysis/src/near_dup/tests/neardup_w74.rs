@@ -36,7 +36,7 @@ fn make_export(files: &[(&str, &str, usize)]) -> ExportData {
 // ── Empty / trivial inputs ────────────────────────────────────────────────
 
 #[test]
-fn empty_export_yields_no_pairs() {
+fn empty_export_yields_no_pairs() -> anyhow::Result<()> {
     let export = make_export(&[]);
     let limits = NearDupLimits::default();
     let report = build_near_dup_report(
@@ -48,14 +48,14 @@ fn empty_export_yields_no_pairs() {
         None,
         &limits,
         &[],
-    )
-    .unwrap();
+    )?;
     assert!(report.pairs.is_empty());
     assert_eq!(report.files_analyzed, 0);
+    Ok(())
 }
 
 #[test]
-fn single_file_yields_no_pairs() {
+fn single_file_yields_no_pairs() -> anyhow::Result<()> {
     let export = make_export(&[("src/main.rs", "Rust", 100)]);
     let limits = NearDupLimits::default();
     let report = build_near_dup_report(
@@ -67,15 +67,15 @@ fn single_file_yields_no_pairs() {
         None,
         &limits,
         &[],
-    )
-    .unwrap();
+    )?;
     assert!(report.pairs.is_empty());
+    Ok(())
 }
 
 // ── Report structure ──────────────────────────────────────────────────────
 
 #[test]
-fn report_params_reflect_inputs() {
+fn report_params_reflect_inputs() -> anyhow::Result<()> {
     let export = make_export(&[]);
     let limits = NearDupLimits {
         max_bytes: Some(1_000_000),
@@ -90,16 +90,16 @@ fn report_params_reflect_inputs() {
         Some(10),
         &limits,
         &[],
-    )
-    .unwrap();
+    )?;
     assert_eq!(report.params.threshold, 0.75);
     assert_eq!(report.params.max_files, 50);
     assert_eq!(report.params.max_pairs, Some(10));
     assert_eq!(report.params.scope, NearDupScope::Module);
+    Ok(())
 }
 
 #[test]
-fn report_not_truncated_when_under_limit() {
+fn report_not_truncated_when_under_limit() -> anyhow::Result<()> {
     let export = make_export(&[]);
     let limits = NearDupLimits::default();
     let report = build_near_dup_report(
@@ -111,9 +111,9 @@ fn report_not_truncated_when_under_limit() {
         Some(50),
         &limits,
         &[],
-    )
-    .unwrap();
+    )?;
     assert!(!report.truncated);
+    Ok(())
 }
 
 // ── Scope variants ────────────────────────────────────────────────────────
@@ -147,7 +147,7 @@ fn default_limits_are_none() {
 }
 
 #[test]
-fn files_exceeding_max_file_bytes_are_excluded() {
+fn files_exceeding_max_file_bytes_are_excluded() -> anyhow::Result<()> {
     // File with 1MB bytes should be excluded when limit is 512KB
     let export = make_export(&[("big.rs", "Rust", 1_000_000)]);
     let limits = NearDupLimits {
@@ -163,14 +163,14 @@ fn files_exceeding_max_file_bytes_are_excluded() {
         None,
         &limits,
         &[],
-    )
-    .unwrap();
+    )?;
     // The file exceeds the per-file limit so should not be analyzed
     assert_eq!(report.files_analyzed, 0);
+    Ok(())
 }
 
 #[test]
-fn exclude_patterns_filter_files() {
+fn exclude_patterns_filter_files() -> anyhow::Result<()> {
     let export = make_export(&[
         ("src/main.rs", "Rust", 100),
         ("tests/test_main.rs", "Rust", 100),
@@ -185,7 +185,7 @@ fn exclude_patterns_filter_files() {
         None,
         &limits,
         &["tests/**".to_string()],
-    )
-    .unwrap();
+    )?;
     assert_eq!(report.excluded_by_pattern, Some(1));
+    Ok(())
 }

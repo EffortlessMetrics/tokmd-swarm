@@ -230,11 +230,11 @@ fn sample_derived() -> DerivedReport {
     }
 }
 
-fn extract_text(output: RenderedOutput) -> String {
-    match output {
+fn extract_text(output: RenderedOutput) -> anyhow::Result<String> {
+    Ok(match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text, got binary"),
-    }
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text, got binary"),
+    })
 }
 
 // ===================================================================
@@ -242,33 +242,37 @@ fn extract_text(output: RenderedOutput) -> String {
 // ===================================================================
 
 #[test]
-fn md_minimal_receipt_starts_with_header() {
+fn md_minimal_receipt_starts_with_header() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let out = render(&receipt, AnalysisFormat::Md).unwrap();
-    let text = extract_text(out);
+    let out = render(&receipt, AnalysisFormat::Md)?;
+    let text = extract_text(out)?;
     assert!(text.starts_with("# tokmd analysis"));
+    Ok(())
 }
 
 #[test]
-fn md_minimal_receipt_shows_preset() {
+fn md_minimal_receipt_shows_preset() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     assert!(text.contains("Preset: `receipt`"));
+    Ok(())
 }
 
 #[test]
-fn md_minimal_receipt_shows_inputs() {
+fn md_minimal_receipt_shows_inputs() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     assert!(text.contains("- `test`"));
+    Ok(())
 }
 
 #[test]
-fn md_minimal_receipt_no_derived_sections() {
+fn md_minimal_receipt_no_derived_sections() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     assert!(!text.contains("## Totals"));
     assert!(!text.contains("## Distribution"));
+    Ok(())
 }
 
 // ===================================================================
@@ -276,71 +280,78 @@ fn md_minimal_receipt_no_derived_sections() {
 // ===================================================================
 
 #[test]
-fn md_derived_totals_table() {
+fn md_derived_totals_table() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     assert!(text.contains("## Totals"));
     assert!(text.contains("|10|1000|200|100|1300|50000|2500|"));
+    Ok(())
 }
 
 #[test]
-fn md_derived_ratios_section() {
+fn md_derived_ratios_section() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     assert!(text.contains("## Ratios"));
     assert!(text.contains("|Doc density|"));
     assert!(text.contains("|Whitespace ratio|"));
+    Ok(())
 }
 
 #[test]
-fn md_derived_distribution_section() {
+fn md_derived_distribution_section() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     assert!(text.contains("## Distribution"));
     assert!(text.contains("|10|50|650|"));
+    Ok(())
 }
 
 #[test]
-fn md_derived_cocomo_section() {
+fn md_derived_cocomo_section() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     assert!(text.contains("## Effort estimate"));
     assert!(text.contains("### Size basis"));
     assert!(text.contains("### Headline"));
     assert!(text.contains("### Why"));
     assert!(text.contains("### Delta"));
     assert!(text.contains("Model: `COCOMO` (`organic` mode)"));
+    Ok(())
 }
 
 #[test]
-fn md_derived_context_window_section() {
+fn md_derived_context_window_section() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     assert!(text.contains("## Context window"));
     assert!(text.contains("Fits: `true`"));
+    Ok(())
 }
 
 #[test]
-fn md_derived_todo_section() {
+fn md_derived_todo_section() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     assert!(text.contains("## TODOs"));
     assert!(text.contains("|TODO|5|"));
+    Ok(())
 }
 
 #[test]
-fn md_derived_integrity_section() {
+fn md_derived_integrity_section() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     assert!(text.contains("## Integrity"));
     assert!(text.contains("abc123"));
+    Ok(())
 }
 
 // ===================================================================
@@ -348,20 +359,21 @@ fn md_derived_integrity_section() {
 // ===================================================================
 
 #[test]
-fn md_archetype_section() {
+fn md_archetype_section() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.archetype = Some(Archetype {
         kind: "cli-tool".into(),
         evidence: vec!["Cargo.toml".into(), "main.rs".into()],
     });
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     assert!(text.contains("## Archetype"));
     assert!(text.contains("Kind: `cli-tool`"));
     assert!(text.contains("Cargo.toml`, `main.rs"));
+    Ok(())
 }
 
 #[test]
-fn md_imports_section() {
+fn md_imports_section() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.imports = Some(ImportReport {
         granularity: "module".into(),
@@ -371,17 +383,19 @@ fn md_imports_section() {
             count: 3,
         }],
     });
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     assert!(text.contains("## Imports"));
     assert!(text.contains("|src|serde|3|"));
+    Ok(())
 }
 
 #[test]
-fn md_entropy_no_suspects() {
+fn md_entropy_no_suspects() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.entropy = Some(EntropyReport { suspects: vec![] });
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     assert!(text.contains("No entropy outliers detected"));
+    Ok(())
 }
 
 // ===================================================================
@@ -389,33 +403,36 @@ fn md_entropy_no_suspects() {
 // ===================================================================
 
 #[test]
-fn json_minimal_receipt_is_valid() {
+fn json_minimal_receipt_is_valid() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let text = extract_text(render(&receipt, AnalysisFormat::Json).unwrap());
-    let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let text = extract_text(render(&receipt, AnalysisFormat::Json)?)?;
+    let parsed: serde_json::Value = serde_json::from_str(&text)?;
     assert_eq!(
         parsed["schema_version"].as_u64().unwrap(),
         ANALYSIS_SCHEMA_VERSION as u64
     );
+    Ok(())
 }
 
 #[test]
-fn json_round_trip_preserves_fields() {
+fn json_round_trip_preserves_fields() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Json).unwrap());
-    let parsed: AnalysisReceipt = serde_json::from_str(&text).unwrap();
+    let text = extract_text(render(&receipt, AnalysisFormat::Json)?)?;
+    let parsed: AnalysisReceipt = serde_json::from_str(&text)?;
     assert_eq!(parsed.derived.as_ref().unwrap().totals.code, 1000);
     assert_eq!(parsed.args.preset, "receipt");
+    Ok(())
 }
 
 #[test]
-fn json_with_derived_includes_cocomo() {
+fn json_with_derived_includes_cocomo() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Json).unwrap());
-    let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let text = extract_text(render(&receipt, AnalysisFormat::Json)?)?;
+    let parsed: serde_json::Value = serde_json::from_str(&text)?;
     assert_eq!(parsed["derived"]["cocomo"]["mode"], "organic");
+    Ok(())
 }
 
 // ===================================================================
@@ -423,20 +440,22 @@ fn json_with_derived_includes_cocomo() {
 // ===================================================================
 
 #[test]
-fn jsonld_has_schema_org_context() {
+fn jsonld_has_schema_org_context() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let text = extract_text(render(&receipt, AnalysisFormat::Jsonld).unwrap());
-    let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let text = extract_text(render(&receipt, AnalysisFormat::Jsonld)?)?;
+    let parsed: serde_json::Value = serde_json::from_str(&text)?;
     assert_eq!(parsed["@context"], "https://schema.org");
     assert_eq!(parsed["@type"], "SoftwareSourceCode");
+    Ok(())
 }
 
 #[test]
-fn jsonld_uses_first_input_as_name() {
+fn jsonld_uses_first_input_as_name() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let text = extract_text(render(&receipt, AnalysisFormat::Jsonld).unwrap());
-    let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let text = extract_text(render(&receipt, AnalysisFormat::Jsonld)?)?;
+    let parsed: serde_json::Value = serde_json::from_str(&text)?;
     assert_eq!(parsed["name"], "test");
+    Ok(())
 }
 
 // ===================================================================
@@ -444,20 +463,22 @@ fn jsonld_uses_first_input_as_name() {
 // ===================================================================
 
 #[test]
-fn xml_minimal_receipt_wraps_analysis() {
+fn xml_minimal_receipt_wraps_analysis() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let text = extract_text(render(&receipt, AnalysisFormat::Xml).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Xml)?)?;
     assert!(text.starts_with("<analysis>"));
     assert!(text.ends_with("</analysis>"));
+    Ok(())
 }
 
 #[test]
-fn xml_with_derived_includes_totals() {
+fn xml_with_derived_includes_totals() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Xml).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Xml)?)?;
     assert!(text.contains("files=\"10\""));
     assert!(text.contains("code=\"1000\""));
+    Ok(())
 }
 
 // ===================================================================
@@ -465,20 +486,22 @@ fn xml_with_derived_includes_totals() {
 // ===================================================================
 
 #[test]
-fn svg_minimal_receipt_is_valid_svg() {
+fn svg_minimal_receipt_is_valid_svg() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let text = extract_text(render(&receipt, AnalysisFormat::Svg).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Svg)?)?;
     assert!(text.starts_with("<svg"));
     assert!(text.ends_with("</svg>"));
+    Ok(())
 }
 
 #[test]
-fn svg_with_context_window_shows_pct() {
+fn svg_with_context_window_shows_pct() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Svg).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Svg)?)?;
     assert!(text.contains("context"));
     assert!(text.contains("2.5%"));
+    Ok(())
 }
 
 // ===================================================================
@@ -486,14 +509,15 @@ fn svg_with_context_window_shows_pct() {
 // ===================================================================
 
 #[test]
-fn mermaid_starts_with_graph_td() {
+fn mermaid_starts_with_graph_td() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let text = extract_text(render(&receipt, AnalysisFormat::Mermaid).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Mermaid)?)?;
     assert!(text.starts_with("graph TD\n"));
+    Ok(())
 }
 
 #[test]
-fn mermaid_includes_import_edges() {
+fn mermaid_includes_import_edges() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.imports = Some(ImportReport {
         granularity: "module".into(),
@@ -503,8 +527,9 @@ fn mermaid_includes_import_edges() {
             count: 2,
         }],
     });
-    let text = extract_text(render(&receipt, AnalysisFormat::Mermaid).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Mermaid)?)?;
     assert!(text.contains("-->|2|"));
+    Ok(())
 }
 
 // ===================================================================
@@ -512,18 +537,20 @@ fn mermaid_includes_import_edges() {
 // ===================================================================
 
 #[test]
-fn tree_unavailable_without_derived() {
+fn tree_unavailable_without_derived() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let text = extract_text(render(&receipt, AnalysisFormat::Tree).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Tree)?)?;
     assert_eq!(text, "(tree unavailable)");
+    Ok(())
 }
 
 #[test]
-fn tree_returns_derived_tree() {
+fn tree_returns_derived_tree() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Tree).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Tree)?)?;
     assert_eq!(text, "test-tree");
+    Ok(())
 }
 
 // ===================================================================
@@ -531,28 +558,31 @@ fn tree_returns_derived_tree() {
 // ===================================================================
 
 #[test]
-fn md_rendering_is_deterministic() {
+fn md_rendering_is_deterministic() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let a = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
-    let b = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let a = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
+    let b = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     assert_eq!(a, b, "Markdown output must be deterministic");
+    Ok(())
 }
 
 #[test]
-fn json_rendering_is_deterministic() {
+fn json_rendering_is_deterministic() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let a = extract_text(render(&receipt, AnalysisFormat::Json).unwrap());
-    let b = extract_text(render(&receipt, AnalysisFormat::Json).unwrap());
+    let a = extract_text(render(&receipt, AnalysisFormat::Json)?)?;
+    let b = extract_text(render(&receipt, AnalysisFormat::Json)?)?;
     assert_eq!(a, b, "JSON output must be deterministic");
+    Ok(())
 }
 
 #[test]
-fn xml_rendering_is_deterministic() {
+fn xml_rendering_is_deterministic() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let a = extract_text(render(&receipt, AnalysisFormat::Xml).unwrap());
-    let b = extract_text(render(&receipt, AnalysisFormat::Xml).unwrap());
+    let a = extract_text(render(&receipt, AnalysisFormat::Xml)?)?;
+    let b = extract_text(render(&receipt, AnalysisFormat::Xml)?)?;
     assert_eq!(a, b, "XML output must be deterministic");
+    Ok(())
 }

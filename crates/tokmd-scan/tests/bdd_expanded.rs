@@ -10,7 +10,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use tempfile::TempDir;
 use tokmd_scan::scan;
 use tokmd_settings::ScanOptions;
@@ -19,6 +19,13 @@ use tokmd_types::ConfigMode;
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+fn inventory_opts() -> ScanOptions {
+    ScanOptions {
+        no_ignore: true,
+        ..default_opts()
+    }
+}
 
 fn default_opts() -> ScanOptions {
     ScanOptions {
@@ -33,12 +40,14 @@ fn default_opts() -> ScanOptions {
     }
 }
 
-fn write_file(dir: &TempDir, rel: &str, content: &str) {
+fn write_file(dir: &TempDir, rel: &str, content: &str) -> Result<()> {
     let path = dir.path().join(rel);
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("create dirs");
+        fs::create_dir_all(parent)
+            .with_context(|| format!("create fixture directory {}", parent.display()))?;
     }
-    fs::write(&path, content).expect("write file");
+    fs::write(&path, content).with_context(|| format!("write fixture {}", path.display()))?;
+    Ok(())
 }
 
 // ===========================================================================
@@ -50,9 +59,9 @@ fn given_workspace_root_when_scanned_then_multiple_languages_detected() -> Resul
     // Given the workspace root containing Rust, TOML, Markdown, etc.
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .unwrap()
+        .context("missing workspace ancestor")?
         .parent()
-        .unwrap()
+        .context("missing workspace ancestor")?
         .to_path_buf();
 
     let langs = scan(&[workspace], &default_opts())?;
@@ -75,15 +84,15 @@ fn given_workspace_root_when_scanned_then_multiple_languages_detected() -> Resul
 fn given_workspace_root_when_scanned_then_code_lines_are_positive() -> Result<()> {
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .unwrap()
+        .context("missing workspace ancestor")?
         .parent()
-        .unwrap()
+        .context("missing workspace ancestor")?
         .to_path_buf();
 
     let langs = scan(&[workspace], &default_opts())?;
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("Rust language");
+        .context("Rust language")?;
 
     assert!(
         rust.code > 100,
@@ -111,7 +120,7 @@ p { margin: 0; }
 <body><p>Hello</p></body>
 </html>
 "#;
-    write_file(&tmp, "page.html", html);
+    write_file(&tmp, "page.html", html)?;
 
     let langs = scan(&[tmp.path().to_path_buf()], &default_opts())?;
 
@@ -119,7 +128,7 @@ p { margin: 0; }
     let html_lang = langs.get(&tokei::LanguageType::Html);
     assert!(html_lang.is_some(), "HTML should be detected");
 
-    let html_data = html_lang.unwrap();
+    let html_data = html_lang.context("missing HTML scan result")?;
     assert!(html_data.code > 0 || html_data.lines() > 0);
     Ok(())
 }
@@ -138,12 +147,12 @@ console.log(greet());
 <body></body>
 </html>
 "#;
-    write_file(&tmp, "app.html", html);
+    write_file(&tmp, "app.html", html)?;
 
     let langs = scan(&[tmp.path().to_path_buf()], &default_opts())?;
     let html_data = langs
         .get(&tokei::LanguageType::Html)
-        .expect("HTML should be detected");
+        .context("HTML should be detected")?;
 
     // Children map should have JavaScript entries
     assert!(
@@ -160,16 +169,24 @@ console.log(greet());
 #[test]
 fn given_multi_language_tree_when_scanned_twice_then_language_keys_identical() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "main.rs", "fn main() {}\nfn helper() {}\n");
-    write_file(&tmp, "lib.py", "def lib():\n    pass\n");
-    write_file(&tmp, "app.js", "function app() {}\n");
+    write_file(&tmp, "main.rs", "fn main() {}\nfn helper() {}\n")?;
+    write_file(&tmp, "lib.py", "def lib():\n    pass\n")?;
+    write_file(&tmp, "app.js", "function app() {}\n")?;
 
-    let r1 = scan(&[tmp.path().to_path_buf()], &default_opts())?;
-    let r2 = scan(&[tmp.path().to_path_buf()], &default_opts())?;
+    let r1 = scan(&[tmp.path().to_path_buf()], &inventory_opts())?;
+    let r2 = scan(&[tmp.path().to_path_buf()], &inventory_opts())?;
 
     let keys1: Vec<_> = r1.keys().copied().collect();
     let keys2: Vec<_> = r2.keys().copied().collect();
 
+    assert_eq!(keys1.len(), 3);
+    for expected in [
+        tokei::LanguageType::Rust,
+        tokei::LanguageType::Python,
+        tokei::LanguageType::JavaScript,
+    ] {
+        assert!(r1.contains_key(&expected), "missing {expected:?}");
+    }
     assert_eq!(keys1, keys2, "language key ordering must be deterministic");
     Ok(())
 }
@@ -177,14 +194,24 @@ fn given_multi_language_tree_when_scanned_twice_then_language_keys_identical() -
 #[test]
 fn given_same_temp_tree_when_scanned_twice_then_code_counts_identical() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "a.rs", "fn a() {}\nfn b() {}\nfn c() {}\n");
-    write_file(&tmp, "d.rs", "fn d() {}\n");
+    write_file(&tmp, "a.rs", "fn a() {}\nfn b() {}\nfn c() {}\n")?;
+    write_file(&tmp, "d.rs", "fn d() {}\n")?;
 
-    let r1 = scan(&[tmp.path().to_path_buf()], &default_opts())?;
-    let r2 = scan(&[tmp.path().to_path_buf()], &default_opts())?;
+    let r1 = scan(&[tmp.path().to_path_buf()], &inventory_opts())?;
+    let r2 = scan(&[tmp.path().to_path_buf()], &inventory_opts())?;
 
+    for result in [&r1, &r2] {
+        let rust = result
+            .get(&tokei::LanguageType::Rust)
+            .context("missing Rust fixture")?;
+        assert_eq!(result.len(), 1);
+        assert_eq!(rust.reports.len(), 2);
+        assert_eq!(rust.code, 4);
+    }
     for (lang, data1) in r1.iter() {
-        let data2 = r2.get(lang).expect("language should exist in second scan");
+        let data2 = r2
+            .get(lang)
+            .context("language should exist in second scan")?;
         assert_eq!(
             data1.code, data2.code,
             "code count for {:?} must be deterministic",
@@ -225,8 +252,8 @@ fn given_empty_nested_dirs_when_scanned_then_result_is_empty() -> Result<()> {
 #[test]
 fn given_dir_with_only_unknown_extensions_when_scanned_then_no_known_languages() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "data.xyz", "some arbitrary content\n");
-    write_file(&tmp, "notes.qqqq", "more stuff\n");
+    write_file(&tmp, "data.xyz", "some arbitrary content\n")?;
+    write_file(&tmp, "notes.qqqq", "more stuff\n")?;
 
     let langs = scan(&[tmp.path().to_path_buf()], &default_opts())?;
 
@@ -245,13 +272,13 @@ fn given_dir_with_only_unknown_extensions_when_scanned_then_no_known_languages()
 #[test]
 fn given_scan_results_then_file_report_paths_exist_on_disk() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "src/lib.rs", "pub fn lib_fn() {}\n");
-    write_file(&tmp, "src/util.rs", "pub fn util_fn() {}\n");
+    write_file(&tmp, "src/lib.rs", "pub fn lib_fn() {}\n")?;
+    write_file(&tmp, "src/util.rs", "pub fn util_fn() {}\n")?;
 
     let langs = scan(&[tmp.path().to_path_buf()], &default_opts())?;
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust");
+        .context("should find Rust")?;
 
     for report in &rust.reports {
         assert!(
@@ -266,14 +293,14 @@ fn given_scan_results_then_file_report_paths_exist_on_disk() -> Result<()> {
 #[test]
 fn given_scan_results_then_report_file_count_matches_reports_vec_len() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "a.rs", "fn a() {}\n");
-    write_file(&tmp, "b.rs", "fn b() {}\n");
-    write_file(&tmp, "c.rs", "fn c() {}\n");
+    write_file(&tmp, "a.rs", "fn a() {}\n")?;
+    write_file(&tmp, "b.rs", "fn b() {}\n")?;
+    write_file(&tmp, "c.rs", "fn c() {}\n")?;
 
     let langs = scan(&[tmp.path().to_path_buf()], &default_opts())?;
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust");
+        .context("should find Rust")?;
 
     assert_eq!(
         rust.reports.len(),
@@ -291,12 +318,12 @@ fn given_scan_results_then_report_file_count_matches_reports_vec_len() -> Result
 fn given_scan_results_then_lines_equals_code_plus_comments_plus_blanks() -> Result<()> {
     let tmp = TempDir::new()?;
     let src = "// comment\nfn main() {\n    println!(\"hi\");\n}\n\n";
-    write_file(&tmp, "main.rs", src);
+    write_file(&tmp, "main.rs", src)?;
 
     let langs = scan(&[tmp.path().to_path_buf()], &default_opts())?;
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust");
+        .context("should find Rust")?;
 
     let expected_lines = rust.code + rust.comments + rust.blanks;
     assert_eq!(
@@ -310,13 +337,13 @@ fn given_scan_results_then_lines_equals_code_plus_comments_plus_blanks() -> Resu
 #[test]
 fn given_multi_file_scan_then_total_code_is_sum_of_report_stats() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "a.rs", "fn a() {}\n");
-    write_file(&tmp, "b.rs", "fn b() {}\nfn c() {}\n");
+    write_file(&tmp, "a.rs", "fn a() {}\n")?;
+    write_file(&tmp, "b.rs", "fn b() {}\nfn c() {}\n")?;
 
     let langs = scan(&[tmp.path().to_path_buf()], &default_opts())?;
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust");
+        .context("should find Rust")?;
 
     let sum_from_reports: usize = rust.reports.iter().map(|r| r.stats.summarise().code).sum();
 
@@ -330,8 +357,8 @@ fn given_multi_file_scan_then_total_code_is_sum_of_report_stats() -> Result<()> 
 #[test]
 fn given_scan_results_then_every_detected_language_has_positive_code() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "main.rs", "fn main() {}\n");
-    write_file(&tmp, "script.py", "print('hi')\n");
+    write_file(&tmp, "main.rs", "fn main() {}\n")?;
+    write_file(&tmp, "script.py", "print('hi')\n")?;
 
     let langs = scan(&[tmp.path().to_path_buf()], &default_opts())?;
 
@@ -352,9 +379,9 @@ fn given_scan_results_then_every_detected_language_has_positive_code() -> Result
 #[test]
 fn given_exclude_pattern_with_nested_match_when_scanned_then_nested_excluded() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "src/main.rs", "fn main() {}\n");
-    write_file(&tmp, "tests/integration.rs", "fn test() {}\n");
-    write_file(&tmp, "benches/bench.rs", "fn bench() {}\n");
+    write_file(&tmp, "src/main.rs", "fn main() {}\n")?;
+    write_file(&tmp, "tests/integration.rs", "fn test() {}\n")?;
+    write_file(&tmp, "benches/bench.rs", "fn bench() {}\n")?;
 
     let mut opts = default_opts();
     opts.excluded = vec!["tests".to_string(), "benches".to_string()];
@@ -362,7 +389,7 @@ fn given_exclude_pattern_with_nested_match_when_scanned_then_nested_excluded() -
     let langs = scan(&[tmp.path().to_path_buf()], &opts)?;
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust");
+        .context("should find Rust")?;
 
     assert_eq!(
         rust.code, 1,

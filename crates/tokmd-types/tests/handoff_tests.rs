@@ -219,9 +219,10 @@ fn given_handoff_manifest_then_all_required_fields_accessible() {
 // =============================================================================
 
 #[test]
-fn given_handoff_manifest_when_serialized_then_json_has_required_fields() {
+fn given_handoff_manifest_when_serialized_then_json_has_required_fields() -> serde_json::Result<()>
+{
     let manifest = sample_handoff_manifest();
-    let json: Value = serde_json::to_value(manifest).unwrap();
+    let json: Value = serde_json::to_value(manifest)?;
 
     assert_eq!(json["schema_version"], HANDOFF_SCHEMA_VERSION);
     assert!(json["generated_at_ms"].is_number());
@@ -243,22 +244,25 @@ fn given_handoff_manifest_when_serialized_then_json_has_required_fields() {
     assert!(json["total_files"].is_number());
     assert!(json["bundled_files"].is_number());
     assert!(json["intelligence_preset"].is_string());
+    Ok(())
 }
 
 #[test]
-fn given_handoff_manifest_when_optional_fields_empty_then_omitted_from_json() {
+fn given_handoff_manifest_when_optional_fields_empty_then_omitted_from_json()
+-> serde_json::Result<()> {
     let manifest = sample_handoff_manifest();
-    let json = serde_json::to_string(&manifest).unwrap();
+    let json = serde_json::to_string(&manifest)?;
 
     assert!(!json.contains("\"rank_by_effective\""));
     assert!(!json.contains("\"fallback_reason\""));
     assert!(!json.contains("\"excluded_by_policy\""));
     assert!(!json.contains("\"token_estimation\""));
     assert!(!json.contains("\"code_audit\""));
+    Ok(())
 }
 
 #[test]
-fn given_handoff_manifest_with_optional_fields_then_present_in_json() {
+fn given_handoff_manifest_with_optional_fields_then_present_in_json() -> serde_json::Result<()> {
     let mut manifest = sample_handoff_manifest();
     manifest.rank_by_effective = Some("churn".to_string());
     manifest.fallback_reason = Some("git not available".to_string());
@@ -275,13 +279,14 @@ fn given_handoff_manifest_with_optional_fields_then_present_in_json() {
     ));
     manifest.code_audit = Some(TokenAudit::from_output(340_000, 320_000));
 
-    let json: Value = serde_json::to_value(manifest).unwrap();
+    let json: Value = serde_json::to_value(manifest)?;
     assert_eq!(json["rank_by_effective"], "churn");
     assert_eq!(json["fallback_reason"], "git not available");
     assert!(json["excluded_by_policy"].is_array());
     assert_eq!(json["excluded_by_policy"][0]["path"], "gen/proto.rs");
     assert!(json["token_estimation"].is_object());
     assert!(json["code_audit"].is_object());
+    Ok(())
 }
 
 // =============================================================================
@@ -289,10 +294,10 @@ fn given_handoff_manifest_with_optional_fields_then_present_in_json() {
 // =============================================================================
 
 #[test]
-fn given_handoff_manifest_when_roundtripped_then_data_preserved() {
+fn given_handoff_manifest_when_roundtripped_then_data_preserved() -> serde_json::Result<()> {
     let manifest = sample_handoff_manifest();
-    let json_str = serde_json::to_string(&manifest).unwrap();
-    let back: HandoffManifest = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&manifest)?;
+    let back: HandoffManifest = serde_json::from_str(&json_str)?;
 
     assert_eq!(back.schema_version, manifest.schema_version);
     assert_eq!(back.mode, manifest.mode);
@@ -304,6 +309,7 @@ fn given_handoff_manifest_when_roundtripped_then_data_preserved() {
     assert_eq!(back.artifacts.len(), manifest.artifacts.len());
     assert_eq!(back.included_files.len(), manifest.included_files.len());
     assert_eq!(back.capabilities.len(), manifest.capabilities.len());
+    Ok(())
 }
 
 // =============================================================================
@@ -311,11 +317,12 @@ fn given_handoff_manifest_when_roundtripped_then_data_preserved() {
 // =============================================================================
 
 #[test]
-fn given_handoff_manifest_when_serialized_twice_then_output_identical() {
+fn given_handoff_manifest_when_serialized_twice_then_output_identical() -> serde_json::Result<()> {
     let manifest = sample_handoff_manifest();
-    let json1 = serde_json::to_string_pretty(&manifest).unwrap();
-    let json2 = serde_json::to_string_pretty(&manifest).unwrap();
+    let json1 = serde_json::to_string_pretty(&manifest)?;
+    let json2 = serde_json::to_string_pretty(&manifest)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // =============================================================================
@@ -363,7 +370,8 @@ fn given_minimal_intelligence_then_all_optional_fields_none() {
 }
 
 #[test]
-fn given_standard_intelligence_then_tree_and_derived_present() {
+fn given_standard_intelligence_then_tree_and_derived_present()
+-> Result<(), Box<dyn std::error::Error>> {
     let intel = HandoffIntelligence {
         tree: Some("├── src/\n│   ├── lib.rs\n│   └── main.rs".to_string()),
         tree_depth: Some(3),
@@ -395,14 +403,30 @@ fn given_standard_intelligence_then_tree_and_derived_present() {
 
     assert!(intel.tree.is_some());
     assert_eq!(intel.tree_depth, Some(3));
-    assert_eq!(intel.hotspots.as_ref().unwrap().len(), 1);
-    assert_eq!(intel.complexity.as_ref().unwrap().total_functions, 120);
-    assert_eq!(intel.derived.as_ref().unwrap().dominant_lang, "Rust");
+    assert_eq!(intel.hotspots.as_ref().ok_or("missing hotspots")?.len(), 1);
+    assert_eq!(
+        intel
+            .complexity
+            .as_ref()
+            .ok_or("missing complexity")?
+            .total_functions,
+        120
+    );
+    assert_eq!(
+        intel
+            .derived
+            .as_ref()
+            .ok_or("missing derived")?
+            .dominant_lang,
+        "Rust"
+    );
     assert_eq!(intel.warnings.len(), 1);
+    Ok(())
 }
 
 #[test]
-fn given_handoff_intelligence_when_roundtripped_then_data_preserved() {
+fn given_handoff_intelligence_when_roundtripped_then_data_preserved()
+-> Result<(), Box<dyn std::error::Error>> {
     let intel = HandoffIntelligence {
         tree: Some("root".to_string()),
         tree_depth: Some(2),
@@ -420,11 +444,18 @@ fn given_handoff_intelligence_when_roundtripped_then_data_preserved() {
         warnings: vec![],
     };
 
-    let json_str = serde_json::to_string(&intel).unwrap();
-    let back: HandoffIntelligence = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&intel)?;
+    let back: HandoffIntelligence = serde_json::from_str(&json_str)?;
     assert_eq!(back.tree, intel.tree);
     assert_eq!(back.tree_depth, intel.tree_depth);
-    assert_eq!(back.derived.as_ref().unwrap().dominant_lang, "Python");
+    assert_eq!(
+        back.derived
+            .as_ref()
+            .ok_or("missing derived")?
+            .dominant_lang,
+        "Python"
+    );
+    Ok(())
 }
 
 // =============================================================================
@@ -432,18 +463,19 @@ fn given_handoff_intelligence_when_roundtripped_then_data_preserved() {
 // =============================================================================
 
 #[test]
-fn given_hotspot_when_serialized_then_all_fields_present() {
+fn given_hotspot_when_serialized_then_all_fields_present() -> serde_json::Result<()> {
     let hotspot = HandoffHotspot {
         path: "src/engine.rs".to_string(),
         commits: 100,
         lines: 1500,
         score: 150_000,
     };
-    let json: Value = serde_json::to_value(hotspot).unwrap();
+    let json: Value = serde_json::to_value(hotspot)?;
     assert_eq!(json["path"], "src/engine.rs");
     assert_eq!(json["commits"], 100);
     assert_eq!(json["lines"], 1500);
     assert_eq!(json["score"], 150_000);
+    Ok(())
 }
 
 // =============================================================================
@@ -475,9 +507,9 @@ fn given_context_receipt_then_schema_version_matches_constant() {
 }
 
 #[test]
-fn given_context_receipt_when_serialized_then_json_has_required_fields() {
+fn given_context_receipt_when_serialized_then_json_has_required_fields() -> serde_json::Result<()> {
     let receipt = sample_context_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
+    let json: Value = serde_json::to_value(receipt)?;
 
     assert_eq!(json["schema_version"], CONTEXT_SCHEMA_VERSION);
     assert!(json["generated_at_ms"].is_number());
@@ -490,13 +522,14 @@ fn given_context_receipt_when_serialized_then_json_has_required_fields() {
     assert!(json["rank_by"].is_string());
     assert!(json["file_count"].is_number());
     assert!(json["files"].is_array());
+    Ok(())
 }
 
 #[test]
-fn given_context_receipt_when_roundtripped_then_data_preserved() {
+fn given_context_receipt_when_roundtripped_then_data_preserved() -> serde_json::Result<()> {
     let receipt = sample_context_receipt();
-    let json_str = serde_json::to_string(&receipt).unwrap();
-    let back: ContextReceipt = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&receipt)?;
+    let back: ContextReceipt = serde_json::from_str(&json_str)?;
 
     assert_eq!(back.schema_version, receipt.schema_version);
     assert_eq!(back.mode, receipt.mode);
@@ -504,6 +537,7 @@ fn given_context_receipt_when_roundtripped_then_data_preserved() {
     assert_eq!(back.used_tokens, receipt.used_tokens);
     assert_eq!(back.file_count, receipt.file_count);
     assert_eq!(back.files.len(), receipt.files.len());
+    Ok(())
 }
 
 #[test]
@@ -513,11 +547,12 @@ fn given_context_receipt_then_used_tokens_le_budget() {
 }
 
 #[test]
-fn given_context_receipt_when_serialized_twice_then_output_identical() {
+fn given_context_receipt_when_serialized_twice_then_output_identical() -> serde_json::Result<()> {
     let receipt = sample_context_receipt();
-    let json1 = serde_json::to_string_pretty(&receipt).unwrap();
-    let json2 = serde_json::to_string_pretty(&receipt).unwrap();
+    let json1 = serde_json::to_string_pretty(&receipt)?;
+    let json2 = serde_json::to_string_pretty(&receipt)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // =============================================================================
@@ -525,26 +560,28 @@ fn given_context_receipt_when_serialized_twice_then_output_identical() {
 // =============================================================================
 
 #[test]
-fn given_context_receipt_when_optional_fields_empty_then_omitted() {
+fn given_context_receipt_when_optional_fields_empty_then_omitted() -> serde_json::Result<()> {
     let receipt = sample_context_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
+    let json = serde_json::to_string(&receipt)?;
 
     assert!(!json.contains("\"rank_by_effective\""));
     assert!(!json.contains("\"fallback_reason\""));
     assert!(!json.contains("\"excluded_by_policy\""));
     assert!(!json.contains("\"token_estimation\""));
     assert!(!json.contains("\"bundle_audit\""));
+    Ok(())
 }
 
 #[test]
-fn given_context_receipt_with_fallback_then_present_in_json() {
+fn given_context_receipt_with_fallback_then_present_in_json() -> serde_json::Result<()> {
     let mut receipt = sample_context_receipt();
     receipt.rank_by_effective = Some("tokens".to_string());
     receipt.fallback_reason = Some("churn unavailable without git".to_string());
 
-    let json: Value = serde_json::to_value(receipt).unwrap();
+    let json: Value = serde_json::to_value(receipt)?;
     assert_eq!(json["rank_by_effective"], "tokens");
     assert_eq!(json["fallback_reason"], "churn unavailable without git");
+    Ok(())
 }
 
 // =============================================================================
@@ -558,9 +595,10 @@ fn given_context_bundle_manifest_then_schema_version_matches_constant() {
 }
 
 #[test]
-fn given_context_bundle_manifest_when_serialized_then_json_has_required_fields() {
+fn given_context_bundle_manifest_when_serialized_then_json_has_required_fields()
+-> serde_json::Result<()> {
     let manifest = sample_context_bundle_manifest();
-    let json: Value = serde_json::to_value(manifest).unwrap();
+    let json: Value = serde_json::to_value(manifest)?;
 
     assert_eq!(json["schema_version"], CONTEXT_BUNDLE_SCHEMA_VERSION);
     assert!(json["generated_at_ms"].is_number());
@@ -575,13 +613,14 @@ fn given_context_bundle_manifest_when_serialized_then_json_has_required_fields()
     assert!(json["included_files"].is_array());
     assert!(json["excluded_paths"].is_array());
     assert!(json["excluded_patterns"].is_array());
+    Ok(())
 }
 
 #[test]
-fn given_context_bundle_manifest_when_roundtripped_then_data_preserved() {
+fn given_context_bundle_manifest_when_roundtripped_then_data_preserved() -> serde_json::Result<()> {
     let manifest = sample_context_bundle_manifest();
-    let json_str = serde_json::to_string(&manifest).unwrap();
-    let back: ContextBundleManifest = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&manifest)?;
+    let back: ContextBundleManifest = serde_json::from_str(&json_str)?;
 
     assert_eq!(back.schema_version, manifest.schema_version);
     assert_eq!(back.mode, manifest.mode);
@@ -589,6 +628,7 @@ fn given_context_bundle_manifest_when_roundtripped_then_data_preserved() {
     assert_eq!(back.bundle_bytes, manifest.bundle_bytes);
     assert_eq!(back.file_count, manifest.file_count);
     assert_eq!(back.artifacts.len(), manifest.artifacts.len());
+    Ok(())
 }
 
 // =============================================================================
@@ -596,7 +636,7 @@ fn given_context_bundle_manifest_when_roundtripped_then_data_preserved() {
 // =============================================================================
 
 #[test]
-fn given_context_log_record_when_serialized_then_all_fields_present() {
+fn given_context_log_record_when_serialized_then_all_fields_present() -> serde_json::Result<()> {
     let record = ContextLogRecord {
         schema_version: CONTEXT_SCHEMA_VERSION,
         generated_at_ms: 1700000000000,
@@ -611,14 +651,15 @@ fn given_context_log_record_when_serialized_then_all_fields_present() {
         output_destination: "stdout".to_string(),
     };
 
-    let json: Value = serde_json::to_value(record).unwrap();
+    let json: Value = serde_json::to_value(record)?;
     assert_eq!(json["schema_version"], CONTEXT_SCHEMA_VERSION);
     assert!(json["budget_tokens"].is_number());
     assert_eq!(json["output_destination"], "stdout");
+    Ok(())
 }
 
 #[test]
-fn given_context_log_record_when_roundtripped_then_data_preserved() {
+fn given_context_log_record_when_roundtripped_then_data_preserved() -> serde_json::Result<()> {
     let record = ContextLogRecord {
         schema_version: CONTEXT_SCHEMA_VERSION,
         generated_at_ms: 1700000000000,
@@ -633,10 +674,11 @@ fn given_context_log_record_when_roundtripped_then_data_preserved() {
         output_destination: "file.json".to_string(),
     };
 
-    let json_str = serde_json::to_string(&record).unwrap();
-    let back: ContextLogRecord = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&record)?;
+    let back: ContextLogRecord = serde_json::from_str(&json_str)?;
     assert_eq!(back.strategy, "spread");
     assert_eq!(back.file_count, 8);
+    Ok(())
 }
 
 // =============================================================================
@@ -667,7 +709,8 @@ fn given_context_file_row_with_skip_policy_then_effective_tokens_zero() {
 }
 
 #[test]
-fn given_context_file_row_with_head_tail_then_effective_tokens_less() {
+fn given_context_file_row_with_head_tail_then_effective_tokens_less()
+-> Result<(), Box<dyn std::error::Error>> {
     let row = ContextFileRow {
         path: "gen/big.rs".to_string(),
         module: "gen".to_string(),
@@ -684,7 +727,8 @@ fn given_context_file_row_with_head_tail_then_effective_tokens_less() {
         classifications: vec![FileClassification::Generated],
     };
 
-    assert!(row.effective_tokens.unwrap() < row.tokens);
+    assert!(row.effective_tokens.ok_or("missing effective_tokens")? < row.tokens);
+    Ok(())
 }
 
 // =============================================================================
@@ -692,10 +736,11 @@ fn given_context_file_row_with_head_tail_then_effective_tokens_less() {
 // =============================================================================
 
 #[test]
-fn given_handoff_manifest_then_json_has_no_null_required_fields() {
+fn given_handoff_manifest_then_json_has_no_null_required_fields()
+-> Result<(), Box<dyn std::error::Error>> {
     let manifest = sample_handoff_manifest();
-    let json: Value = serde_json::to_value(manifest).unwrap();
-    let obj = json.as_object().unwrap();
+    let json: Value = serde_json::to_value(manifest)?;
+    let obj = json.as_object().ok_or("expected a JSON object")?;
 
     for (key, value) in obj {
         assert!(
@@ -703,6 +748,7 @@ fn given_handoff_manifest_then_json_has_no_null_required_fields() {
             "HandoffManifest field '{key}' should not be null"
         );
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -784,26 +830,28 @@ fn given_all_receipt_types_then_schema_versions_are_independent() {
 // =============================================================================
 
 #[test]
-fn given_handoff_excluded_path_when_roundtripped_then_preserved() {
+fn given_handoff_excluded_path_when_roundtripped_then_preserved() -> serde_json::Result<()> {
     let path = HandoffExcludedPath {
         path: "target/debug".to_string(),
         reason: "build artifact".to_string(),
     };
-    let json_str = serde_json::to_string(&path).unwrap();
-    let back: HandoffExcludedPath = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&path)?;
+    let back: HandoffExcludedPath = serde_json::from_str(&json_str)?;
     assert_eq!(back.path, "target/debug");
     assert_eq!(back.reason, "build artifact");
+    Ok(())
 }
 
 #[test]
-fn given_context_excluded_path_when_roundtripped_then_preserved() {
+fn given_context_excluded_path_when_roundtripped_then_preserved() -> serde_json::Result<()> {
     let path = ContextExcludedPath {
         path: "dist/".to_string(),
         reason: "build output".to_string(),
     };
-    let json_str = serde_json::to_string(&path).unwrap();
-    let back: ContextExcludedPath = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&path)?;
+    let back: ContextExcludedPath = serde_json::from_str(&json_str)?;
     assert_eq!(back.path, "dist/");
+    Ok(())
 }
 
 // =============================================================================
@@ -811,7 +859,7 @@ fn given_context_excluded_path_when_roundtripped_then_preserved() {
 // =============================================================================
 
 #[test]
-fn given_artifact_with_hash_then_hash_present_in_json() {
+fn given_artifact_with_hash_then_hash_present_in_json() -> serde_json::Result<()> {
     let entry = ArtifactEntry {
         name: "code.txt".to_string(),
         path: "out/code.txt".to_string(),
@@ -822,13 +870,14 @@ fn given_artifact_with_hash_then_hash_present_in_json() {
             hash: "deadbeef".to_string(),
         }),
     };
-    let json: Value = serde_json::to_value(entry).unwrap();
+    let json: Value = serde_json::to_value(entry)?;
     assert!(json["hash"].is_object());
     assert_eq!(json["hash"]["algo"], "blake3");
+    Ok(())
 }
 
 #[test]
-fn given_artifact_without_hash_then_hash_omitted_from_json() {
+fn given_artifact_without_hash_then_hash_omitted_from_json() -> serde_json::Result<()> {
     let entry = ArtifactEntry {
         name: "map.jsonl".to_string(),
         path: "out/map.jsonl".to_string(),
@@ -836,8 +885,9 @@ fn given_artifact_without_hash_then_hash_omitted_from_json() {
         bytes: 1_000,
         hash: None,
     };
-    let json = serde_json::to_string(&entry).unwrap();
+    let json = serde_json::to_string(&entry)?;
     assert!(!json.contains("\"hash\""));
+    Ok(())
 }
 
 // =============================================================================

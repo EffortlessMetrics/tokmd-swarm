@@ -4,54 +4,128 @@
 //! numbers documented there match the constants exported by this crate.
 //! This prevents drift between code and documentation.
 
-use std::path::PathBuf;
+use std::path::Path;
 
-fn workspace_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+fn workspace_root() -> Result<&'static Path, &'static str> {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf()
+        .and_then(Path::parent)
+        .ok_or("expected the crate under the workspace crates directory")
 }
 
-/// Parse a markdown table row containing `constant_name` and return the version
-/// number from the adjacent column. Handles both CLAUDE.md style
-/// (`` `CONST = N` ``) and SCHEMA.md style (``| N | `CONST` |``).
-fn extract_version_for(content: &str, constant_name: &str) -> Option<u32> {
-    for line in content.lines() {
-        if !line.contains(constant_name) {
+fn one_version<'a>(name: &str, mut values: impl Iterator<Item = &'a str>) -> Result<u32, String> {
+    let value = values.next().ok_or_else(|| format!("missing {name}"))?;
+    if values.next().is_some() {
+        return Err(format!("duplicate {name}"));
+    }
+    value
+        .parse()
+        .map_err(|e| format!("invalid version for {name} ({value:?}): {e}"))
+}
+
+fn section<'a>(content: &'a str, heading: &str) -> Result<impl Iterator<Item = &'a str>, String> {
+    let mut lines = content.lines().map(str::trim);
+    if !lines.any(|line| line == heading) {
+        return Err(format!("missing {heading}"));
+    }
+    if lines.clone().any(|line| line == heading) {
+        return Err(format!("duplicate {heading}"));
+    }
+    Ok(lines.take_while(|line| !line.starts_with('#')))
+}
+
+fn guide_version(content: &str, name: &str) -> Result<u32, String> {
+    let values = section(content, "## Schema Version Sync")?.filter_map(|line| {
+        // A definition can have an explanation after its first inline code span.
+        let bullet = line
+            .strip_prefix(['-', '*', '+'])?
+            .strip_prefix(char::is_whitespace)?
+            .trim_start();
+        let (definition, _) = bullet.strip_prefix('`')?.split_once('`')?;
+        let (key, value) = definition.split_once('=')?;
+        (key.trim() == name).then_some(value.trim())
+    });
+    one_version(name, values)
+}
+
+fn table_version(content: &str, family: &str, name: &str) -> Result<u32, String> {
+    // Different receipt families can share a version number. Check the
+    // correspondence in the current table, independent of row order.
+    let mut values = Vec::new();
+    for line in section(content, "### Current Versions")? {
+        // A Markdown row may omit the outer pipes and the Applies To cell.
+        let row = line.strip_prefix('|').unwrap_or(line);
+        let mut cells = row.split('|').map(str::trim);
+        let (Some(label), Some(version), Some(constant)) =
+            (cells.next(), cells.next(), cells.next())
+        else {
+            continue;
+        };
+        let label = label.trim_matches('*');
+        let key = constant.strip_prefix('`').and_then(|s| s.strip_suffix('`'));
+        if label != family && key != Some(name) {
             continue;
         }
-        // CLAUDE.md style: `SCHEMA_VERSION = 2`
-        let eq_pattern = format!("{constant_name} = ");
-        if let Some(pos) = line.find(&eq_pattern) {
-            let rest = &line[pos + eq_pattern.len()..];
-            let num: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-            if let Ok(v) = num.parse::<u32>() {
-                return Some(v);
-            }
+        if label != family || key != Some(name) {
+            return Err(format!(
+                "expected {family} / {name}, found {label} / {constant}"
+            ));
         }
-        // SCHEMA.md table style: | 2 | `SCHEMA_VERSION` |
-        if line.contains('|') {
-            let cols: Vec<&str> = line.split('|').map(str::trim).collect();
-            for (i, col) in cols.iter().enumerate() {
-                if col.contains(constant_name) {
-                    // Version is typically in the column before or after
-                    for &offset in &[1i32, -1] {
-                        let idx = i as i32 + offset;
-                        if idx >= 0 && (idx as usize) < cols.len() {
-                            let candidate = cols[idx as usize].trim().replace('`', "");
-                            if let Ok(v) = candidate.parse::<u32>() {
-                                return Some(v);
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        values.push(version);
     }
-    None
+    one_version(name, values.into_iter())
+}
+
+#[test]
+fn guide_requires_one_exact_version_definition() {
+    let parse = |lines: &str| {
+        guide_version(
+            &format!("## Schema Version Sync\n{lines}"),
+            "SCHEMA_VERSION",
+        )
+    };
+    let decoy = "- `CONTEXT_SCHEMA_VERSION = 9`";
+    let core = "- `SCHEMA_VERSION = 2`";
+    assert!(parse(decoy).is_err());
+    assert_eq!(parse(&format!("{decoy}\n{core}")), Ok(2));
+    assert!(parse(&format!("{core}\n- `SCHEMA_VERSION = 3`")).is_err());
+    assert!(parse("- `SCHEMA_VERSION = 2x`").is_err());
+    assert_eq!(parse(&format!("{core} (core receipts)")), Ok(2));
+    assert!(parse(&format!("- `SCHEMA_VERSION = 3` (core receipts)\n{core}")).is_err());
+    assert!(parse(&format!("{core}\n* `SCHEMA_VERSION = 3`")).is_err());
+    assert_eq!(parse("+ `SCHEMA_VERSION = 2`"), Ok(2));
+    assert!(parse(&format!("## Example\n{core}")).is_err());
+}
+
+#[test]
+fn table_requires_one_exact_version_definition() {
+    let parse = |rows: &str| {
+        table_version(
+            &format!("### Current Versions\n{rows}"),
+            "Core",
+            "SCHEMA_VERSION",
+        )
+    };
+    let decoy = "| Context | 9 | `CONTEXT_SCHEMA_VERSION` |";
+    let core = "| **Core** | 2 | `SCHEMA_VERSION` |";
+    assert!(parse(decoy).is_err());
+    assert_eq!(parse(&format!("{decoy}\n{core}")), Ok(2));
+    assert!(parse(&format!("{core}\n| Core | 3 | `SCHEMA_VERSION` |")).is_err());
+    assert!(parse("| Core | bad | `SCHEMA_VERSION` | 2 |").is_err());
+    for row in [
+        "| **Core** | 998 | `SCHEMA_VERSION`",
+        "Core | 998 | `SCHEMA_VERSION`",
+    ] {
+        assert!(parse(&format!("{core}\n{row}")).is_err());
+        assert_eq!(parse(row), Ok(998));
+    }
+    let swapped = "| **Context Bundle** | 2 | `SCHEMA_VERSION` |\n| **Core** | 2 | `CONTEXT_BUNDLE_SCHEMA_VERSION` |";
+    assert!(parse(swapped).is_err());
+    assert!(parse(&format!("### Version Changelog\n{core}")).is_err());
+    assert_eq!(
+        parse(&format!("{core}\n### Version Changelog\n{swapped}")),
+        Ok(2)
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -59,9 +133,9 @@ fn extract_version_for(content: &str, constant_name: &str) -> Option<u32> {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn claude_md_schema_version_matches_code() {
-    let claude_md = std::fs::read_to_string(workspace_root().join("CLAUDE.md"))
-        .expect("CLAUDE.md should exist at workspace root");
+fn claude_md_schema_version_matches_code() -> Result<(), Box<dyn std::error::Error>> {
+    let claude_md = std::fs::read_to_string(workspace_root()?.join("CLAUDE.md"))
+        .map_err(|e| format!("cannot read CLAUDE.md: {e}"))?;
 
     let cases: &[(&str, u32)] = &[
         ("SCHEMA_VERSION", tokmd_types::SCHEMA_VERSION),
@@ -84,13 +158,13 @@ fn claude_md_schema_version_matches_code() {
     ];
 
     for (name, expected) in cases {
-        let doc_val = extract_version_for(&claude_md, name)
-            .unwrap_or_else(|| panic!("CLAUDE.md should mention {name}"));
+        let doc_val = guide_version(&claude_md, name).map_err(|e| format!("CLAUDE.md: {e}"))?;
         assert_eq!(
             doc_val, *expected,
             "CLAUDE.md says {name} = {doc_val}, but code says {expected}"
         );
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -98,36 +172,41 @@ fn claude_md_schema_version_matches_code() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn schema_md_version_table_matches_code() {
-    let schema_md = std::fs::read_to_string(workspace_root().join("docs").join("SCHEMA.md"))
-        .expect("docs/SCHEMA.md should exist");
+fn schema_md_version_table_matches_code() -> Result<(), Box<dyn std::error::Error>> {
+    let schema_md = std::fs::read_to_string(workspace_root()?.join("docs/SCHEMA.md"))
+        .map_err(|e| format!("cannot read docs/SCHEMA.md: {e}"))?;
 
-    let cases: &[(&str, u32)] = &[
-        ("SCHEMA_VERSION", tokmd_types::SCHEMA_VERSION),
+    let cases: &[(&str, &str, u32)] = &[
+        ("Core", "SCHEMA_VERSION", tokmd_types::SCHEMA_VERSION),
         (
+            "Cockpit",
             "COCKPIT_SCHEMA_VERSION",
             tokmd_types::cockpit::COCKPIT_SCHEMA_VERSION,
         ),
         (
+            "Handoff",
             "HANDOFF_SCHEMA_VERSION",
             tokmd_types::HANDOFF_SCHEMA_VERSION,
         ),
         (
+            "Context",
             "CONTEXT_SCHEMA_VERSION",
             tokmd_types::CONTEXT_SCHEMA_VERSION,
         ),
         (
+            "Context Bundle",
             "CONTEXT_BUNDLE_SCHEMA_VERSION",
             tokmd_types::CONTEXT_BUNDLE_SCHEMA_VERSION,
         ),
     ];
 
-    for (name, expected) in cases {
-        let doc_val = extract_version_for(&schema_md, name)
-            .unwrap_or_else(|| panic!("docs/SCHEMA.md should mention {name}"));
+    for (family, name, expected) in cases {
+        let doc_val =
+            table_version(&schema_md, family, name).map_err(|e| format!("docs/SCHEMA.md: {e}"))?;
         assert_eq!(
             doc_val, *expected,
             "docs/SCHEMA.md says {name} = {doc_val}, but code says {expected}"
         );
     }
+    Ok(())
 }

@@ -1,5 +1,6 @@
 //! Depth tests for tokmd-format analysis HTML rendering.
 
+use anyhow::Context as _;
 use tokmd_analysis_types::*;
 use tokmd_format::analysis::html::render;
 
@@ -346,11 +347,15 @@ fn metric_card_shows_context_fit() {
 }
 
 #[test]
-fn metric_card_no_context_fit_when_absent() {
+fn metric_card_no_context_fit_when_absent() -> anyhow::Result<()> {
     let mut r = receipt_with_derived();
-    r.derived.as_mut().unwrap().context_window = None;
+    r.derived
+        .as_mut()
+        .context("missing derived report")?
+        .context_window = None;
     let html = render(&r);
     assert!(!html.contains("Context Fit"));
+    Ok(())
 }
 
 // ── 4. Table rows ─────────────────────────────────────────────────
@@ -393,149 +398,211 @@ fn table_row_code_formatted() {
 // ── 5. HTML escaping ──────────────────────────────────────────────
 
 #[test]
-fn escape_html_in_path_xss() {
+fn escape_html_in_path_xss() -> anyhow::Result<()> {
     let mut r = receipt_with_derived();
-    r.derived.as_mut().unwrap().top.largest_lines[0].path = "<script>alert('xss')</script>".into();
+    r.derived
+        .as_mut()
+        .context("missing derived report")?
+        .top
+        .largest_lines
+        .first_mut()
+        .context("missing sample row")?
+        .path = "<script>alert('xss')</script>".into();
     let html = render(&r);
     assert!(html.contains("&lt;script&gt;"));
     assert!(!html.contains("<script>alert"));
+    Ok(())
 }
 
 #[test]
-fn escape_html_ampersand_in_module() {
+fn escape_html_ampersand_in_module() -> anyhow::Result<()> {
     let mut r = receipt_with_derived();
-    r.derived.as_mut().unwrap().top.largest_lines[0].module = "a&b".into();
+    r.derived
+        .as_mut()
+        .context("missing derived report")?
+        .top
+        .largest_lines
+        .first_mut()
+        .context("missing sample row")?
+        .module = "a&b".into();
     let html = render(&r);
     assert!(html.contains("a&amp;b"));
+    Ok(())
 }
 
 #[test]
-fn escape_html_quotes_in_lang() {
+fn escape_html_quotes_in_lang() -> anyhow::Result<()> {
     let mut r = receipt_with_derived();
-    r.derived.as_mut().unwrap().top.largest_lines[0].lang = r#"C"plus""#.into();
+    r.derived
+        .as_mut()
+        .context("missing derived report")?
+        .top
+        .largest_lines
+        .first_mut()
+        .context("missing sample row")?
+        .lang = r#"C"plus""#.into();
     let html = render(&r);
     assert!(html.contains("C&quot;plus&quot;"));
+    Ok(())
 }
 
 #[test]
-fn escape_html_single_quote() {
+fn escape_html_single_quote() -> anyhow::Result<()> {
     let mut r = receipt_with_derived();
-    r.derived.as_mut().unwrap().top.largest_lines[0].path = "it's.rs".into();
+    r.derived
+        .as_mut()
+        .context("missing derived report")?
+        .top
+        .largest_lines
+        .first_mut()
+        .context("missing sample row")?
+        .path = "it's.rs".into();
     let html = render(&r);
     assert!(html.contains("it&#x27;s.rs"));
+    Ok(())
 }
 
 #[test]
-fn escape_combined_special_chars() {
+fn escape_combined_special_chars() -> anyhow::Result<()> {
     let mut r = receipt_with_derived();
-    r.derived.as_mut().unwrap().top.largest_lines[0].path = r#"<a href="x">&'"#.into();
+    r.derived
+        .as_mut()
+        .context("missing derived report")?
+        .top
+        .largest_lines
+        .first_mut()
+        .context("missing sample row")?
+        .path = r#"<a href="x">&'"#.into();
     let html = render(&r);
     assert!(html.contains("&lt;a href=&quot;x&quot;&gt;&amp;&#x27;"));
+    Ok(())
 }
 
 // ── 6. Report JSON safety ─────────────────────────────────────────
 
 #[test]
-fn report_json_no_raw_angle_brackets() {
+fn report_json_no_raw_angle_brackets() -> anyhow::Result<()> {
     let mut r = receipt_with_derived();
-    r.derived.as_mut().unwrap().top.largest_lines[0].path =
-        "</script><img onerror=alert(1)>".into();
+    r.derived
+        .as_mut()
+        .context("missing derived report")?
+        .top
+        .largest_lines
+        .first_mut()
+        .context("missing sample row")?
+        .path = "</script><img onerror=alert(1)>".into();
     let html = render(&r);
     // The JSON section must not contain raw < or >
-    let json_start = html.find("const REPORT_DATA =").unwrap();
-    let json_section = &html[json_start..json_start + 500];
-    assert!(!json_section.contains("</script>"));
+    let json_section = crate::report_json(&html)?;
+    assert!(
+        !json_section.contains(['<', '>']),
+        "raw angle bracket in REPORT_DATA"
+    );
+    Ok(())
 }
 
 #[test]
-fn report_json_uses_unicode_escapes() {
+fn report_json_uses_unicode_escapes() -> anyhow::Result<()> {
     let mut r = receipt_with_derived();
-    r.derived.as_mut().unwrap().top.largest_lines[0].path = "<>".into();
+    r.derived
+        .as_mut()
+        .context("missing derived report")?
+        .top
+        .largest_lines
+        .first_mut()
+        .context("missing sample row")?
+        .path = "<>".into();
     let html = render(&r);
     assert!(html.contains("\\u003c"));
     assert!(html.contains("\\u003e"));
+    Ok(())
 }
 
 #[test]
-fn report_json_preserves_valid_json_structure() {
+fn report_json_preserves_valid_json_structure() -> anyhow::Result<()> {
     let r = receipt_with_derived();
     let html = render(&r);
-    let json_start = html.find("const REPORT_DATA = ").unwrap() + "const REPORT_DATA = ".len();
-    let json_end = html[json_start..].find(";\n").unwrap() + json_start;
-    let json_str = &html[json_start..json_end];
+    let json_str = crate::report_json(&html)?;
     // Undo the angle-bracket escaping for parse validation
     let json_str = json_str.replace("\\u003c", "<").replace("\\u003e", ">");
-    let parsed: serde_json::Value = serde_json::from_str(&json_str).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&json_str)?;
     assert!(parsed.get("files").unwrap().is_array());
+    Ok(())
 }
 
 // ── 7. Large dataset rendering ────────────────────────────────────
 
 #[test]
-fn table_rows_capped_at_100() {
+fn table_rows_capped_at_100() -> anyhow::Result<()> {
     let mut r = receipt_with_derived();
-    let d = r.derived.as_mut().unwrap();
+    let d = r.derived.as_mut().context("missing derived report")?;
     d.top.largest_lines = (0..150)
         .map(|i| make_file_row(&format!("src/file_{i}.rs"), "Rust", 100 + i))
         .collect();
     let html = render(&r);
     let count = html.matches("data-path=").count();
     assert_eq!(count, 100, "table rows should be capped at 100");
+    Ok(())
 }
 
 #[test]
-fn large_dataset_report_json_has_all_files() {
+fn large_dataset_report_json_has_all_files() -> anyhow::Result<()> {
     let mut r = receipt_with_derived();
-    let d = r.derived.as_mut().unwrap();
+    let d = r.derived.as_mut().context("missing derived report")?;
     d.top.largest_lines = (0..200)
         .map(|i| make_file_row(&format!("src/file_{i}.rs"), "Rust", 100))
         .collect();
     let html = render(&r);
     // JSON section contains all files (no cap)
-    let json_start = html.find("const REPORT_DATA = ").unwrap() + "const REPORT_DATA = ".len();
-    let json_end = html[json_start..].find(";\n").unwrap() + json_start;
-    let json_str = &html[json_start..json_end];
-    let json_str = json_str.replace("\\u003c", "<").replace("\\u003e", ">");
-    let parsed: serde_json::Value = serde_json::from_str(&json_str).unwrap();
-    assert_eq!(parsed["files"].as_array().unwrap().len(), 200);
+    let parsed: serde_json::Value = serde_json::from_str(crate::report_json(&html)?)?;
+    let files = parsed
+        .get("files")
+        .and_then(serde_json::Value::as_array)
+        .context("missing files")?;
+    assert_eq!(files.len(), 200);
+    Ok(())
 }
 
 // ── 8. Number formatting ──────────────────────────────────────────
 
 #[test]
-fn format_number_small_values() {
+fn format_number_small_values() -> anyhow::Result<()> {
     let mut r = receipt_with_derived();
-    let d = r.derived.as_mut().unwrap();
+    let d = r.derived.as_mut().context("missing derived report")?;
     d.totals.files = 3;
     let html = render(&r);
     assert!(html.contains(">3<"));
+    Ok(())
 }
 
 #[test]
-fn format_number_thousands() {
+fn format_number_thousands() -> anyhow::Result<()> {
     let mut r = receipt_with_derived();
-    let d = r.derived.as_mut().unwrap();
+    let d = r.derived.as_mut().context("missing derived report")?;
     d.totals.code = 5500;
     let html = render(&r);
     assert!(html.contains("5.5K"));
+    Ok(())
 }
 
 #[test]
-fn format_number_millions() {
+fn format_number_millions() -> anyhow::Result<()> {
     let mut r = receipt_with_derived();
-    let d = r.derived.as_mut().unwrap();
+    let d = r.derived.as_mut().context("missing derived report")?;
     d.totals.lines = 3_200_000;
     let html = render(&r);
     assert!(html.contains("3.2M"));
+    Ok(())
 }
 
 #[test]
-fn format_pct_renders_one_decimal() {
+fn format_pct_renders_one_decimal() -> anyhow::Result<()> {
     let mut r = receipt_with_derived();
-    let d = r.derived.as_mut().unwrap();
+    let d = r.derived.as_mut().context("missing derived report")?;
     d.doc_density.total.ratio = 0.3333;
     let html = render(&r);
     assert!(html.contains("33.3%"));
+    Ok(())
 }
 
 // ── 9. CSS classes ────────────────────────────────────────────────
@@ -639,30 +706,40 @@ fn treemap_container_present() {
 // ── 13. Determinism ───────────────────────────────────────────────
 
 #[test]
-fn deterministic_same_input_same_output() {
+fn deterministic_same_input_same_output() -> anyhow::Result<()> {
     let r = receipt_with_derived();
     let a = render(&r);
     let b = render(&r);
     // Replace timestamps since they may differ by a second
-    let strip = |s: String| {
-        let start = s.find("Generated: ").unwrap();
-        let end = s[start..].find("</div>").unwrap() + start;
-        format!("{}{}", &s[..start], &s[end..])
+    let strip = |s: String| -> anyhow::Result<String> {
+        let (head, tail) = s
+            .split_once("Generated: ")
+            .context("missing generation time")?;
+        let (_, rest) = tail
+            .split_once("</div>")
+            .context("unterminated generation time")?;
+        Ok(format!("{head}</div>{rest}"))
     };
-    assert_eq!(strip(a), strip(b));
+    assert_eq!(strip(a)?, strip(b)?);
+    Ok(())
 }
 
 #[test]
-fn deterministic_no_derived_identical() {
+fn deterministic_no_derived_identical() -> anyhow::Result<()> {
     let r = minimal_receipt();
     let a = render(&r);
     let b = render(&r);
-    let strip = |s: String| {
-        let start = s.find("Generated: ").unwrap();
-        let end = s[start..].find("</div>").unwrap() + start;
-        format!("{}{}", &s[..start], &s[end..])
+    let strip = |s: String| -> anyhow::Result<String> {
+        let (head, tail) = s
+            .split_once("Generated: ")
+            .context("missing generation time")?;
+        let (_, rest) = tail
+            .split_once("</div>")
+            .context("unterminated generation time")?;
+        Ok(format!("{head}</div>{rest}"))
     };
-    assert_eq!(strip(a), strip(b));
+    assert_eq!(strip(a)?, strip(b)?);
+    Ok(())
 }
 
 // ── 14. Snapshot tests ────────────────────────────────────────────
@@ -686,17 +763,32 @@ fn snapshot_empty_receipt_structure() {
 }
 
 #[test]
-fn snapshot_derived_receipt_metrics_section() {
+fn snapshot_derived_receipt_metrics_section() -> anyhow::Result<()> {
     let r = receipt_with_derived();
     let html = render(&r);
-    // Extract the metrics-grid div from the rendered HTML body
+    crate::check_metrics(
+        &html,
+        &[
+            ("Files", "10"),
+            ("Lines", "1.3K"),
+            ("Code", "1.0K"),
+            ("Tokens", "2.5K"),
+            ("Doc%", "16.7%"),
+            ("Context Fit", "2.5%"),
+        ],
+    )?;
+    // Keep the first-card snapshot alongside the complete grid check.
     let marker = r#"<div class="metrics-grid">"#;
-    let start = html.find(marker).unwrap();
-    // Find the closing </div> that matches the metrics-grid div
+    let start = html.find(marker).context("missing metrics grid")?;
     let inner_start = start + marker.len();
-    let end = html[inner_start..].find("</div>").unwrap() + inner_start + 6;
-    let section = &html[start..end];
+    let tail = html.get(inner_start..).context("invalid metrics offset")?;
+    let end =
+        tail.find("</div>").context("missing end of metric card")? + inner_start + "</div>".len();
+    let section = html
+        .get(start..end)
+        .context("invalid metric card boundary")?;
     insta::assert_snapshot!("derived_metrics_grid", section);
+    Ok(())
 }
 
 // ── 15. Property tests ────────────────────────────────────────────

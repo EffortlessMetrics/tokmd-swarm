@@ -1415,19 +1415,19 @@ fn toml_string(s: &str) -> String {
 mod tests {
     use super::*;
 
-    fn parse(source: &str) -> Vec<Finding> {
-        let syntax = syn::parse_file(source).expect("parse test source");
+    fn parse(source: &str) -> Result<Vec<Finding>> {
+        let syntax = syn::parse_file(source).context("parse test source")?;
         let mut visitor = PanicVisitor {
             rel_path: PathBuf::from("test.rs"),
             ..PanicVisitor::default()
         };
         visitor.visit_file(&syntax);
-        visitor.findings
+        Ok(visitor.findings)
     }
 
     #[test]
     fn proposals_assign_one_id_per_unapproved_identity() -> Result<()> {
-        let findings = parse("fn f() { x.unwrap(); x.unwrap(); y.unwrap(); }");
+        let findings = parse("fn f() { x.unwrap(); x.unwrap(); y.unwrap(); }")?;
         assert_eq!(findings.len(), 3);
         let empty: AllowlistFile = toml::from_str("schema_version = \"0.3\"")?;
         let (text, count) = proposed_entries(&findings, &empty)?;
@@ -1435,7 +1435,7 @@ mod tests {
         assert_eq!(count, 2);
         assert_eq!(proposed.allow.len(), 2);
         assert_eq!(next_id(&proposed)?, 3);
-        let more = parse("fn f() { x.unwrap(); z.unwrap(); }");
+        let more = parse("fn f() { x.unwrap(); z.unwrap(); }")?;
         let (text, count) = proposed_entries(&more, &proposed)?;
         let added: AllowlistFile = toml::from_str(&text)?;
         assert_eq!(count, 1);
@@ -1446,25 +1446,26 @@ mod tests {
     }
 
     #[test]
-    fn detects_unwrap_in_function() {
+    fn detects_unwrap_in_function() -> Result<()> {
         let findings = parse(
             r#"
             fn read_thing(path: &str) -> String {
                 std::fs::read_to_string(path).unwrap()
             }
             "#,
-        );
+        )?;
         assert_eq!(findings.len(), 1, "{findings:?}");
-        let f = &findings[0];
+        let f = findings.first().context("expected a method-call finding")?;
         assert_eq!(f.family, Family::Unwrap);
         assert_eq!(f.selector.kind, SelectorKind::MethodCall);
         assert_eq!(f.selector.callee, "unwrap");
         assert_eq!(f.selector.container, "read_thing");
         assert!(f.selector.receiver_fingerprint.contains("read_to_string"));
+        Ok(())
     }
 
     #[test]
-    fn detects_panic_macro_in_impl_method() {
+    fn detects_panic_macro_in_impl_method() -> Result<()> {
         let findings = parse(
             r#"
             struct Thing;
@@ -1474,16 +1475,17 @@ mod tests {
                 }
             }
             "#,
-        );
+        )?;
         assert_eq!(findings.len(), 1);
-        let f = &findings[0];
+        let f = findings.first().context("expected a macro finding")?;
         assert_eq!(f.family, Family::PanicMacro);
         assert_eq!(f.selector.kind, SelectorKind::MacroInvocation);
         assert_eq!(f.selector.container, "Thing::boom");
+        Ok(())
     }
 
     #[test]
-    fn trait_impl_containers_disambiguate_same_named_methods() {
+    fn trait_impl_containers_disambiguate_same_named_methods() -> Result<()> {
         // Pins the `visit_item_impl` container naming across the syn 3
         // `ItemImpl::trait_` tuple change. The dropped element was the `!` of
         // a negative impl, so every case below must name the trait exactly as
@@ -1507,7 +1509,7 @@ mod tests {
                 }
             }
             "#,
-        );
+        )?;
 
         let containers: Vec<&str> = findings
             .iter()
@@ -1525,10 +1527,11 @@ mod tests {
             ],
             "{findings:?}"
         );
+        Ok(())
     }
 
     #[test]
-    fn negative_impl_is_traversed_without_disturbing_later_containers() {
+    fn negative_impl_is_traversed_without_disturbing_later_containers() -> Result<()> {
         // syn 2 carried the negative-impl `!` as a leading `Option<Not>` in
         // `ItemImpl::trait_`; syn 3 drops it from the tuple. A negative impl
         // has an empty body, so it contributes no findings of its own — what
@@ -1574,7 +1577,7 @@ mod tests {
             "the negative impl must still parse with its trait path"
         );
 
-        let findings = parse(source);
+        let findings = parse(source)?;
 
         let containers: Vec<&str> = findings
             .iter()
@@ -1585,10 +1588,11 @@ mod tests {
             vec!["Thing::helper", "<Thing as PartialEq>::eq"],
             "{findings:?}"
         );
+        Ok(())
     }
 
     #[test]
-    fn detects_element_and_range_indexing() {
+    fn detects_element_and_range_indexing() -> Result<()> {
         let findings = parse(
             r#"
             fn split(s: &str) -> &str {
@@ -1596,14 +1600,15 @@ mod tests {
                 &s[1..3]
             }
             "#,
-        );
+        )?;
         let families: Vec<Family> = findings.iter().map(|f| f.family).collect();
         assert!(families.contains(&Family::ElementIndexing), "{families:?}");
         assert!(families.contains(&Family::RangeIndexing), "{families:?}");
+        Ok(())
     }
 
     #[test]
-    fn nested_modules_disambiguate_container() {
+    fn nested_modules_disambiguate_container() -> Result<()> {
         let findings = parse(
             r#"
             mod a {
@@ -1613,7 +1618,7 @@ mod tests {
                 pub fn boom() { panic!("b"); }
             }
             "#,
-        );
+        )?;
         assert_eq!(findings.len(), 2);
         let containers: Vec<&str> = findings
             .iter()
@@ -1621,10 +1626,11 @@ mod tests {
             .collect();
         assert!(containers.contains(&"a::boom"), "{containers:?}");
         assert!(containers.contains(&"b::boom"), "{containers:?}");
+        Ok(())
     }
 
     #[test]
-    fn trait_impls_disambiguate_container() {
+    fn trait_impls_disambiguate_container() -> Result<()> {
         let findings = parse(
             r#"
             use std::fmt;
@@ -1640,7 +1646,7 @@ mod tests {
                 }
             }
             "#,
-        );
+        )?;
         assert_eq!(findings.len(), 2);
         let containers: Vec<&str> = findings
             .iter()
@@ -1658,6 +1664,7 @@ mod tests {
                 .any(|c| c.contains("Debug") && c.contains("fmt")),
             "{containers:?}"
         );
+        Ok(())
     }
 
     #[test]
@@ -1672,7 +1679,7 @@ mod tests {
     }
 
     #[test]
-    fn closures_disambiguate_within_a_function() {
+    fn closures_disambiguate_within_a_function() -> Result<()> {
         let findings = parse(
             r#"
             fn run() {
@@ -1680,13 +1687,14 @@ mod tests {
                 let _ = (|| { panic!("second"); })();
             }
             "#,
-        );
+        )?;
         let containers: Vec<&str> = findings
             .iter()
             .map(|f| f.selector.container.as_str())
             .collect();
         assert!(containers.contains(&"run::<closure-0>"), "{containers:?}");
         assert!(containers.contains(&"run::<closure-1>"), "{containers:?}");
+        Ok(())
     }
 
     #[test]
@@ -1716,26 +1724,30 @@ mod tests {
     }
 
     #[test]
-    fn ignores_safe_code() {
+    fn ignores_safe_code() -> Result<()> {
         let findings = parse(
             r#"
             fn ok(x: Option<i32>) -> Option<i32> {
                 x.map(|v| v + 1)
             }
             "#,
-        );
+        )?;
         assert!(findings.is_empty(), "{findings:?}");
+        Ok(())
     }
 
     #[test]
-    fn matches_allowlist_by_selector_not_line() {
+    fn matches_allowlist_by_selector_not_line() -> Result<()> {
         let source = r#"
             fn fixture() -> String {
                 std::fs::read_to_string("x").unwrap()
             }
         "#;
-        let findings = parse(source);
-        let finding = findings.into_iter().next().expect("finding");
+        let findings = parse(source)?;
+        let finding = findings
+            .into_iter()
+            .next()
+            .context("expected the fixture finding")?;
 
         let allowlist_toml = format!(
             r#"
@@ -1757,15 +1769,16 @@ receiver_fingerprint = {receiver}
 "#,
             receiver = toml_string(&finding.selector.receiver_fingerprint),
         );
-        let allowlist: AllowlistFile = toml::from_str(&allowlist_toml).expect("parse allowlist");
-        let report = evaluate(&[finding], &allowlist).expect("evaluate");
+        let allowlist: AllowlistFile = toml::from_str(&allowlist_toml)?;
+        let report = evaluate(&[finding], &allowlist)?;
         assert_eq!(report.unallowlisted.len(), 0, "{report:?}");
         assert_eq!(report.matched_count, 1);
         assert!(report.stale.is_empty(), "{report:?}");
+        Ok(())
     }
 
     #[test]
-    fn flags_stale_entry() {
+    fn flags_stale_entry() -> Result<()> {
         let allowlist_toml = r#"
 schema_version = "0.3"
 [[allow]]
@@ -1783,10 +1796,11 @@ container = "gone"
 callee = "unwrap"
 receiver_fingerprint = "no::longer::here()"
 "#;
-        let allowlist: AllowlistFile = toml::from_str(allowlist_toml).expect("parse");
-        let report = evaluate(&[], &allowlist).expect("evaluate");
+        let allowlist: AllowlistFile = toml::from_str(allowlist_toml)?;
+        let report = evaluate(&[], &allowlist)?;
         assert_eq!(report.stale.len(), 1, "{report:?}");
         assert!(report.has_errors());
+        Ok(())
     }
 
     #[test]
@@ -1811,7 +1825,7 @@ receiver_fingerprint = "no::longer::here()"
 
     #[test]
     fn saved_entry_is_valid_through_its_last_utc_day_in_both_modes() -> Result<()> {
-        let findings = parse("fn f() { x.unwrap(); }");
+        let findings = parse("fn f() { x.unwrap(); }")?;
         let allowlist: AllowlistFile = toml::from_str(
             r#"
 schema_version = "0.3"
@@ -1848,7 +1862,7 @@ receiver_fingerprint = "x"
     }
 
     #[test]
-    fn flags_expired_entry() {
+    fn flags_expired_entry() -> Result<()> {
         let allowlist_toml = r#"
 schema_version = "0.3"
 [[allow]]
@@ -1866,30 +1880,32 @@ container = "f"
 callee = "unwrap"
 receiver_fingerprint = "x"
 "#;
-        let allowlist: AllowlistFile = toml::from_str(allowlist_toml).expect("parse");
-        let report = evaluate(&[], &allowlist).expect("evaluate");
+        let allowlist: AllowlistFile = toml::from_str(allowlist_toml)?;
+        let report = evaluate(&[], &allowlist)?;
         // Stale + expired both fire (selector is unmatched and date is past).
         assert!(!report.expired.is_empty(), "{report:?}");
+        Ok(())
     }
 
     #[test]
-    fn flags_unallowlisted_finding() {
+    fn flags_unallowlisted_finding() -> Result<()> {
         let findings = parse(
             r#"
             fn boom() { panic!("x"); }
             "#,
-        );
+        )?;
         let allowlist = AllowlistFile {
             schema_version: SCHEMA_VERSION.to_string(),
             allow: Vec::new(),
         };
-        let report = evaluate(&findings, &allowlist).expect("evaluate");
+        let report = evaluate(&findings, &allowlist)?;
         assert_eq!(report.unallowlisted.len(), 1);
         assert!(report.has_errors());
+        Ok(())
     }
 
     #[test]
-    fn rejects_unknown_classification() {
+    fn rejects_unknown_classification() -> Result<()> {
         let allowlist_toml = r#"
 schema_version = "0.3"
 [[allow]]
@@ -1907,8 +1923,8 @@ container = "f"
 callee = "unwrap"
 receiver_fingerprint = "x"
 "#;
-        let allowlist: AllowlistFile = toml::from_str(allowlist_toml).expect("parse");
-        let report = evaluate(&[], &allowlist).expect("evaluate");
+        let allowlist: AllowlistFile = toml::from_str(allowlist_toml)?;
+        let report = evaluate(&[], &allowlist)?;
         assert!(
             report
                 .shape
@@ -1916,6 +1932,7 @@ receiver_fingerprint = "x"
                 .any(|s| s.contains("classification must be one of")),
             "{report:?}"
         );
+        Ok(())
     }
 
     #[test]

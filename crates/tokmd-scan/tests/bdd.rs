@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use tempfile::TempDir;
 use tokmd_scan::scan;
 use tokmd_settings::ScanOptions;
@@ -36,12 +36,14 @@ fn crate_src() -> PathBuf {
 }
 
 /// Write a file inside `dir`, creating intermediate directories as needed.
-fn write_file(dir: &TempDir, rel: &str, content: &str) {
+fn write_file(dir: &TempDir, rel: &str, content: &str) -> Result<()> {
     let path = dir.path().join(rel);
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("create parent directories");
+        fs::create_dir_all(parent)
+            .with_context(|| format!("create fixture directory {}", parent.display()))?;
     }
-    fs::write(&path, content).expect("write test file");
+    fs::write(&path, content).with_context(|| format!("write fixture {}", path.display()))?;
+    Ok(())
 }
 
 // ===========================================================================
@@ -64,7 +66,7 @@ fn given_rust_source_when_scanned_then_code_lines_positive() -> Result<()> {
     let langs = scan(&[crate_src()], &default_opts())?;
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust language");
+        .context("should find Rust language")?;
 
     assert!(rust.code > 0, "expected positive code-line count");
     assert!(rust.lines() > 0, "expected positive total-line count");
@@ -83,14 +85,14 @@ fn given_empty_directory_when_scanned_then_result_is_empty() -> Result<()> {
 #[test]
 fn given_temp_rust_file_when_scanned_then_detected() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "main.rs", "fn main() {}\n");
+    write_file(&tmp, "main.rs", "fn main() {}\n")?;
 
     let langs = scan(&[tmp.path().to_path_buf()], &default_opts())?;
 
     assert!(langs.get(&tokei::LanguageType::Rust).is_some());
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust language");
+        .context("should find Rust language")?;
     assert!(rust.code > 0);
     Ok(())
 }
@@ -103,8 +105,8 @@ fn given_temp_rust_file_when_scanned_then_detected() -> Result<()> {
 fn given_two_temp_dirs_when_scanned_then_results_merged() -> Result<()> {
     let a = TempDir::new()?;
     let b = TempDir::new()?;
-    write_file(&a, "a.rs", "fn a() {}\n");
-    write_file(&b, "b.rs", "fn b() {}\nfn c() {}\n");
+    write_file(&a, "a.rs", "fn a() {}\n")?;
+    write_file(&b, "b.rs", "fn b() {}\nfn c() {}\n")?;
 
     let langs = scan(
         &[a.path().to_path_buf(), b.path().to_path_buf()],
@@ -113,7 +115,7 @@ fn given_two_temp_dirs_when_scanned_then_results_merged() -> Result<()> {
 
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust language");
+        .context("should find Rust language")?;
     // Two source files ⇒ at least 2 code lines (one from each dir).
     assert!(rust.code >= 2);
     Ok(())
@@ -124,8 +126,8 @@ fn given_two_temp_dirs_when_scanned_then_results_merged() -> Result<()> {
 // ===========================================================================
 
 #[test]
-fn given_nonexistent_path_when_scanned_then_error_returned() {
-    let tmp = TempDir::new().expect("create temp dir");
+fn given_nonexistent_path_when_scanned_then_error_returned() -> Result<()> {
+    let tmp = TempDir::new().context("create temp dir")?;
     let bad = tmp.path().join("nope");
 
     let err = scan(&[bad], &default_opts()).unwrap_err();
@@ -133,6 +135,7 @@ fn given_nonexistent_path_when_scanned_then_error_returned() {
         err.to_string().contains("Path not found"),
         "error should mention 'Path not found', got: {err}"
     );
+    Ok(())
 }
 
 #[test]
@@ -150,7 +153,7 @@ fn given_mixed_valid_and_invalid_paths_when_scanned_then_error_returned() {
 #[test]
 fn given_exclusion_matching_all_files_when_scanned_then_result_empty() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "hello.rs", "fn hello() {}\n");
+    write_file(&tmp, "hello.rs", "fn hello() {}\n")?;
 
     let mut opts = default_opts();
     // Exclude everything under the temp dir via a catch-all glob.
@@ -172,7 +175,7 @@ fn given_exclusion_matching_all_files_when_scanned_then_result_empty() -> Result
 #[test]
 fn given_exclusion_not_matching_when_scanned_then_files_still_counted() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "main.rs", "fn main() {}\n");
+    write_file(&tmp, "main.rs", "fn main() {}\n")?;
 
     let mut opts = default_opts();
     opts.excluded = vec!["*.py".to_string()]; // won't match .rs
@@ -185,8 +188,8 @@ fn given_exclusion_not_matching_when_scanned_then_files_still_counted() -> Resul
 #[test]
 fn given_subdirectory_exclusion_when_scanned_then_subdir_skipped() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "root.rs", "fn root() {}\n");
-    write_file(&tmp, "vendor/dep.rs", "fn dep() {}\n");
+    write_file(&tmp, "root.rs", "fn root() {}\n")?;
+    write_file(&tmp, "vendor/dep.rs", "fn dep() {}\n")?;
 
     let mut opts = default_opts();
     opts.excluded = vec!["vendor".to_string()];
@@ -194,7 +197,7 @@ fn given_subdirectory_exclusion_when_scanned_then_subdir_skipped() -> Result<()>
     let langs = scan(&[tmp.path().to_path_buf()], &opts)?;
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust language");
+        .context("should find Rust language")?;
 
     // Only root.rs should be counted (1 code line).
     assert_eq!(rust.code, 1, "vendor/ should have been excluded");
@@ -232,8 +235,8 @@ fn given_config_mode_auto_when_scanned_then_succeeds() -> Result<()> {
 #[test]
 fn given_hidden_flag_when_scanned_then_hidden_files_included() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, ".hidden.rs", "fn secret() {}\n");
-    write_file(&tmp, "visible.rs", "fn public() {}\n");
+    write_file(&tmp, ".hidden.rs", "fn secret() {}\n")?;
+    write_file(&tmp, "visible.rs", "fn public() {}\n")?;
 
     let mut opts = default_opts();
     opts.hidden = true;
@@ -242,7 +245,7 @@ fn given_hidden_flag_when_scanned_then_hidden_files_included() -> Result<()> {
     let langs = scan(&[tmp.path().to_path_buf()], &opts)?;
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust language");
+        .context("should find Rust language")?;
 
     // Both hidden and visible files should be counted.
     assert!(rust.code >= 2, "hidden file should be counted");
@@ -256,13 +259,13 @@ fn given_treat_doc_strings_flag_when_scanned_then_doc_comments_counted_as_commen
 /// This is a doc comment.
 fn documented() {}
 ";
-    write_file(&tmp, "lib.rs", src);
+    write_file(&tmp, "lib.rs", src)?;
 
     // Scan without the flag.
     let without = scan(&[tmp.path().to_path_buf()], &default_opts())?;
     let rust_without = without
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust without doc-strings flag");
+        .context("should find Rust without doc-strings flag")?;
 
     // Scan with the flag.
     let mut opts = default_opts();
@@ -270,7 +273,7 @@ fn documented() {}
     let with = scan(&[tmp.path().to_path_buf()], &opts)?;
     let rust_with = with
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust with doc-strings flag");
+        .context("should find Rust with doc-strings flag")?;
 
     // With the flag, the doc comment line should move from "code" (or doc)
     // to "comments", so the comment count should be >= without-flag count.
@@ -295,10 +298,10 @@ fn given_same_input_when_scanned_twice_then_results_identical() -> Result<()> {
 
     let rust1 = r1
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust in first scan");
+        .context("should find Rust in first scan")?;
     let rust2 = r2
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust in second scan");
+        .context("should find Rust in second scan")?;
 
     assert_eq!(rust1.code, rust2.code, "code lines must be identical");
     assert_eq!(
@@ -316,9 +319,9 @@ fn given_same_input_when_scanned_twice_then_results_identical() -> Result<()> {
 #[test]
 fn given_multiple_languages_when_scanned_then_all_detected() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "app.rs", "fn main() {}\n");
-    write_file(&tmp, "util.py", "def util():\n    pass\n");
-    write_file(&tmp, "index.js", "function f() {}\n");
+    write_file(&tmp, "app.rs", "fn main() {}\n")?;
+    write_file(&tmp, "util.py", "def util():\n    pass\n")?;
+    write_file(&tmp, "index.js", "function f() {}\n")?;
 
     let langs = scan(&[tmp.path().to_path_buf()], &default_opts())?;
 
@@ -340,13 +343,13 @@ fn given_multiple_languages_when_scanned_then_all_detected() -> Result<()> {
 #[test]
 fn given_nested_structure_when_scanned_then_all_files_found() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "a/b/c/deep.rs", "fn deep() {}\n");
-    write_file(&tmp, "top.rs", "fn top() {}\n");
+    write_file(&tmp, "a/b/c/deep.rs", "fn deep() {}\n")?;
+    write_file(&tmp, "top.rs", "fn top() {}\n")?;
 
     let langs = scan(&[tmp.path().to_path_buf()], &default_opts())?;
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust language");
+        .context("should find Rust language")?;
 
     // Both files should be counted.
     assert!(rust.code >= 2);
@@ -364,12 +367,12 @@ fn given_large_rust_file_when_scanned_then_all_lines_counted() -> Result<()> {
     for i in 0..200 {
         content.push_str(&format!("fn func_{i}() {{}}\n"));
     }
-    write_file(&tmp, "big.rs", &content);
+    write_file(&tmp, "big.rs", &content)?;
 
     let langs = scan(&[tmp.path().to_path_buf()], &default_opts())?;
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust language");
+        .context("should find Rust language")?;
 
     assert!(rust.code >= 200, "all 200 functions should be counted");
     Ok(())
@@ -378,12 +381,12 @@ fn given_large_rust_file_when_scanned_then_all_lines_counted() -> Result<()> {
 #[test]
 fn given_only_comments_file_when_scanned_then_zero_code_lines() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "comments.rs", "// line 1\n// line 2\n// line 3\n");
+    write_file(&tmp, "comments.rs", "// line 1\n// line 2\n// line 3\n")?;
 
     let langs = scan(&[tmp.path().to_path_buf()], &default_opts())?;
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust language");
+        .context("should find Rust language")?;
 
     assert_eq!(rust.code, 0, "comment-only file should have 0 code lines");
     assert!(rust.comments >= 3, "should count at least 3 comment lines");
@@ -393,7 +396,7 @@ fn given_only_comments_file_when_scanned_then_zero_code_lines() -> Result<()> {
 #[test]
 fn given_only_blank_lines_file_when_scanned_then_zero_code_lines() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "blanks.rs", "\n\n\n\n\n");
+    write_file(&tmp, "blanks.rs", "\n\n\n\n\n")?;
 
     let langs = scan(&[tmp.path().to_path_buf()], &default_opts())?;
     // Rust won't detect a file with only blank lines as having code
@@ -411,9 +414,9 @@ fn given_only_blank_lines_file_when_scanned_then_zero_code_lines() -> Result<()>
 #[test]
 fn given_multiple_exclusion_patterns_when_scanned_then_all_patterns_applied() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "keep.rs", "fn keep() {}\n");
-    write_file(&tmp, "remove.py", "def remove(): pass\n");
-    write_file(&tmp, "also_remove.js", "function f() {}\n");
+    write_file(&tmp, "keep.rs", "fn keep() {}\n")?;
+    write_file(&tmp, "remove.py", "def remove(): pass\n")?;
+    write_file(&tmp, "also_remove.js", "function f() {}\n")?;
 
     let mut opts = default_opts();
     opts.excluded = vec!["*.py".to_string(), "*.js".to_string()];
@@ -455,12 +458,12 @@ fn main() {
     println!(\"hello\");
 }
 ";
-    write_file(&tmp, "mixed.rs", src);
+    write_file(&tmp, "mixed.rs", src)?;
 
     let langs = scan(&[tmp.path().to_path_buf()], &default_opts())?;
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust");
+        .context("should find Rust")?;
 
     assert!(rust.code > 0, "should have code lines");
     assert!(rust.comments > 0, "should have comment lines");
@@ -478,12 +481,12 @@ fn main() {
 #[test]
 fn given_single_line_file_when_scanned_then_one_code_line() -> Result<()> {
     let tmp = TempDir::new()?;
-    write_file(&tmp, "one.rs", "fn one() {}\n");
+    write_file(&tmp, "one.rs", "fn one() {}\n")?;
 
     let langs = scan(&[tmp.path().to_path_buf()], &default_opts())?;
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust");
+        .context("should find Rust")?;
 
     assert_eq!(rust.code, 1, "single function file = 1 code line");
     Ok(())
@@ -498,9 +501,9 @@ fn given_no_ignore_vcs_flag_when_scanned_then_gitignored_files_included() -> Res
     let tmp = TempDir::new()?;
     // The ignore walker only needs a repository marker.
     fs::create_dir(tmp.path().join(".git"))?;
-    write_file(&tmp, ".gitignore", "ignored.rs\n");
-    write_file(&tmp, "kept.rs", "fn kept() {}\n");
-    write_file(&tmp, "ignored.rs", "fn ignored() {}\n");
+    write_file(&tmp, ".gitignore", "ignored.rs\n")?;
+    write_file(&tmp, "kept.rs", "fn kept() {}\n")?;
+    write_file(&tmp, "ignored.rs", "fn ignored() {}\n")?;
 
     let mut opts = default_opts();
     opts.no_ignore_vcs = true;
@@ -508,7 +511,7 @@ fn given_no_ignore_vcs_flag_when_scanned_then_gitignored_files_included() -> Res
     let langs = scan(&[tmp.path().to_path_buf()], &opts)?;
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("should find Rust");
+        .context("should find Rust")?;
 
     // Both files should be counted since we disable vcs ignore
     assert!(

@@ -4,6 +4,7 @@
 //! TSV output, CSV export header, JSON envelope, top-N truncation,
 //! JSONL export, diff markdown, and multi-module reports.
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_format::{
@@ -212,7 +213,7 @@ fn default_scan_options() -> ScanOptions {
 // ── 1. Lang Markdown with 5+ languages ───────────────────────────────
 
 #[test]
-fn snapshot_lang_md_five_languages() {
+fn snapshot_lang_md_five_languages() -> anyhow::Result<()> {
     let report = five_lang_report();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -223,14 +224,15 @@ fn snapshot_lang_md_five_languages() {
     };
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)
-        .expect("operation must succeed");
+        .context("write_lang_report_to failed")?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }
 
 // ── 2. Module with nested modules (Markdown) ─────────────────────────
 
 #[test]
-fn snapshot_module_md_nested() {
+fn snapshot_module_md_nested() -> anyhow::Result<()> {
     let report = nested_module_report();
     let args = ModuleArgs {
         paths: vec![PathBuf::from(".")],
@@ -242,14 +244,15 @@ fn snapshot_module_md_nested() {
     };
     let mut buf = Vec::new();
     write_module_report_to(&mut buf, &report, &default_scan_options(), &args)
-        .expect("operation must succeed");
+        .context("write_module_report_to failed")?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }
 
 // ── 3. TSV output for lang ───────────────────────────────────────────
 
 #[test]
-fn snapshot_lang_tsv_five_languages() {
+fn snapshot_lang_tsv_five_languages() -> anyhow::Result<()> {
     let report = five_lang_report();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -260,14 +263,15 @@ fn snapshot_lang_tsv_five_languages() {
     };
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)
-        .expect("operation must succeed");
+        .context("write_lang_report_to failed")?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }
 
 // ── 4. Export CSV header line ────────────────────────────────────────
 
 #[test]
-fn snapshot_export_csv_header() {
+fn snapshot_export_csv_header() -> anyhow::Result<()> {
     let data = multi_file_export();
     let args = ExportArgs {
         paths: vec![PathBuf::from(".")],
@@ -283,14 +287,15 @@ fn snapshot_export_csv_header() {
         strip_prefix: None,
     };
     let mut buf = Vec::new();
-    write_export_csv_to(&mut buf, &data, &args).expect("operation must succeed");
+    write_export_csv_to(&mut buf, &data, &args).context("write_export_csv_to failed")?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }
 
 // ── 5. JSON envelope with metadata ───────────────────────────────────
 
 #[test]
-fn snapshot_export_json_envelope() {
+fn snapshot_export_json_envelope() -> anyhow::Result<()> {
     let data = multi_file_export();
     let args = ExportArgs {
         paths: vec![PathBuf::from(".")],
@@ -307,16 +312,17 @@ fn snapshot_export_json_envelope() {
     };
     let mut buf = Vec::new();
     write_export_json_to(&mut buf, &data, &default_scan_options(), &args)
-        .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
+        .context("write_export_json_to failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
     insta::assert_json_snapshot!(v);
+    Ok(())
 }
 
 // ── 6. Top-N truncation (show Other row) ─────────────────────────────
 
 #[test]
-fn snapshot_lang_md_top3_with_other() {
+fn snapshot_lang_md_top3_with_other() -> anyhow::Result<()> {
     let report = five_lang_report();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -327,14 +333,15 @@ fn snapshot_lang_md_top3_with_other() {
     };
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)
-        .expect("operation must succeed");
+        .context("write_lang_report_to failed")?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }
 
 // ── 7. JSONL export ──────────────────────────────────────────────────
 
 #[test]
-fn snapshot_export_jsonl() {
+fn snapshot_export_jsonl() -> anyhow::Result<()> {
     let data = multi_file_export();
     let args = ExportArgs {
         paths: vec![PathBuf::from(".")],
@@ -351,14 +358,15 @@ fn snapshot_export_jsonl() {
     };
     let mut buf = Vec::new();
     write_export_jsonl_to(&mut buf, &data, &default_scan_options(), &args)
-        .expect("operation must succeed");
+        .context("write_export_jsonl_to failed")?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }
 
 // ── 8. Module TSV output ─────────────────────────────────────────────
 
 #[test]
-fn snapshot_module_tsv_nested() {
+fn snapshot_module_tsv_nested() -> anyhow::Result<()> {
     let report = nested_module_report();
     let args = ModuleArgs {
         paths: vec![PathBuf::from(".")],
@@ -370,14 +378,15 @@ fn snapshot_module_tsv_nested() {
     };
     let mut buf = Vec::new();
     write_module_report_to(&mut buf, &report, &default_scan_options(), &args)
-        .expect("operation must succeed");
+        .context("write_module_report_to failed")?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }
 
 // ── 9. Module JSON output ────────────────────────────────────────────
 
 #[test]
-fn snapshot_module_json_nested() {
+fn snapshot_module_json_nested() -> anyhow::Result<()> {
     let report = nested_module_report();
     let args = ModuleArgs {
         paths: vec![PathBuf::from(".")],
@@ -389,12 +398,15 @@ fn snapshot_module_json_nested() {
     };
     let mut buf = Vec::new();
     write_module_report_to(&mut buf, &report, &default_scan_options(), &args)
-        .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let mut v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    v["generated_at_ms"] = serde_json::json!(0);
-    v["tool"]["version"] = serde_json::json!("0.0.0-test");
+        .context("write_module_report_to failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    *v.get_mut("generated_at_ms")
+        .context("missing generated_at_ms")? = serde_json::json!(0);
+    *v.pointer_mut("/tool/version")
+        .context("missing tool/version")? = serde_json::json!("0.0.0-test");
     insta::assert_json_snapshot!(v);
+    Ok(())
 }
 
 // ── 10. Diff markdown with removed language ──────────────────────────
@@ -465,7 +477,7 @@ fn snapshot_diff_md_removed_language() {
 // ── 11. Lang Markdown without files column ───────────────────────────
 
 #[test]
-fn snapshot_lang_md_no_files() {
+fn snapshot_lang_md_no_files() -> anyhow::Result<()> {
     let mut report = five_lang_report();
     report.with_files = false;
     let args = LangArgs {
@@ -477,14 +489,15 @@ fn snapshot_lang_md_no_files() {
     };
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)
-        .expect("operation must succeed");
+        .context("write_lang_report_to failed")?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }
 
 // ── 12. Export CSV with min_code filter ──────────────────────────────
 
 #[test]
-fn snapshot_export_csv_min_code() {
+fn snapshot_export_csv_min_code() -> anyhow::Result<()> {
     let data = multi_file_export();
     let args = ExportArgs {
         paths: vec![PathBuf::from(".")],
@@ -500,6 +513,7 @@ fn snapshot_export_csv_min_code() {
         strip_prefix: None,
     };
     let mut buf = Vec::new();
-    write_export_csv_to(&mut buf, &data, &args).expect("operation must succeed");
+    write_export_csv_to(&mut buf, &data, &args).context("write_export_csv_to failed")?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }

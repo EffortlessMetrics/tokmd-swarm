@@ -217,11 +217,11 @@ fn sample_derived() -> DerivedReport {
     }
 }
 
-fn text(output: RenderedOutput) -> String {
-    match output {
+fn text(output: RenderedOutput) -> anyhow::Result<String> {
+    Ok(match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
-    }
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -229,22 +229,24 @@ fn text(output: RenderedOutput) -> String {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_analysis_md_minimal() {
+fn snapshot_analysis_md_minimal() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let rendered = text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Md)?)?;
     insta::assert_snapshot!("analysis_md_minimal", rendered);
+    Ok(())
 }
 
 #[test]
-fn snapshot_analysis_md_with_derived() {
+fn snapshot_analysis_md_with_derived() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let rendered = text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Md)?)?;
     insta::assert_snapshot!("analysis_md_with_derived", rendered);
+    Ok(())
 }
 
 #[test]
-fn snapshot_analysis_md_full() {
+fn snapshot_analysis_md_full() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
     receipt.archetype = Some(Archetype {
@@ -284,8 +286,9 @@ fn snapshot_analysis_md_full() {
             source_kind: LicenseSourceKind::Text,
         }],
     });
-    let rendered = text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Md)?)?;
     insta::assert_snapshot!("analysis_md_full", rendered);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -293,18 +296,20 @@ fn snapshot_analysis_md_full() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_analysis_json_minimal() {
+fn snapshot_analysis_json_minimal() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let rendered = text(render(&receipt, AnalysisFormat::Json).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Json)?)?;
     insta::assert_snapshot!("analysis_json_minimal", rendered);
+    Ok(())
 }
 
 #[test]
-fn snapshot_analysis_json_with_derived() {
+fn snapshot_analysis_json_with_derived() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let rendered = text(render(&receipt, AnalysisFormat::Json).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Json)?)?;
     insta::assert_snapshot!("analysis_json_with_derived", rendered);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -312,18 +317,20 @@ fn snapshot_analysis_json_with_derived() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_analysis_jsonld_minimal() {
+fn snapshot_analysis_jsonld_minimal() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let rendered = text(render(&receipt, AnalysisFormat::Jsonld).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Jsonld)?)?;
     insta::assert_snapshot!("analysis_jsonld_minimal", rendered);
+    Ok(())
 }
 
 #[test]
-fn snapshot_analysis_jsonld_with_derived() {
+fn snapshot_analysis_jsonld_with_derived() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let rendered = text(render(&receipt, AnalysisFormat::Jsonld).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Jsonld)?)?;
     insta::assert_snapshot!("analysis_jsonld_with_derived", rendered);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -331,18 +338,20 @@ fn snapshot_analysis_jsonld_with_derived() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_analysis_xml_minimal() {
+fn snapshot_analysis_xml_minimal() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let rendered = text(render(&receipt, AnalysisFormat::Xml).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Xml)?)?;
     insta::assert_snapshot!("analysis_xml_minimal", rendered);
+    Ok(())
 }
 
 #[test]
-fn snapshot_analysis_xml_with_derived() {
+fn snapshot_analysis_xml_with_derived() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let rendered = text(render(&receipt, AnalysisFormat::Xml).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Xml)?)?;
     insta::assert_snapshot!("analysis_xml_with_derived", rendered);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -350,18 +359,20 @@ fn snapshot_analysis_xml_with_derived() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_analysis_svg_minimal() {
+fn snapshot_analysis_svg_minimal() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let rendered = text(render(&receipt, AnalysisFormat::Svg).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Svg)?)?;
     insta::assert_snapshot!("analysis_svg_minimal", rendered);
+    Ok(())
 }
 
 #[test]
-fn snapshot_analysis_svg_with_derived() {
+fn snapshot_analysis_svg_with_derived() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let rendered = text(render(&receipt, AnalysisFormat::Svg).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Svg)?)?;
     insta::assert_snapshot!("analysis_svg_with_derived", rendered);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -369,14 +380,15 @@ fn snapshot_analysis_svg_with_derived() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_analysis_mermaid_no_imports() {
+fn snapshot_analysis_mermaid_no_imports() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let rendered = text(render(&receipt, AnalysisFormat::Mermaid).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Mermaid)?)?;
     insta::assert_snapshot!("analysis_mermaid_no_imports", rendered);
+    Ok(())
 }
 
 #[test]
-fn snapshot_analysis_mermaid_with_imports() {
+fn snapshot_analysis_mermaid_with_imports() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.imports = Some(ImportReport {
         granularity: "module".into(),
@@ -393,8 +405,9 @@ fn snapshot_analysis_mermaid_with_imports() {
             },
         ],
     });
-    let rendered = text(render(&receipt, AnalysisFormat::Mermaid).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Mermaid)?)?;
     insta::assert_snapshot!("analysis_mermaid_with_imports", rendered);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -402,20 +415,22 @@ fn snapshot_analysis_mermaid_with_imports() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_analysis_tree_unavailable() {
+fn snapshot_analysis_tree_unavailable() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let rendered = text(render(&receipt, AnalysisFormat::Tree).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Tree)?)?;
     insta::assert_snapshot!("analysis_tree_unavailable", rendered);
+    Ok(())
 }
 
 #[test]
-fn snapshot_analysis_tree_with_data() {
+fn snapshot_analysis_tree_with_data() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut d = sample_derived();
     d.tree = Some("root\n  src/\n    lib.rs (500 lines)\n    main.rs (245 lines)\n  tests/\n    smoke.rs (65 lines)".into());
     receipt.derived = Some(d);
-    let rendered = text(render(&receipt, AnalysisFormat::Tree).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Tree)?)?;
     insta::assert_snapshot!("analysis_tree_with_data", rendered);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -423,13 +438,14 @@ fn snapshot_analysis_tree_with_data() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_analysis_html_with_derived() {
+fn snapshot_analysis_html_with_derived() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let rendered = text(render(&receipt, AnalysisFormat::Html).unwrap());
+    let rendered = text(render(&receipt, AnalysisFormat::Html)?)?;
     // Normalize the embedded timestamp so the snapshot is deterministic.
     let rendered = regex_replace_timestamp(&rendered);
     insta::assert_snapshot!("analysis_html_with_derived", rendered);
+    Ok(())
 }
 
 /// Replace the HTML timestamp line with a fixed value for determinism.

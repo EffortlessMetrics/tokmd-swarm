@@ -8,9 +8,21 @@
 //! fixture directory.
 
 mod common;
+#[path = "support/fixture_export.rs"]
+mod fixture_export;
+#[path = "support/inventory.rs"]
+mod inventory;
 
+use anyhow::Context;
+#[path = "support/export_jsonl.rs"]
+mod export_jsonl;
+#[path = "support/lang_exclusion.rs"]
+mod lang_exclusion;
+#[path = "support/row_totals.rs"]
+mod row_totals;
 use assert_cmd::Command;
 use predicates::prelude::*;
+use row_totals::check_total;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -33,27 +45,27 @@ fn nonexistent_path() -> std::path::PathBuf {
 }
 
 /// Run a command and return stdout as String.
-fn stdout_of(cmd: &mut Command) -> String {
-    let output = cmd.output().expect("failed to run tokmd");
+fn stdout_of(cmd: &mut Command) -> anyhow::Result<String> {
+    let output = cmd.output().context("failed to run tokmd")?;
     assert!(output.status.success(), "command failed: {:?}", cmd);
-    String::from_utf8(output.stdout).expect("stdout is not UTF-8")
+    String::from_utf8(output.stdout).context("stdout is not UTF-8")
 }
 
 /// Run a command and parse stdout as JSON.
-fn json_of(cmd: &mut Command) -> Value {
-    let raw = stdout_of(cmd);
-    serde_json::from_str(&raw).expect("stdout is not valid JSON")
+fn json_of(cmd: &mut Command) -> anyhow::Result<Value> {
+    let raw = stdout_of(cmd)?;
+    serde_json::from_str(&raw).context("stdout is not valid JSON")
 }
 
 /// Normalize non-deterministic envelope fields (timestamps, tool version).
-fn normalize_envelope(output: &str) -> String {
-    let re_ts = regex::Regex::new(r#""generated_at_ms":\s*\d+"#).expect("valid regex");
+fn normalize_envelope(output: &str) -> anyhow::Result<String> {
+    let re_ts = regex::Regex::new(r#""generated_at_ms":\s*\d+"#).context("valid regex")?;
     let s = re_ts
         .replace_all(output, r#""generated_at_ms":0"#)
         .to_string();
     let re_ver = regex::Regex::new(r#"("tool":\s*\{"name":\s*"tokmd",\s*"version":\s*")[^"]+"#)
-        .expect("valid regex");
-    re_ver.replace_all(&s, r#"${1}0.0.0"#).to_string()
+        .context("valid regex")?;
+    Ok(re_ver.replace_all(&s, r#"${1}0.0.0"#).to_string())
 }
 
 // ===========================================================================
@@ -70,12 +82,14 @@ fn version_flag_shows_tokmd() {
 }
 
 #[test]
-fn version_flag_matches_semver() {
+fn version_flag_matches_semver() -> anyhow::Result<()> {
     tokmd_bare()
         .arg("--version")
         .assert()
         .success()
-        .stdout(predicate::str::is_match(r"tokmd \d+\.\d+\.\d+").unwrap());
+        .stdout(predicate::str::is_match(r"tokmd \d+\.\d+\.\d+")?);
+
+    Ok(())
 }
 
 #[test]
@@ -172,14 +186,18 @@ fn lang_format_md_produces_markdown_table() {
 }
 
 #[test]
-fn lang_format_tsv_is_tab_separated() {
-    let out = stdout_of(tokmd_cmd().args(["lang", "--format", "tsv"]));
+fn lang_format_tsv_is_tab_separated() -> anyhow::Result<()> {
+    let out = stdout_of(tokmd_cmd().args(["lang", "--format", "tsv"]))?;
     let lines: Vec<&str> = out.lines().collect();
     assert!(lines.len() >= 2, "TSV needs header + at least 1 data row");
     assert!(lines[0].contains('\t'), "header line must contain tabs");
     // Every non-empty line should have the same number of tabs
-    let header_tabs = lines[0].matches('\t').count();
-    for line in &lines[1..] {
+    let header_tabs = lines
+        .first()
+        .context("missing header")?
+        .matches('\t')
+        .count();
+    for line in lines.iter().skip(1) {
         if !line.trim().is_empty() {
             assert_eq!(
                 line.matches('\t').count(),
@@ -188,21 +206,29 @@ fn lang_format_tsv_is_tab_separated() {
             );
         }
     }
+
+    Ok(())
 }
 
 #[test]
-fn lang_format_json_is_valid() {
-    let json = json_of(tokmd_cmd().args(["lang", "--format", "json"]));
+fn lang_format_json_is_valid() -> anyhow::Result<()> {
+    let json = json_of(tokmd_cmd().args(["lang", "--format", "json"]))?;
     assert!(json["schema_version"].is_number());
     assert_eq!(json["mode"], "lang");
     assert!(json["rows"].is_array());
     assert!(json["total"].is_object());
+
+    Ok(())
 }
 
 #[test]
-fn lang_json_rows_have_expected_fields() {
-    let json = json_of(tokmd_cmd().args(["lang", "--format", "json"]));
-    let rows = json["rows"].as_array().expect("rows is array");
+fn lang_json_rows_have_expected_fields() -> anyhow::Result<()> {
+    let json = json_of(tokmd_cmd().args(["lang", "--format", "json"]))?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows is array")?;
     assert!(
         !rows.is_empty(),
         "fixture must produce at least one language"
@@ -213,29 +239,47 @@ fn lang_json_rows_have_expected_fields() {
         assert!(row["lines"].is_number(), "row must have lines");
         assert!(row["files"].is_number(), "row must have files");
     }
+
+    Ok(())
 }
 
 #[test]
-fn lang_json_total_has_code_field() {
-    let json = json_of(tokmd_cmd().args(["lang", "--format", "json"]));
+fn lang_json_total_has_code_field() -> anyhow::Result<()> {
+    let json = json_of(tokmd_cmd().args(["lang", "--format", "json"]))?;
     assert!(json["total"]["code"].is_number());
-    let code = json["total"]["code"].as_u64().unwrap();
+    let code = json
+        .get("total")
+        .context("missing total")?
+        .get("code")
+        .context("missing code")?
+        .as_u64()
+        .context("expected an unsigned count")?;
     assert!(code > 0, "fixture should have non-zero total code lines");
+
+    Ok(())
 }
 
 #[test]
-fn lang_json_schema_version_is_positive() {
-    let json = json_of(tokmd_cmd().args(["lang", "--format", "json"]));
-    let sv = json["schema_version"].as_u64().unwrap();
+fn lang_json_schema_version_is_positive() -> anyhow::Result<()> {
+    let json = json_of(tokmd_cmd().args(["lang", "--format", "json"]))?;
+    let sv = json
+        .get("schema_version")
+        .context("missing schema_version")?
+        .as_u64()
+        .context("expected an unsigned count")?;
     assert!(sv >= 1, "schema_version must be >= 1");
+
+    Ok(())
 }
 
 #[test]
-fn lang_json_has_envelope_metadata() {
-    let json = json_of(tokmd_cmd().args(["lang", "--format", "json"]));
+fn lang_json_has_envelope_metadata() -> anyhow::Result<()> {
+    let json = json_of(tokmd_cmd().args(["lang", "--format", "json"]))?;
     assert!(json["generated_at_ms"].is_number());
     assert!(json["tool"].is_object());
     assert!(json["tool"]["name"].is_string());
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -253,27 +297,38 @@ fn module_default_produces_markdown() {
 }
 
 #[test]
-fn module_format_json_valid() {
-    let json = json_of(tokmd_cmd().args(["module", "--format", "json"]));
+fn module_format_json_valid() -> anyhow::Result<()> {
+    let json = json_of(tokmd_cmd().args(["module", "--format", "json"]))?;
     assert_eq!(json["mode"], "module");
     assert!(json["rows"].is_array());
     assert!(json["total"].is_object());
+
+    Ok(())
 }
 
 #[test]
-fn module_json_rows_have_module_field() {
-    let json = json_of(tokmd_cmd().args(["module", "--format", "json"]));
-    for row in json["rows"].as_array().unwrap() {
+fn module_json_rows_have_module_field() -> anyhow::Result<()> {
+    let json = json_of(tokmd_cmd().args(["module", "--format", "json"]))?;
+    for row in json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected an array")?
+    {
         assert!(row["module"].is_string(), "module row must have module key");
         assert!(row["code"].is_number(), "module row must have code");
     }
+
+    Ok(())
 }
 
 #[test]
-fn module_format_tsv_has_tabs() {
-    let out = stdout_of(tokmd_cmd().args(["module", "--format", "tsv"]));
+fn module_format_tsv_has_tabs() -> anyhow::Result<()> {
+    let out = stdout_of(tokmd_cmd().args(["module", "--format", "tsv"]))?;
     assert!(out.contains('\t'), "TSV output must contain tabs");
     assert!(out.lines().count() >= 2, "TSV needs header + data");
+
+    Ok(())
 }
 
 #[test]
@@ -309,46 +364,51 @@ fn module_depth_3_produces_output() {
 // ===========================================================================
 
 #[test]
-fn export_jsonl_produces_valid_lines() {
-    let out = stdout_of(tokmd_cmd().args(["export", "--format", "jsonl"]));
-    let lines: Vec<&str> = out.lines().filter(|l| !l.trim().is_empty()).collect();
-    assert!(lines.len() >= 2, "need meta + at least one data row");
-    for (i, line) in lines.iter().enumerate() {
-        let _: Value = serde_json::from_str(line)
-            .unwrap_or_else(|e| panic!("JSONL line {} is not valid JSON: {}", i + 1, e));
-    }
+fn export_jsonl_produces_valid_lines() -> anyhow::Result<()> {
+    let text = inventory::run(common::fixture_root(), &["export", "--format", "jsonl"])?;
+    let rows = export_jsonl::rows(&text)?;
+    fixture_export::check(&rows, None)?;
+    Ok(())
 }
 
 #[test]
-fn export_jsonl_first_line_is_meta() {
-    let out = stdout_of(tokmd_cmd().args(["export", "--format", "jsonl"]));
-    let first = out.lines().next().expect("must have at least one line");
-    let meta: Value = serde_json::from_str(first).unwrap();
+fn export_jsonl_first_line_is_meta() -> anyhow::Result<()> {
+    let out = stdout_of(tokmd_cmd().args(["export", "--format", "jsonl"]))?;
+    let first = out.lines().next().context("must have at least one line")?;
+    let meta: Value = serde_json::from_str(first)?;
     assert!(
         meta["schema_version"].is_number(),
         "meta line should contain schema_version"
     );
+
+    Ok(())
 }
 
 #[test]
-fn export_csv_has_header_and_data() {
-    let out = stdout_of(tokmd_cmd().args(["export", "--format", "csv"]));
+fn export_csv_has_header_and_data() -> anyhow::Result<()> {
+    let out = stdout_of(tokmd_cmd().args(["export", "--format", "csv"]))?;
     let lines: Vec<&str> = out.lines().collect();
     assert!(lines.len() >= 2, "CSV needs header + data");
-    let header = lines[0];
+    let header = lines.first().context("missing header")?;
     assert!(
         header.contains("path") || header.contains("language") || header.contains("code"),
         "CSV header should contain recognizable column names"
     );
+
+    Ok(())
 }
 
 #[test]
-fn export_csv_rows_have_consistent_column_count() {
-    let out = stdout_of(tokmd_cmd().args(["export", "--format", "csv"]));
+fn export_csv_rows_have_consistent_column_count() -> anyhow::Result<()> {
+    let out = stdout_of(tokmd_cmd().args(["export", "--format", "csv"]))?;
     let lines: Vec<&str> = out.lines().filter(|l| !l.trim().is_empty()).collect();
     assert!(lines.len() >= 2);
-    let header_cols = lines[0].matches(',').count();
-    for (i, line) in lines[1..].iter().enumerate() {
+    let header_cols = lines
+        .first()
+        .context("missing header")?
+        .matches(',')
+        .count();
+    for (i, line) in lines.iter().skip(1).enumerate() {
         let cols = line.matches(',').count();
         assert_eq!(
             cols,
@@ -359,22 +419,26 @@ fn export_csv_rows_have_consistent_column_count() {
             header_cols
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn export_json_is_valid_array() {
-    let json = json_of(tokmd_cmd().args(["export", "--format", "json"]));
+fn export_json_is_valid_array() -> anyhow::Result<()> {
+    let json = json_of(tokmd_cmd().args(["export", "--format", "json"]))?;
     assert!(
         json.is_object() || json.is_array(),
         "export JSON must be object or array"
     );
+
+    Ok(())
 }
 
 #[test]
-fn export_min_code_filter_works() {
-    let out_all = stdout_of(tokmd_cmd().args(["export", "--format", "jsonl", "--min-code", "0"]));
+fn export_min_code_filter_works() -> anyhow::Result<()> {
+    let out_all = stdout_of(tokmd_cmd().args(["export", "--format", "jsonl", "--min-code", "0"]))?;
     let out_filtered =
-        stdout_of(tokmd_cmd().args(["export", "--format", "jsonl", "--min-code", "9999"]));
+        stdout_of(tokmd_cmd().args(["export", "--format", "jsonl", "--min-code", "9999"]))?;
     let all_lines: Vec<&str> = out_all.lines().filter(|l| !l.trim().is_empty()).collect();
     let filtered_lines: Vec<&str> = out_filtered
         .lines()
@@ -385,18 +449,20 @@ fn export_min_code_filter_works() {
         filtered_lines.len() <= all_lines.len(),
         "min-code=9999 should filter out most rows"
     );
+
+    Ok(())
 }
 
 #[test]
-fn export_redact_none_shows_paths() {
-    let out = stdout_of(tokmd_cmd().args(["export", "--format", "jsonl", "--redact", "none"]));
+fn export_redact_none_shows_paths() -> anyhow::Result<()> {
+    let out = stdout_of(tokmd_cmd().args(["export", "--format", "jsonl", "--redact", "none"]))?;
     let data_lines: Vec<&str> = out
         .lines()
         .skip(1)
         .filter(|l| !l.trim().is_empty())
         .collect();
     if let Some(first_data) = data_lines.first() {
-        let row: Value = serde_json::from_str(first_data).unwrap();
+        let row: Value = serde_json::from_str(first_data)?;
         if let Some(path) = row.get("path").and_then(|p| p.as_str()) {
             // Unredacted paths should contain recognizable file extensions
             assert!(
@@ -405,6 +471,8 @@ fn export_redact_none_shows_paths() {
             );
         }
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -430,14 +498,24 @@ fn lang_children_separate_succeeds() {
 }
 
 #[test]
-fn lang_children_collapse_vs_separate_differ_in_json() {
+fn lang_children_collapse_vs_separate_differ_in_json() -> anyhow::Result<()> {
     let collapse =
-        json_of(tokmd_cmd().args(["lang", "--format", "json", "--children", "collapse"]));
+        json_of(tokmd_cmd().args(["lang", "--format", "json", "--children", "collapse"]))?;
     let separate =
-        json_of(tokmd_cmd().args(["lang", "--format", "json", "--children", "separate"]));
+        json_of(tokmd_cmd().args(["lang", "--format", "json", "--children", "separate"]))?;
 
-    let c_rows = collapse["rows"].as_array().unwrap().len();
-    let s_rows = separate["rows"].as_array().unwrap().len();
+    let c_rows = collapse
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected an array")?
+        .len();
+    let s_rows = separate
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected an array")?
+        .len();
     // Separate mode may produce more rows (embedded) or equal — never fewer
     assert!(
         s_rows >= c_rows,
@@ -445,6 +523,8 @@ fn lang_children_collapse_vs_separate_differ_in_json() {
         s_rows,
         c_rows
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -452,29 +532,47 @@ fn lang_children_collapse_vs_separate_differ_in_json() {
 // ===========================================================================
 
 #[test]
-fn lang_top_1_limits_rows_in_json() {
-    let json = json_of(tokmd_cmd().args(["lang", "--format", "json", "--top", "1"]));
-    let rows = json["rows"].as_array().unwrap();
+fn lang_top_1_limits_rows_in_json() -> anyhow::Result<()> {
+    let json = json_of(tokmd_cmd().args(["lang", "--format", "json", "--top", "1"]))?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected an array")?;
     // Should be at most 2 rows (1 real + "Other" roll-up)
     assert!(
         rows.len() <= 2,
         "top=1 should produce at most 2 rows (1 + Other), got {}",
         rows.len()
     );
+
+    Ok(())
 }
 
 #[test]
-fn lang_top_0_shows_all_rows() {
-    let json_all = json_of(tokmd_cmd().args(["lang", "--format", "json", "--top", "0"]));
-    let json_top1 = json_of(tokmd_cmd().args(["lang", "--format", "json", "--top", "1"]));
-    let all_len = json_all["rows"].as_array().unwrap().len();
-    let top1_len = json_top1["rows"].as_array().unwrap().len();
+fn lang_top_0_shows_all_rows() -> anyhow::Result<()> {
+    let json_all = json_of(tokmd_cmd().args(["lang", "--format", "json", "--top", "0"]))?;
+    let json_top1 = json_of(tokmd_cmd().args(["lang", "--format", "json", "--top", "1"]))?;
+    let all_len = json_all
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected an array")?
+        .len();
+    let top1_len = json_top1
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected an array")?
+        .len();
     assert!(
         all_len >= top1_len,
         "top=0 should show all rows ({} >= {})",
         all_len,
         top1_len
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -482,7 +580,7 @@ fn lang_top_0_shows_all_rows() {
 // ===========================================================================
 
 #[test]
-fn lang_files_flag_adds_file_info() {
+fn lang_files_flag_adds_file_info() -> anyhow::Result<()> {
     // The --files flag adds file counts and avg lines per file in md/tsv output
     tokmd_cmd()
         .args(["lang", "--files"])
@@ -490,12 +588,18 @@ fn lang_files_flag_adds_file_info() {
         .success()
         .stdout(predicate::str::is_empty().not());
     // In JSON, file info is always present — verify it
-    let json = json_of(tokmd_cmd().args(["lang", "--format", "json", "--files"]));
-    let rows = json["rows"].as_array().unwrap();
+    let json = json_of(tokmd_cmd().args(["lang", "--format", "json", "--files"]))?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected an array")?;
     assert!(!rows.is_empty());
     for row in rows {
         assert!(row["files"].is_number(), "each row should have files field");
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -503,18 +607,15 @@ fn lang_files_flag_adds_file_info() {
 // ===========================================================================
 
 #[test]
-fn lang_exclude_filters_files() {
-    let json_all = json_of(tokmd_cmd().args(["lang", "--format", "json"]));
-    let json_filtered =
-        json_of(tokmd_cmd().args(["lang", "--format", "json", "--exclude", "*.rs"]));
-
-    let total_all = json_all["total"]["code"].as_u64().unwrap_or(0);
-    let total_filtered = json_filtered["total"]["code"].as_u64().unwrap_or(0);
-    // Excluding *.rs should reduce code lines (fixture has .rs files)
-    assert!(
-        total_filtered <= total_all,
-        "excluding *.rs should reduce total code lines"
-    );
+fn lang_exclude_filters_files() -> anyhow::Result<()> {
+    let root = common::fixture_root();
+    let baseline = inventory::run(root, &["lang", "--format", "json"])?;
+    let filtered = inventory::run(root, &["lang", "--format", "json", "--exclude", "*.rs"])?;
+    lang_exclusion::check(
+        &serde_json::from_str(&baseline)?,
+        &serde_json::from_str(&filtered)?,
+        "Rust",
+    )
 }
 
 #[test]
@@ -686,14 +787,19 @@ fn err_analyze_invalid_format() {
 // ===========================================================================
 
 #[test]
-fn success_exit_code_is_zero() {
-    let output = tokmd_cmd().arg("lang").output().expect("run");
+fn success_exit_code_is_zero() -> anyhow::Result<()> {
+    let output = tokmd_cmd().arg("lang").output().context("run tokmd")?;
     assert_eq!(output.status.code(), Some(0));
+
+    Ok(())
 }
 
 #[test]
-fn frobnicate_unknown_subcommand_has_stable_error_output() {
-    let output = tokmd_bare().arg("frobnicate").output().expect("run");
+fn frobnicate_unknown_subcommand_has_stable_error_output() -> anyhow::Result<()> {
+    let output = tokmd_bare()
+        .arg("frobnicate")
+        .output()
+        .context("run tokmd")?;
 
     assert!(!output.status.success());
     assert!(output.stdout.is_empty(), "stdout should be empty");
@@ -711,6 +817,8 @@ fn frobnicate_unknown_subcommand_has_stable_error_output() {
         stderr.contains("Hints:"),
         "stderr should include the stable hints block, got: {stderr}"
     );
+
+    Ok(())
 }
 
 #[test]
@@ -758,64 +866,80 @@ fn export_with_explicit_path_arg() {
 // ===========================================================================
 
 #[test]
-fn lang_json_deterministic_across_runs() {
+fn lang_json_deterministic_across_runs() -> anyhow::Result<()> {
     let run = || {
         let out = tokmd_cmd()
             .args(["lang", "--format", "json"])
             .output()
-            .expect("run");
+            .context("run tokmd")?;
         assert!(out.status.success());
-        normalize_envelope(&String::from_utf8_lossy(&out.stdout))
+        let text = String::from_utf8(out.stdout)?;
+        assert!(!text.trim().is_empty(), "empty successful output");
+        normalize_envelope(&text)
     };
-    let a = run();
-    let b = run();
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "lang JSON must be byte-stable across runs");
+
+    Ok(())
 }
 
 #[test]
-fn module_json_deterministic_across_runs() {
+fn module_json_deterministic_across_runs() -> anyhow::Result<()> {
     let run = || {
         let out = tokmd_cmd()
             .args(["module", "--format", "json"])
             .output()
-            .expect("run");
+            .context("run tokmd")?;
         assert!(out.status.success());
-        normalize_envelope(&String::from_utf8_lossy(&out.stdout))
+        let text = String::from_utf8(out.stdout)?;
+        assert!(!text.trim().is_empty(), "empty successful output");
+        normalize_envelope(&text)
     };
-    let a = run();
-    let b = run();
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "module JSON must be byte-stable across runs");
+
+    Ok(())
 }
 
 #[test]
-fn export_jsonl_deterministic_across_runs() {
+fn export_jsonl_deterministic_across_runs() -> anyhow::Result<()> {
     let run = || {
         let out = tokmd_cmd()
             .args(["export", "--format", "jsonl"])
             .output()
-            .expect("run");
+            .context("run tokmd")?;
         assert!(out.status.success());
-        normalize_envelope(&String::from_utf8_lossy(&out.stdout))
+        let text = String::from_utf8(out.stdout)?;
+        assert!(!text.trim().is_empty(), "empty successful output");
+        normalize_envelope(&text)
     };
-    let a = run();
-    let b = run();
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "export JSONL must be byte-stable across runs");
+
+    Ok(())
 }
 
 #[test]
-fn lang_tsv_deterministic_across_runs() {
+fn lang_tsv_deterministic_across_runs() -> anyhow::Result<()> {
     let run = || stdout_of(tokmd_cmd().args(["lang", "--format", "tsv"]));
-    let a = run();
-    let b = run();
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "lang TSV must be stable across runs");
+
+    Ok(())
 }
 
 #[test]
-fn lang_md_deterministic_across_runs() {
+fn lang_md_deterministic_across_runs() -> anyhow::Result<()> {
     let run = || stdout_of(tokmd_cmd().args(["lang", "--format", "md"]));
-    let a = run();
-    let b = run();
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "lang Markdown must be stable across runs");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -823,75 +947,99 @@ fn lang_md_deterministic_across_runs() {
 // ===========================================================================
 
 #[test]
-fn lang_json_rows_sorted_by_code_descending() {
-    let json = json_of(tokmd_cmd().args(["lang", "--format", "json"]));
-    let rows = json["rows"].as_array().unwrap();
-    if rows.len() >= 2 {
-        let codes: Vec<u64> = rows
-            .iter()
-            .map(|r| r["code"].as_u64().unwrap_or(0))
-            .collect();
-        for window in codes.windows(2) {
-            assert!(
-                window[0] >= window[1],
-                "rows must be sorted by code descending: {} < {}",
-                window[0],
-                window[1]
-            );
-        }
+fn lang_json_rows_sorted_by_code_descending() -> anyhow::Result<()> {
+    let json: Value = serde_json::from_str(&inventory::run(
+        common::fixture_root(),
+        &["lang", "--format", "json"],
+    )?)?;
+    let rows = json
+        .get("rows")
+        .and_then(Value::as_array)
+        .context("missing language rows")?;
+    let mut codes = Vec::new();
+    for row in rows {
+        let code = row
+            .get("code")
+            .and_then(Value::as_u64)
+            .context("missing row code")?;
+        codes.push(code);
     }
+    assert!(codes.len() >= 2, "expected at least two languages");
+    assert!(
+        codes.is_sorted_by(|a, b| a >= b),
+        "codes should be descending: {codes:?}"
+    );
+    Ok(())
 }
 
 #[test]
-fn lang_json_total_equals_sum_of_rows() {
-    let json = json_of(tokmd_cmd().args(["lang", "--format", "json"]));
-    let rows = json["rows"].as_array().unwrap();
-    let sum: u64 = rows.iter().map(|r| r["code"].as_u64().unwrap_or(0)).sum();
-    let total = json["total"]["code"].as_u64().unwrap();
-    assert_eq!(sum, total, "total.code must equal sum of rows code");
+fn lang_json_total_equals_sum_of_rows() -> anyhow::Result<()> {
+    let json: Value = serde_json::from_str(&inventory::run(
+        common::fixture_root(),
+        &["lang", "--format", "json"],
+    )?)?;
+    check_total(&json, "code")
 }
 
 #[test]
-fn lang_json_lines_total_equals_sum() {
-    let json = json_of(tokmd_cmd().args(["lang", "--format", "json"]));
-    let rows = json["rows"].as_array().unwrap();
-    let sum: u64 = rows.iter().map(|r| r["lines"].as_u64().unwrap_or(0)).sum();
-    let total = json["total"]["lines"].as_u64().unwrap();
-    assert_eq!(sum, total, "total.lines must equal sum of rows lines");
+fn lang_json_lines_total_equals_sum() -> anyhow::Result<()> {
+    let json: Value = serde_json::from_str(&inventory::run(
+        common::fixture_root(),
+        &["lang", "--format", "json"],
+    )?)?;
+    check_total(&json, "lines")
 }
 
 #[test]
-fn lang_json_files_total_equals_sum() {
-    let json = json_of(tokmd_cmd().args(["lang", "--format", "json"]));
-    let rows = json["rows"].as_array().unwrap();
-    let sum: u64 = rows.iter().map(|r| r["files"].as_u64().unwrap_or(0)).sum();
-    let total = json["total"]["files"].as_u64().unwrap();
-    assert_eq!(sum, total, "total.files must equal sum of rows files");
+fn lang_json_files_total_equals_sum() -> anyhow::Result<()> {
+    let json: Value = serde_json::from_str(&inventory::run(
+        common::fixture_root(),
+        &["lang", "--format", "json"],
+    )?)?;
+    check_total(&json, "files")
 }
 
 #[test]
-fn module_json_total_equals_sum_of_rows() {
-    let json = json_of(tokmd_cmd().args(["module", "--format", "json"]));
-    let rows = json["rows"].as_array().unwrap();
-    let sum: u64 = rows.iter().map(|r| r["code"].as_u64().unwrap_or(0)).sum();
-    let total = json["total"]["code"].as_u64().unwrap();
-    assert_eq!(sum, total, "module total.code must equal sum of rows code");
+fn module_json_total_equals_sum_of_rows() -> anyhow::Result<()> {
+    let json: Value = serde_json::from_str(&inventory::run(
+        common::fixture_root(),
+        &["module", "--format", "json"],
+    )?)?;
+    check_total(&json, "code")
 }
 
 #[test]
-fn lang_json_no_duplicate_languages() {
-    let json = json_of(tokmd_cmd().args(["lang", "--format", "json"]));
-    let rows = json["rows"].as_array().unwrap();
+fn lang_json_no_duplicate_languages() -> anyhow::Result<()> {
+    let json: Value = serde_json::from_str(&inventory::run(
+        common::fixture_root(),
+        &["lang", "--format", "json"],
+    )?)?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected an array")?;
+    assert!(!rows.is_empty(), "fixture should produce language rows");
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     for (i, row) in rows.iter().enumerate() {
-        let lang = row["lang"].as_str().unwrap_or("").to_string();
+        let lang = row
+            .get("lang")
+            .context("missing lang")?
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .context("missing or empty row label")?
+            .to_string();
         if let Some(prev_idx) = seen.insert(lang.clone(), i) {
-            panic!(
+            anyhow::bail!(
                 "duplicate language '{}' at rows {} and {}",
-                lang, prev_idx, i
+                lang,
+                prev_idx,
+                i
             );
         }
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -899,23 +1047,27 @@ fn lang_json_no_duplicate_languages() {
 // ===========================================================================
 
 #[test]
-fn lang_tsv_header_contains_expected_columns() {
-    let out = stdout_of(tokmd_cmd().args(["lang", "--format", "tsv"]));
-    let header = out.lines().next().expect("TSV must have header");
+fn lang_tsv_header_contains_expected_columns() -> anyhow::Result<()> {
+    let out = stdout_of(tokmd_cmd().args(["lang", "--format", "tsv"]))?;
+    let header = out.lines().next().context("TSV must have header")?;
     let lower = header.to_lowercase();
     assert!(lower.contains("lang"), "TSV header should contain 'lang'");
     assert!(lower.contains("code"), "TSV header should contain 'code'");
+
+    Ok(())
 }
 
 #[test]
-fn module_tsv_header_contains_module() {
-    let out = stdout_of(tokmd_cmd().args(["module", "--format", "tsv"]));
-    let header = out.lines().next().expect("TSV must have header");
+fn module_tsv_header_contains_module() -> anyhow::Result<()> {
+    let out = stdout_of(tokmd_cmd().args(["module", "--format", "tsv"]))?;
+    let header = out.lines().next().context("TSV must have header")?;
     let lower = header.to_lowercase();
     assert!(
         lower.contains("module"),
         "module TSV header should contain 'module'"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -923,24 +1075,28 @@ fn module_tsv_header_contains_module() {
 // ===========================================================================
 
 #[test]
-fn lang_md_has_separator_line() {
-    let out = stdout_of(tokmd_cmd().args(["lang", "--format", "md"]));
+fn lang_md_has_separator_line() -> anyhow::Result<()> {
+    let out = stdout_of(tokmd_cmd().args(["lang", "--format", "md"]))?;
     // Markdown tables have a separator line with dashes
     let has_separator = out.lines().any(|l| l.contains("---"));
     assert!(
         has_separator,
         "Markdown table should have --- separator line"
     );
+
+    Ok(())
 }
 
 #[test]
-fn module_md_has_separator_line() {
-    let out = stdout_of(tokmd_cmd().args(["module", "--format", "md"]));
+fn module_md_has_separator_line() -> anyhow::Result<()> {
+    let out = stdout_of(tokmd_cmd().args(["module", "--format", "md"]))?;
     let has_separator = out.lines().any(|l| l.contains("---"));
     assert!(
         has_separator,
         "Module Markdown should have --- separator line"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -957,9 +1113,11 @@ fn analyze_default_preset_succeeds() {
 }
 
 #[test]
-fn analyze_receipt_preset_json_valid() {
-    let json = json_of(tokmd_cmd().args(["analyze", "--preset", "receipt", "--format", "json"]));
+fn analyze_receipt_preset_json_valid() -> anyhow::Result<()> {
+    let json = json_of(tokmd_cmd().args(["analyze", "--preset", "receipt", "--format", "json"]))?;
     assert!(json.is_object(), "analyze JSON should be an object");
+
+    Ok(())
 }
 
 #[test]
@@ -1038,10 +1196,12 @@ fn bare_invocation_produces_output() {
 }
 
 #[test]
-fn bare_invocation_matches_lang() {
-    let bare = stdout_of(&mut tokmd_cmd());
-    let lang = stdout_of(tokmd_cmd().arg("lang"));
+fn bare_invocation_matches_lang() -> anyhow::Result<()> {
+    let bare = stdout_of(&mut tokmd_cmd())?;
+    let lang = stdout_of(tokmd_cmd().arg("lang"))?;
     assert_eq!(bare, lang, "bare invocation should match `tokmd lang`");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -1097,21 +1257,29 @@ fn no_ignore_flag_succeeds() {
 // ===========================================================================
 
 #[test]
-fn lang_all_formats_report_same_total_code() {
-    let json = json_of(tokmd_cmd().args(["lang", "--format", "json"]));
-    let total_code = json["total"]["code"].as_u64().unwrap();
+fn lang_all_formats_report_same_total_code() -> anyhow::Result<()> {
+    let json = json_of(tokmd_cmd().args(["lang", "--format", "json"]))?;
+    let total_code = json
+        .get("total")
+        .context("missing total")?
+        .get("code")
+        .context("missing code")?
+        .as_u64()
+        .context("expected an unsigned count")?;
 
     // TSV: last non-empty row is typically the total
-    let tsv_out = stdout_of(tokmd_cmd().args(["lang", "--format", "tsv"]));
+    let tsv_out = stdout_of(tokmd_cmd().args(["lang", "--format", "tsv"]))?;
     let tsv_lines: Vec<&str> = tsv_out.lines().filter(|l| !l.trim().is_empty()).collect();
     // The total row in TSV should contain the same total code
-    let last_line = tsv_lines.last().unwrap();
+    let last_line = tsv_lines.last().context("missing final line")?;
     assert!(
         last_line.contains(&total_code.to_string()),
         "TSV total row should contain code total {}: {}",
         total_code,
         last_line
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -1119,23 +1287,27 @@ fn lang_all_formats_report_same_total_code() {
 // ===========================================================================
 
 #[test]
-fn export_jsonl_meta_true_has_meta_line() {
-    let out = stdout_of(tokmd_cmd().args(["export", "--format", "jsonl", "--meta", "true"]));
-    let first = out.lines().next().unwrap();
-    let meta: Value = serde_json::from_str(first).unwrap();
+fn export_jsonl_meta_true_has_meta_line() -> anyhow::Result<()> {
+    let out = stdout_of(tokmd_cmd().args(["export", "--format", "jsonl", "--meta", "true"]))?;
+    let first = out.lines().next().context("missing first line")?;
+    let meta: Value = serde_json::from_str(first)?;
     assert!(meta["schema_version"].is_number());
+
+    Ok(())
 }
 
 #[test]
-fn export_jsonl_meta_false_skips_meta() {
-    let out = stdout_of(tokmd_cmd().args(["export", "--format", "jsonl", "--meta", "false"]));
-    let first = out.lines().next().unwrap();
-    let row: Value = serde_json::from_str(first).unwrap();
+fn export_jsonl_meta_false_skips_meta() -> anyhow::Result<()> {
+    let out = stdout_of(tokmd_cmd().args(["export", "--format", "jsonl", "--meta", "false"]))?;
+    let first = out.lines().next().context("missing first line")?;
+    let row: Value = serde_json::from_str(first)?;
     // Without meta, first line should be a data row (has "path" field)
     assert!(
         row.get("path").is_some() || row.get("schema_version").is_none(),
         "with --meta false, first line should be data, not meta"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -1143,7 +1315,7 @@ fn export_jsonl_meta_false_skips_meta() {
 // ===========================================================================
 
 #[test]
-fn export_max_rows_limits_output() {
+fn export_max_rows_limits_output() -> anyhow::Result<()> {
     let out_1 = stdout_of(tokmd_cmd().args([
         "export",
         "--format",
@@ -1152,7 +1324,7 @@ fn export_max_rows_limits_output() {
         "1",
         "--meta",
         "false",
-    ]));
+    ]))?;
     let lines_1: Vec<&str> = out_1.lines().filter(|l| !l.trim().is_empty()).collect();
     // With max-rows=1 and meta=false, should have exactly 1 data line
     assert_eq!(
@@ -1161,6 +1333,8 @@ fn export_max_rows_limits_output() {
         "max-rows=1 + meta=false should produce exactly 1 line, got {}",
         lines_1.len()
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -1168,9 +1342,12 @@ fn export_max_rows_limits_output() {
 // ===========================================================================
 
 #[test]
-fn tools_openai_produces_json() {
-    let out = stdout_of(tokmd_cmd().args(["tools", "--format", "openai"]));
-    let _: Value = serde_json::from_str(&out).expect("tools --format openai should produce JSON");
+fn tools_openai_produces_json() -> anyhow::Result<()> {
+    let out = stdout_of(tokmd_cmd().args(["tools", "--format", "openai"]))?;
+    let _: Value =
+        serde_json::from_str(&out).context("tools --format openai should produce JSON")?;
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -1191,15 +1368,19 @@ fn init_help_shows_usage() {
 // ===========================================================================
 
 #[test]
-fn global_format_json_works() {
-    let json = json_of(tokmd_cmd().args(["--format", "json"]));
+fn global_format_json_works() -> anyhow::Result<()> {
+    let json = json_of(tokmd_cmd().args(["--format", "json"]))?;
     assert!(json["rows"].is_array());
+
+    Ok(())
 }
 
 #[test]
-fn global_format_tsv_works() {
-    let out = stdout_of(tokmd_cmd().args(["--format", "tsv"]));
+fn global_format_tsv_works() -> anyhow::Result<()> {
+    let out = stdout_of(tokmd_cmd().args(["--format", "tsv"]))?;
     assert!(out.contains('\t'));
+
+    Ok(())
 }
 
 // ===========================================================================

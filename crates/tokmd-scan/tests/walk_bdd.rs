@@ -6,6 +6,7 @@
 #[path = "support/git.rs"]
 mod fixture_git;
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tempfile::TempDir;
@@ -17,17 +18,17 @@ use tokmd_scan::walk::{file_size, list_files};
 
 /// Create a non-git temp directory so `git ls-files` returns None and the
 /// WalkBuilder fallback path is exercised.
-fn non_git_tempdir() -> TempDir {
-    TempDir::new().expect("failed to create tempdir")
+fn non_git_tempdir() -> anyhow::Result<TempDir> {
+    TempDir::new().context("failed to create tempdir")
 }
 
 /// Create a temp directory with `git init` so the `ignore` crate recognises
 /// `.gitignore` files. No files are added/committed, so `git ls-files`
 /// returns an empty list and falls back to WalkBuilder.
-fn git_tempdir() -> TempDir {
-    let tmp = TempDir::new().expect("failed to create tempdir");
+fn git_tempdir() -> anyhow::Result<TempDir> {
+    let tmp = TempDir::new().context("failed to create tempdir")?;
     fixture_git::run(tmp.path(), &["init"]);
-    tmp
+    Ok(tmp)
 }
 
 /// Sorted file name strings from `list_files` output.
@@ -43,16 +44,16 @@ fn file_names(files: &[PathBuf]) -> Vec<String> {
 // ============================================================================
 
 #[test]
-fn gitignore_excludes_matching_files() {
+fn gitignore_excludes_matching_files() -> anyhow::Result<()> {
     // Given a git directory with a .gitignore that ignores *.log files
-    let tmp = git_tempdir();
-    std::fs::write(tmp.path().join(".gitignore"), "*.log\n").unwrap();
-    std::fs::write(tmp.path().join("app.rs"), "fn main() {}").unwrap();
-    std::fs::write(tmp.path().join("debug.log"), "log data").unwrap();
-    std::fs::write(tmp.path().join("trace.log"), "trace data").unwrap();
+    let tmp = git_tempdir()?;
+    std::fs::write(tmp.path().join(".gitignore"), "*.log\n")?;
+    std::fs::write(tmp.path().join("app.rs"), "fn main() {}")?;
+    std::fs::write(tmp.path().join("debug.log"), "log data")?;
+    std::fs::write(tmp.path().join("trace.log"), "trace data")?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let names = file_names(&files);
 
     // Then .log files are excluded and .rs file is present
@@ -69,19 +70,20 @@ fn gitignore_excludes_matching_files() {
         names.iter().any(|n| n.contains(".gitignore")),
         ".gitignore should be listed"
     );
+    Ok(())
 }
 
 #[test]
-fn gitignore_excludes_directories() {
+fn gitignore_excludes_directories() -> anyhow::Result<()> {
     // Given a .gitignore that ignores a whole directory
-    let tmp = git_tempdir();
-    std::fs::write(tmp.path().join(".gitignore"), "build/\n").unwrap();
-    std::fs::write(tmp.path().join("src.rs"), "code").unwrap();
-    std::fs::create_dir_all(tmp.path().join("build")).unwrap();
-    std::fs::write(tmp.path().join("build/output.bin"), "binary").unwrap();
+    let tmp = git_tempdir()?;
+    std::fs::write(tmp.path().join(".gitignore"), "build/\n")?;
+    std::fs::write(tmp.path().join("src.rs"), "code")?;
+    std::fs::create_dir_all(tmp.path().join("build"))?;
+    std::fs::write(tmp.path().join("build/output.bin"), "binary")?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let names = file_names(&files);
 
     // Then the build directory contents are excluded
@@ -90,19 +92,20 @@ fn gitignore_excludes_directories() {
         !names.iter().any(|n| n.contains("build")),
         "build/ dir should be excluded by .gitignore"
     );
+    Ok(())
 }
 
 #[test]
-fn gitignore_negation_re_includes_file() {
+fn gitignore_negation_re_includes_file() -> anyhow::Result<()> {
     // Given a .gitignore with a negation pattern
-    let tmp = git_tempdir();
-    std::fs::write(tmp.path().join(".gitignore"), "*.log\n!important.log\n").unwrap();
-    std::fs::write(tmp.path().join("debug.log"), "debug").unwrap();
-    std::fs::write(tmp.path().join("important.log"), "keep me").unwrap();
-    std::fs::write(tmp.path().join("app.rs"), "code").unwrap();
+    let tmp = git_tempdir()?;
+    std::fs::write(tmp.path().join(".gitignore"), "*.log\n!important.log\n")?;
+    std::fs::write(tmp.path().join("debug.log"), "debug")?;
+    std::fs::write(tmp.path().join("important.log"), "keep me")?;
+    std::fs::write(tmp.path().join("app.rs"), "code")?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let names = file_names(&files);
 
     // Then important.log is re-included while debug.log stays excluded
@@ -115,21 +118,22 @@ fn gitignore_negation_re_includes_file() {
         "important.log should be re-included via negation"
     );
     assert!(names.iter().any(|n| n.contains("app.rs")));
+    Ok(())
 }
 
 #[test]
-fn nested_gitignore_applies_to_subdirectory() {
+fn nested_gitignore_applies_to_subdirectory() -> anyhow::Result<()> {
     // Given a nested .gitignore in a subdirectory
-    let tmp = git_tempdir();
-    std::fs::create_dir_all(tmp.path().join("sub")).unwrap();
-    std::fs::write(tmp.path().join("sub/.gitignore"), "*.tmp\n").unwrap();
-    std::fs::write(tmp.path().join("sub/code.rs"), "code").unwrap();
-    std::fs::write(tmp.path().join("sub/scratch.tmp"), "temp").unwrap();
+    let tmp = git_tempdir()?;
+    std::fs::create_dir_all(tmp.path().join("sub"))?;
+    std::fs::write(tmp.path().join("sub/.gitignore"), "*.tmp\n")?;
+    std::fs::write(tmp.path().join("sub/code.rs"), "code")?;
+    std::fs::write(tmp.path().join("sub/scratch.tmp"), "temp")?;
     // A .tmp at root should NOT be excluded (nested gitignore is scoped)
-    std::fs::write(tmp.path().join("root.tmp"), "root temp").unwrap();
+    std::fs::write(tmp.path().join("root.tmp"), "root temp")?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let names = file_names(&files);
 
     // Then sub/scratch.tmp is excluded, but root.tmp is not
@@ -142,6 +146,7 @@ fn nested_gitignore_applies_to_subdirectory() {
         names.iter().any(|n| n.contains("root.tmp")),
         "root.tmp should not be affected by sub/.gitignore"
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -150,18 +155,18 @@ fn nested_gitignore_applies_to_subdirectory() {
 
 #[cfg(unix)]
 #[test]
-fn symlinks_are_not_followed() {
+fn symlinks_are_not_followed() -> anyhow::Result<()> {
     use std::os::unix::fs::symlink;
 
     // Given a directory with a symlink to another directory
-    let tmp = non_git_tempdir();
-    let target_dir = TempDir::new().unwrap();
-    std::fs::write(target_dir.path().join("outside.txt"), "external").unwrap();
-    std::fs::write(tmp.path().join("local.txt"), "local").unwrap();
-    symlink(target_dir.path(), tmp.path().join("link_to_outside")).unwrap();
+    let tmp = non_git_tempdir()?;
+    let target_dir = TempDir::new()?;
+    std::fs::write(target_dir.path().join("outside.txt"), "external")?;
+    std::fs::write(tmp.path().join("local.txt"), "local")?;
+    symlink(target_dir.path(), tmp.path().join("link_to_outside"))?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let names = file_names(&files);
 
     // Then the symlinked directory contents are not traversed
@@ -170,20 +175,21 @@ fn symlinks_are_not_followed() {
         !names.iter().any(|n| n.contains("outside.txt")),
         "symlinked dir contents should not be followed"
     );
+    Ok(())
 }
 
 #[cfg(unix)]
 #[test]
-fn file_symlinks_are_excluded() {
+fn file_symlinks_are_excluded() -> anyhow::Result<()> {
     use std::os::unix::fs::symlink;
 
     // Given a symlink pointing to a regular file
-    let tmp = non_git_tempdir();
-    std::fs::write(tmp.path().join("real.txt"), "real").unwrap();
-    symlink(tmp.path().join("real.txt"), tmp.path().join("link.txt")).unwrap();
+    let tmp = non_git_tempdir()?;
+    std::fs::write(tmp.path().join("real.txt"), "real")?;
+    symlink(tmp.path().join("real.txt"), tmp.path().join("link.txt"))?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let names = file_names(&files);
 
     // Then the real file is listed but the symlink is not (follow_links=false
@@ -194,26 +200,27 @@ fn file_symlinks_are_excluded() {
         !names.iter().any(|n| n.contains("link.txt")),
         "file symlinks should be excluded"
     );
+    Ok(())
 }
 
 // On Windows, symlink creation requires special privileges, so we test conditionally
 #[cfg(windows)]
 #[test]
-fn symlinks_not_followed_windows() {
+fn symlinks_not_followed_windows() -> anyhow::Result<()> {
     use std::os::windows::fs::symlink_dir;
 
-    let tmp = non_git_tempdir();
-    let target_dir = TempDir::new().unwrap();
-    std::fs::write(target_dir.path().join("outside.txt"), "external").unwrap();
-    std::fs::write(tmp.path().join("local.txt"), "local").unwrap();
+    let tmp = non_git_tempdir()?;
+    let target_dir = TempDir::new()?;
+    std::fs::write(target_dir.path().join("outside.txt"), "external")?;
+    std::fs::write(tmp.path().join("local.txt"), "local")?;
 
     // Symlink creation may fail without elevated privileges; skip if so
     if symlink_dir(target_dir.path(), tmp.path().join("link_to_outside")).is_err() {
         eprintln!("Skipping symlink test: insufficient privileges on Windows");
-        return;
+        return Ok(());
     }
 
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let names = file_names(&files);
 
     assert!(names.iter().any(|n| n.contains("local.txt")));
@@ -221,6 +228,7 @@ fn symlinks_not_followed_windows() {
         !names.iter().any(|n| n.contains("outside.txt")),
         "symlinked dir should not be followed"
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -228,15 +236,15 @@ fn symlinks_not_followed_windows() {
 // ============================================================================
 
 #[test]
-fn hidden_files_are_included() {
+fn hidden_files_are_included() -> anyhow::Result<()> {
     // Given a directory with hidden (dot-prefixed) files
-    let tmp = non_git_tempdir();
-    std::fs::write(tmp.path().join("visible.txt"), "visible").unwrap();
-    std::fs::write(tmp.path().join(".hidden"), "hidden").unwrap();
-    std::fs::write(tmp.path().join(".dotfile.cfg"), "config").unwrap();
+    let tmp = non_git_tempdir()?;
+    std::fs::write(tmp.path().join("visible.txt"), "visible")?;
+    std::fs::write(tmp.path().join(".hidden"), "hidden")?;
+    std::fs::write(tmp.path().join(".dotfile.cfg"), "config")?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let names = file_names(&files);
 
     // Then hidden files ARE included (hidden(false) means "don't skip hidden")
@@ -249,18 +257,19 @@ fn hidden_files_are_included() {
         names.iter().any(|n| n.contains(".dotfile.cfg")),
         "dotfiles should be included"
     );
+    Ok(())
 }
 
 #[test]
-fn hidden_directories_are_traversed() {
+fn hidden_directories_are_traversed() -> anyhow::Result<()> {
     // Given a hidden subdirectory with files
-    let tmp = non_git_tempdir();
-    std::fs::create_dir_all(tmp.path().join(".config")).unwrap();
-    std::fs::write(tmp.path().join(".config/settings.json"), "{}").unwrap();
-    std::fs::write(tmp.path().join("main.rs"), "fn main() {}").unwrap();
+    let tmp = non_git_tempdir()?;
+    std::fs::create_dir_all(tmp.path().join(".config"))?;
+    std::fs::write(tmp.path().join(".config/settings.json"), "{}")?;
+    std::fs::write(tmp.path().join("main.rs"), "fn main() {}")?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let names = file_names(&files);
 
     // Then files inside hidden directories are also included
@@ -269,18 +278,19 @@ fn hidden_directories_are_traversed() {
         names.iter().any(|n| n.contains("settings.json")),
         "files in hidden dirs should be included"
     );
+    Ok(())
 }
 
 #[test]
-fn hidden_files_excluded_by_gitignore_are_omitted() {
+fn hidden_files_excluded_by_gitignore_are_omitted() -> anyhow::Result<()> {
     // Given a .gitignore that explicitly ignores a hidden file
-    let tmp = git_tempdir();
-    std::fs::write(tmp.path().join(".gitignore"), ".secret\n").unwrap();
-    std::fs::write(tmp.path().join(".secret"), "ignored fixture").unwrap();
-    std::fs::write(tmp.path().join(".visible_hidden"), "visible").unwrap();
+    let tmp = git_tempdir()?;
+    std::fs::write(tmp.path().join(".gitignore"), ".secret\n")?;
+    std::fs::write(tmp.path().join(".secret"), "ignored fixture")?;
+    std::fs::write(tmp.path().join(".visible_hidden"), "visible")?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let names = file_names(&files);
 
     // Then .secret is excluded (by gitignore) but .visible_hidden remains
@@ -294,6 +304,7 @@ fn hidden_files_excluded_by_gitignore_are_omitted() {
         names.iter().any(|n| n.contains(".visible_hidden")),
         ".visible_hidden should be included"
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -301,35 +312,37 @@ fn hidden_files_excluded_by_gitignore_are_omitted() {
 // ============================================================================
 
 #[test]
-fn empty_directories_do_not_appear_in_results() {
+fn empty_directories_do_not_appear_in_results() -> anyhow::Result<()> {
     // Given a directory structure with empty subdirectories
-    let tmp = non_git_tempdir();
-    std::fs::create_dir_all(tmp.path().join("empty_dir")).unwrap();
-    std::fs::create_dir_all(tmp.path().join("nested/empty")).unwrap();
-    std::fs::write(tmp.path().join("file.txt"), "content").unwrap();
+    let tmp = non_git_tempdir()?;
+    std::fs::create_dir_all(tmp.path().join("empty_dir"))?;
+    std::fs::create_dir_all(tmp.path().join("nested/empty"))?;
+    std::fs::write(tmp.path().join("file.txt"), "content")?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let names = file_names(&files);
 
     // Then only regular files appear, no directory entries
     assert_eq!(files.len(), 1, "only one real file should be listed");
     assert_eq!(names[0], "file.txt");
+    Ok(())
 }
 
 #[test]
-fn deeply_nested_empty_directories_are_invisible() {
+fn deeply_nested_empty_directories_are_invisible() -> anyhow::Result<()> {
     // Given deeply nested empty directory chains
-    let tmp = non_git_tempdir();
-    std::fs::create_dir_all(tmp.path().join("a/b/c/d/e")).unwrap();
-    std::fs::write(tmp.path().join("root.txt"), "root").unwrap();
+    let tmp = non_git_tempdir()?;
+    std::fs::create_dir_all(tmp.path().join("a/b/c/d/e"))?;
+    std::fs::write(tmp.path().join("root.txt"), "root")?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
 
     // Then only the real file appears
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].to_string_lossy(), "root.txt");
+    Ok(())
 }
 
 // ============================================================================
@@ -337,19 +350,19 @@ fn deeply_nested_empty_directories_are_invisible() {
 // ============================================================================
 
 #[test]
-fn gitignore_with_hidden_and_empty_dirs() {
+fn gitignore_with_hidden_and_empty_dirs() -> anyhow::Result<()> {
     // Given a complex directory layout
-    let tmp = git_tempdir();
-    std::fs::write(tmp.path().join(".gitignore"), "*.tmp\nbuild/\n").unwrap();
-    std::fs::create_dir_all(tmp.path().join("build")).unwrap();
-    std::fs::write(tmp.path().join("build/out.bin"), "binary").unwrap();
-    std::fs::create_dir_all(tmp.path().join("empty_dir")).unwrap();
-    std::fs::create_dir_all(tmp.path().join(".hidden_dir")).unwrap();
-    std::fs::write(tmp.path().join(".hidden_dir/config.yml"), "key: val").unwrap();
-    std::fs::write(tmp.path().join("app.rs"), "fn main() {}").unwrap();
-    std::fs::write(tmp.path().join("scratch.tmp"), "temp").unwrap();
+    let tmp = git_tempdir()?;
+    std::fs::write(tmp.path().join(".gitignore"), "*.tmp\nbuild/\n")?;
+    std::fs::create_dir_all(tmp.path().join("build"))?;
+    std::fs::write(tmp.path().join("build/out.bin"), "binary")?;
+    std::fs::create_dir_all(tmp.path().join("empty_dir"))?;
+    std::fs::create_dir_all(tmp.path().join(".hidden_dir"))?;
+    std::fs::write(tmp.path().join(".hidden_dir/config.yml"), "key: val")?;
+    std::fs::write(tmp.path().join("app.rs"), "fn main() {}")?;
+    std::fs::write(tmp.path().join("scratch.tmp"), "temp")?;
 
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let names = file_names(&files);
 
     // app.rs and .hidden_dir/config.yml and .gitignore should be listed
@@ -368,25 +381,27 @@ fn gitignore_with_hidden_and_empty_dirs() {
         !names.iter().any(|n| n.contains("scratch.tmp")),
         "*.tmp should be excluded"
     );
+    Ok(())
 }
 
 #[test]
-fn max_files_with_gitignore_still_respects_limit() {
+fn max_files_with_gitignore_still_respects_limit() -> anyhow::Result<()> {
     // Given files with some ignored
-    let tmp = git_tempdir();
-    std::fs::write(tmp.path().join(".gitignore"), "*.log\n").unwrap();
-    std::fs::write(tmp.path().join("a.rs"), "a").unwrap();
-    std::fs::write(tmp.path().join("b.rs"), "b").unwrap();
-    std::fs::write(tmp.path().join("c.rs"), "c").unwrap();
-    std::fs::write(tmp.path().join("x.log"), "log").unwrap();
+    let tmp = git_tempdir()?;
+    std::fs::write(tmp.path().join(".gitignore"), "*.log\n")?;
+    std::fs::write(tmp.path().join("a.rs"), "a")?;
+    std::fs::write(tmp.path().join("b.rs"), "b")?;
+    std::fs::write(tmp.path().join("c.rs"), "c")?;
+    std::fs::write(tmp.path().join("x.log"), "log")?;
 
     // When we list with max_files=2
-    let files = list_files(tmp.path(), Some(2)).unwrap();
+    let files = list_files(tmp.path(), Some(2))?;
 
     // Then at most 2 files are returned, and none are .log
     assert!(files.len() <= 2, "max_files should be respected");
     let names = file_names(&files);
     assert!(!names.iter().any(|n| n.ends_with(".log")));
+    Ok(())
 }
 
 // ============================================================================
@@ -394,32 +409,35 @@ fn max_files_with_gitignore_still_respects_limit() {
 // ============================================================================
 
 #[test]
-fn file_size_for_file_in_hidden_directory() {
-    let tmp = non_git_tempdir();
-    std::fs::create_dir_all(tmp.path().join(".hidden")).unwrap();
-    std::fs::write(tmp.path().join(".hidden/data.bin"), "12345").unwrap();
+fn file_size_for_file_in_hidden_directory() -> anyhow::Result<()> {
+    let tmp = non_git_tempdir()?;
+    std::fs::create_dir_all(tmp.path().join(".hidden"))?;
+    std::fs::write(tmp.path().join(".hidden/data.bin"), "12345")?;
 
-    let size = file_size(tmp.path(), std::path::Path::new(".hidden/data.bin")).unwrap();
+    let size = file_size(tmp.path(), std::path::Path::new(".hidden/data.bin"))?;
     assert_eq!(size, 5);
+    Ok(())
 }
 
 #[test]
-fn file_size_for_dotfile() {
-    let tmp = non_git_tempdir();
-    std::fs::write(tmp.path().join(".env"), "MODE=demo\n").unwrap();
+fn file_size_for_dotfile() -> anyhow::Result<()> {
+    let tmp = non_git_tempdir()?;
+    std::fs::write(tmp.path().join(".env"), "MODE=demo\n")?;
 
-    let size = file_size(tmp.path(), std::path::Path::new(".env")).unwrap();
+    let size = file_size(tmp.path(), std::path::Path::new(".env"))?;
     assert_eq!(size, 10);
+    Ok(())
 }
 
 #[test]
-fn file_size_for_deeply_nested_file() {
-    let tmp = non_git_tempdir();
-    std::fs::create_dir_all(tmp.path().join("a/b/c/d")).unwrap();
-    std::fs::write(tmp.path().join("a/b/c/d/deep.txt"), "deep content!").unwrap();
+fn file_size_for_deeply_nested_file() -> anyhow::Result<()> {
+    let tmp = non_git_tempdir()?;
+    std::fs::create_dir_all(tmp.path().join("a/b/c/d"))?;
+    std::fs::write(tmp.path().join("a/b/c/d/deep.txt"), "deep content!")?;
 
-    let size = file_size(tmp.path(), std::path::Path::new("a/b/c/d/deep.txt")).unwrap();
+    let size = file_size(tmp.path(), std::path::Path::new("a/b/c/d/deep.txt"))?;
     assert_eq!(size, 13);
+    Ok(())
 }
 
 // ============================================================================
@@ -492,15 +510,16 @@ fn given_nested_license_files_when_candidates_checked_then_sorted_by_path() {
 // ============================================================================
 
 #[test]
-fn given_max_files_zero_when_listing_then_returns_empty() {
-    let tmp = non_git_tempdir();
-    std::fs::write(tmp.path().join("file.txt"), "content").unwrap();
+fn given_max_files_zero_when_listing_then_returns_empty() -> anyhow::Result<()> {
+    let tmp = non_git_tempdir()?;
+    std::fs::write(tmp.path().join("file.txt"), "content")?;
 
-    let files = list_files(tmp.path(), Some(0)).unwrap();
+    let files = list_files(tmp.path(), Some(0))?;
     assert!(
         files.is_empty(),
         "max_files=0 should always return empty vec"
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -508,13 +527,14 @@ fn given_max_files_zero_when_listing_then_returns_empty() {
 // ============================================================================
 
 #[test]
-fn given_single_file_when_listed_then_exactly_one_returned() {
-    let tmp = non_git_tempdir();
-    std::fs::write(tmp.path().join("only.txt"), "data").unwrap();
+fn given_single_file_when_listed_then_exactly_one_returned() -> anyhow::Result<()> {
+    let tmp = non_git_tempdir()?;
+    std::fs::write(tmp.path().join("only.txt"), "data")?;
 
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     assert_eq!(files.len(), 1);
     assert!(files[0].to_string_lossy().contains("only.txt"));
+    Ok(())
 }
 
 // ============================================================================
@@ -522,20 +542,22 @@ fn given_single_file_when_listed_then_exactly_one_returned() {
 // ============================================================================
 
 #[test]
-fn given_unicode_content_when_file_size_checked_then_bytes_not_chars() {
-    let tmp = non_git_tempdir();
+fn given_unicode_content_when_file_size_checked_then_bytes_not_chars() -> anyhow::Result<()> {
+    let tmp = non_git_tempdir()?;
     // "こんにちは" is 15 bytes in UTF-8 (5 chars × 3 bytes each)
-    std::fs::write(tmp.path().join("unicode.txt"), "こんにちは").unwrap();
+    std::fs::write(tmp.path().join("unicode.txt"), "こんにちは")?;
 
-    let size = file_size(tmp.path(), std::path::Path::new("unicode.txt")).unwrap();
+    let size = file_size(tmp.path(), std::path::Path::new("unicode.txt"))?;
     assert_eq!(size, 15, "file_size should return bytes, not char count");
+    Ok(())
 }
 
 #[test]
-fn given_missing_file_when_file_size_checked_then_error_returned() {
-    let tmp = non_git_tempdir();
+fn given_missing_file_when_file_size_checked_then_error_returned() -> anyhow::Result<()> {
+    let tmp = non_git_tempdir()?;
     let result = file_size(tmp.path(), std::path::Path::new("nonexistent.txt"));
     assert!(result.is_err(), "missing file should return error");
+    Ok(())
 }
 
 // ============================================================================
@@ -543,15 +565,16 @@ fn given_missing_file_when_file_size_checked_then_error_returned() {
 // ============================================================================
 
 #[test]
-fn given_deeply_nested_files_when_listed_then_all_found() {
-    let tmp = non_git_tempdir();
-    std::fs::create_dir_all(tmp.path().join("a/b/c")).unwrap();
-    std::fs::write(tmp.path().join("a/b/c/deep.txt"), "deep").unwrap();
-    std::fs::write(tmp.path().join("a/shallow.txt"), "shallow").unwrap();
-    std::fs::write(tmp.path().join("root.txt"), "root").unwrap();
+fn given_deeply_nested_files_when_listed_then_all_found() -> anyhow::Result<()> {
+    let tmp = non_git_tempdir()?;
+    std::fs::create_dir_all(tmp.path().join("a/b/c"))?;
+    std::fs::write(tmp.path().join("a/b/c/deep.txt"), "deep")?;
+    std::fs::write(tmp.path().join("a/shallow.txt"), "shallow")?;
+    std::fs::write(tmp.path().join("root.txt"), "root")?;
 
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     assert_eq!(files.len(), 3, "all three files should be found");
+    Ok(())
 }
 
 // ============================================================================
@@ -559,19 +582,19 @@ fn given_deeply_nested_files_when_listed_then_all_found() {
 // ============================================================================
 
 #[test]
-fn scenario_walk_nested_directories_returns_files_at_all_depths() {
+fn scenario_walk_nested_directories_returns_files_at_all_depths() -> anyhow::Result<()> {
     // Given a directory tree with files at multiple levels
-    let tmp = non_git_tempdir();
-    std::fs::write(tmp.path().join("root.txt"), "root").unwrap();
-    std::fs::create_dir_all(tmp.path().join("a")).unwrap();
-    std::fs::write(tmp.path().join("a/level1.txt"), "l1").unwrap();
-    std::fs::create_dir_all(tmp.path().join("a/b")).unwrap();
-    std::fs::write(tmp.path().join("a/b/level2.txt"), "l2").unwrap();
-    std::fs::create_dir_all(tmp.path().join("a/b/c")).unwrap();
-    std::fs::write(tmp.path().join("a/b/c/level3.txt"), "l3").unwrap();
+    let tmp = non_git_tempdir()?;
+    std::fs::write(tmp.path().join("root.txt"), "root")?;
+    std::fs::create_dir_all(tmp.path().join("a"))?;
+    std::fs::write(tmp.path().join("a/level1.txt"), "l1")?;
+    std::fs::create_dir_all(tmp.path().join("a/b"))?;
+    std::fs::write(tmp.path().join("a/b/level2.txt"), "l2")?;
+    std::fs::create_dir_all(tmp.path().join("a/b/c"))?;
+    std::fs::write(tmp.path().join("a/b/c/level3.txt"), "l3")?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let names = file_names(&files);
 
     // Then files at all depths are returned
@@ -580,17 +603,18 @@ fn scenario_walk_nested_directories_returns_files_at_all_depths() {
     assert!(names.iter().any(|n| n.contains("level1.txt")));
     assert!(names.iter().any(|n| n.contains("level2.txt")));
     assert!(names.iter().any(|n| n.contains("level3.txt")));
+    Ok(())
 }
 
 #[test]
-fn scenario_list_files_returns_relative_paths_not_absolute() {
+fn scenario_list_files_returns_relative_paths_not_absolute() -> anyhow::Result<()> {
     // Given a directory with files
-    let tmp = non_git_tempdir();
-    std::fs::create_dir_all(tmp.path().join("src")).unwrap();
-    std::fs::write(tmp.path().join("src/main.rs"), "fn main() {}").unwrap();
+    let tmp = non_git_tempdir()?;
+    std::fs::create_dir_all(tmp.path().join("src"))?;
+    std::fs::write(tmp.path().join("src/main.rs"), "fn main() {}")?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
 
     // Then all paths are relative (do not start with the root prefix)
     for f in &files {
@@ -600,21 +624,23 @@ fn scenario_list_files_returns_relative_paths_not_absolute() {
             "path should be relative, got absolute: {s}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn scenario_list_files_with_limit_one_returns_exactly_one() {
+fn scenario_list_files_with_limit_one_returns_exactly_one() -> anyhow::Result<()> {
     // Given a directory with multiple files
-    let tmp = non_git_tempdir();
+    let tmp = non_git_tempdir()?;
     for name in &["alpha.txt", "bravo.txt", "charlie.txt", "delta.txt"] {
-        std::fs::write(tmp.path().join(name), "data").unwrap();
+        std::fs::write(tmp.path().join(name), "data")?;
     }
 
     // When we list files with max_files=1
-    let files = list_files(tmp.path(), Some(1)).unwrap();
+    let files = list_files(tmp.path(), Some(1))?;
 
     // Then exactly one file is returned
     assert_eq!(files.len(), 1, "max_files=1 should return exactly 1 file");
+    Ok(())
 }
 
 // ============================================================================
@@ -662,21 +688,22 @@ fn scenario_license_candidates_ignores_readme_and_source() {
 // ============================================================================
 
 #[test]
-fn scenario_list_files_output_is_sorted_alphabetically() {
+fn scenario_list_files_output_is_sorted_alphabetically() -> anyhow::Result<()> {
     // Given files created in reverse alphabetical order
-    let tmp = non_git_tempdir();
-    std::fs::write(tmp.path().join("zebra.rs"), "z").unwrap();
-    std::fs::write(tmp.path().join("apple.rs"), "a").unwrap();
-    std::fs::write(tmp.path().join("mango.rs"), "m").unwrap();
+    let tmp = non_git_tempdir()?;
+    std::fs::write(tmp.path().join("zebra.rs"), "z")?;
+    std::fs::write(tmp.path().join("apple.rs"), "a")?;
+    std::fs::write(tmp.path().join("mango.rs"), "m")?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let names = file_names(&files);
 
     // Then files are sorted alphabetically
     assert_eq!(names[0], "apple.rs");
     assert_eq!(names[1], "mango.rs");
     assert_eq!(names[2], "zebra.rs");
+    Ok(())
 }
 
 // ============================================================================
@@ -684,15 +711,15 @@ fn scenario_list_files_output_is_sorted_alphabetically() {
 // ============================================================================
 
 #[test]
-fn scenario_walk_lists_both_binary_and_text_files() {
+fn scenario_walk_lists_both_binary_and_text_files() -> anyhow::Result<()> {
     // Given a directory with both binary and text files
-    let tmp = non_git_tempdir();
-    std::fs::write(tmp.path().join("readme.md"), "# Hello").unwrap();
-    std::fs::write(tmp.path().join("data.bin"), vec![0u8, 1, 2, 255, 254]).unwrap();
-    std::fs::write(tmp.path().join("image.png"), vec![0x89, 0x50, 0x4E, 0x47]).unwrap();
+    let tmp = non_git_tempdir()?;
+    std::fs::write(tmp.path().join("readme.md"), "# Hello")?;
+    std::fs::write(tmp.path().join("data.bin"), vec![0u8, 1, 2, 255, 254])?;
+    std::fs::write(tmp.path().join("image.png"), vec![0x89, 0x50, 0x4E, 0x47])?;
 
     // When we list files
-    let files = list_files(tmp.path(), None).unwrap();
+    let files = list_files(tmp.path(), None)?;
     let names = file_names(&files);
 
     // Then both binary and text files are included
@@ -700,4 +727,5 @@ fn scenario_walk_lists_both_binary_and_text_files() {
     assert!(names.iter().any(|n| n.contains("readme.md")));
     assert!(names.iter().any(|n| n.contains("data.bin")));
     assert!(names.iter().any(|n| n.contains("image.png")));
+    Ok(())
 }

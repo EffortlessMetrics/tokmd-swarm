@@ -453,10 +453,11 @@ fn looks_native_or_boundary(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::extract_python_facts;
+    use anyhow::{Context, Result};
     use tree_sitter::Parser;
 
     #[test]
-    fn extracts_dynamic_and_native_python_seams() {
+    fn extracts_dynamic_and_native_python_seams() -> Result<()> {
         let facts = parse_facts(
             r#"
 import ctypes
@@ -478,7 +479,7 @@ def main(command):
     except OSError:
         return eval(command)
 "#,
-        );
+        )?;
 
         assert!(
             facts
@@ -523,14 +524,16 @@ def main(command):
         ] {
             assert!(risk_kinds.contains(&expected), "{expected}");
         }
+        Ok(())
     }
 
-    fn parse_facts(source: &str) -> super::SyntaxFacts {
+    fn parse_facts(source: &str) -> Result<super::SyntaxFacts> {
         let mut parser = Parser::new();
         parser
             .set_language(&tree_sitter_python::LANGUAGE.into())
-            .expect("Python parser should load");
-        let tree = parser.parse(source, None).expect("source should parse");
-        extract_python_facts(tree.root_node(), source)
+            .context("load Python grammar")?;
+        let tree = parser.parse(source, None).context("parse Python fixture")?;
+        anyhow::ensure!(!tree.root_node().has_error(), "invalid Python fixture");
+        Ok(extract_python_facts(tree.root_node(), source))
     }
 }

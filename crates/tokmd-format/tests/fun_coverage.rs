@@ -4,6 +4,7 @@
 //! Targets boundary values, negative coordinates, multi-channel MIDI,
 //! large inputs, and determinism gaps not covered by existing suites.
 
+use anyhow::Context as _;
 use tokmd_format::fun::{MidiNote, ObjBuilding, render_midi, render_obj};
 
 // ── OBJ: negative coordinates ───────────────────────────────────────────
@@ -108,7 +109,8 @@ fn given_fractional_buildings_when_rendered_twice_then_identical() {
 // ── MIDI: multi-channel notes ───────────────────────────────────────────
 
 #[test]
-fn given_notes_on_different_channels_when_rendered_then_all_channels_present() {
+fn given_notes_on_different_channels_when_rendered_then_all_channels_present() -> anyhow::Result<()>
+{
     let notes: Vec<MidiNote> = (0..4)
         .map(|ch| MidiNote {
             key: 60 + ch,
@@ -118,10 +120,13 @@ fn given_notes_on_different_channels_when_rendered_then_all_channels_present() {
             channel: ch,
         })
         .collect();
-    let bytes = render_midi(&notes, 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+    let bytes = render_midi(&notes, 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
 
-    let channels: std::collections::BTreeSet<u8> = smf.tracks[0]
+    let channels: std::collections::BTreeSet<u8> = smf
+        .tracks
+        .first()
+        .context("missing MIDI track")?
         .iter()
         .filter_map(|e| match e.kind {
             midly::TrackEventKind::Midi { channel, .. } => Some(channel.as_int()),
@@ -132,12 +137,13 @@ fn given_notes_on_different_channels_when_rendered_then_all_channels_present() {
     assert!(channels.contains(&1));
     assert!(channels.contains(&2));
     assert!(channels.contains(&3));
+    Ok(())
 }
 
 // ── MIDI: boundary key values ───────────────────────────────────────────
 
 #[test]
-fn given_key_zero_when_rendered_then_note_on_key_is_zero() {
+fn given_key_zero_when_rendered_then_note_on_key_is_zero() -> anyhow::Result<()> {
     let note = MidiNote {
         key: 0,
         velocity: 64,
@@ -145,28 +151,34 @@ fn given_key_zero_when_rendered_then_note_on_key_is_zero() {
         duration: 480,
         channel: 0,
     };
-    let bytes = render_midi(&[note], 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
-    let on = smf.tracks[0].iter().find(|e| {
-        matches!(
-            e.kind,
-            midly::TrackEventKind::Midi {
-                message: midly::MidiMessage::NoteOn { .. },
-                ..
-            }
-        )
-    });
+    let bytes = render_midi(&[note], 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
+    let on = smf
+        .tracks
+        .first()
+        .context("missing MIDI track")?
+        .iter()
+        .find(|e| {
+            matches!(
+                e.kind,
+                midly::TrackEventKind::Midi {
+                    message: midly::MidiMessage::NoteOn { .. },
+                    ..
+                }
+            )
+        });
     if let midly::TrackEventKind::Midi {
         message: midly::MidiMessage::NoteOn { key, .. },
         ..
-    } = on.unwrap().kind
+    } = on.context("expected a note-on event")?.kind
     {
         assert_eq!(key.as_int(), 0);
     }
+    Ok(())
 }
 
 #[test]
-fn given_key_127_when_rendered_then_note_on_key_is_127() {
+fn given_key_127_when_rendered_then_note_on_key_is_127() -> anyhow::Result<()> {
     let note = MidiNote {
         key: 127,
         velocity: 64,
@@ -174,30 +186,36 @@ fn given_key_127_when_rendered_then_note_on_key_is_127() {
         duration: 480,
         channel: 0,
     };
-    let bytes = render_midi(&[note], 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
-    let on = smf.tracks[0].iter().find(|e| {
-        matches!(
-            e.kind,
-            midly::TrackEventKind::Midi {
-                message: midly::MidiMessage::NoteOn { .. },
-                ..
-            }
-        )
-    });
+    let bytes = render_midi(&[note], 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
+    let on = smf
+        .tracks
+        .first()
+        .context("missing MIDI track")?
+        .iter()
+        .find(|e| {
+            matches!(
+                e.kind,
+                midly::TrackEventKind::Midi {
+                    message: midly::MidiMessage::NoteOn { .. },
+                    ..
+                }
+            )
+        });
     if let midly::TrackEventKind::Midi {
         message: midly::MidiMessage::NoteOn { key, .. },
         ..
-    } = on.unwrap().kind
+    } = on.context("expected a note-on event")?.kind
     {
         assert_eq!(key.as_int(), 127);
     }
+    Ok(())
 }
 
 // ── MIDI: velocity boundary values ──────────────────────────────────────
 
 #[test]
-fn given_velocity_zero_when_rendered_then_valid_midi() {
+fn given_velocity_zero_when_rendered_then_valid_midi() -> anyhow::Result<()> {
     let note = MidiNote {
         key: 60,
         velocity: 0,
@@ -205,12 +223,13 @@ fn given_velocity_zero_when_rendered_then_valid_midi() {
         duration: 480,
         channel: 0,
     };
-    let bytes = render_midi(&[note], 120).unwrap();
+    let bytes = render_midi(&[note], 120)?;
     assert_eq!(&bytes[..4], b"MThd");
+    Ok(())
 }
 
 #[test]
-fn given_velocity_127_when_rendered_then_velocity_preserved() {
+fn given_velocity_127_when_rendered_then_velocity_preserved() -> anyhow::Result<()> {
     let note = MidiNote {
         key: 60,
         velocity: 127,
@@ -218,30 +237,36 @@ fn given_velocity_127_when_rendered_then_velocity_preserved() {
         duration: 480,
         channel: 0,
     };
-    let bytes = render_midi(&[note], 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
-    let on = smf.tracks[0].iter().find(|e| {
-        matches!(
-            e.kind,
-            midly::TrackEventKind::Midi {
-                message: midly::MidiMessage::NoteOn { .. },
-                ..
-            }
-        )
-    });
+    let bytes = render_midi(&[note], 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
+    let on = smf
+        .tracks
+        .first()
+        .context("missing MIDI track")?
+        .iter()
+        .find(|e| {
+            matches!(
+                e.kind,
+                midly::TrackEventKind::Midi {
+                    message: midly::MidiMessage::NoteOn { .. },
+                    ..
+                }
+            )
+        });
     if let midly::TrackEventKind::Midi {
         message: midly::MidiMessage::NoteOn { vel, .. },
         ..
-    } = on.unwrap().kind
+    } = on.context("expected a note-on event")?.kind
     {
         assert_eq!(vel.as_int(), 127);
     }
+    Ok(())
 }
 
 // ── MIDI: max BPM ───────────────────────────────────────────────────────
 
 #[test]
-fn given_max_bpm_when_rendered_then_valid_midi() {
+fn given_max_bpm_when_rendered_then_valid_midi() -> anyhow::Result<()> {
     let note = MidiNote {
         key: 60,
         velocity: 100,
@@ -249,16 +274,17 @@ fn given_max_bpm_when_rendered_then_valid_midi() {
         duration: 480,
         channel: 0,
     };
-    let bytes = render_midi(&[note], u16::MAX).unwrap();
+    let bytes = render_midi(&[note], u16::MAX)?;
     assert_eq!(&bytes[..4], b"MThd");
-    let smf = midly::Smf::parse(&bytes).unwrap();
+    let smf = midly::Smf::parse(&bytes)?;
     assert_eq!(smf.tracks.len(), 1);
+    Ok(())
 }
 
 // ── MIDI: large note count ──────────────────────────────────────────────
 
 #[test]
-fn given_200_notes_when_rendered_then_event_count_is_402() {
+fn given_200_notes_when_rendered_then_event_count_is_402() -> anyhow::Result<()> {
     let notes: Vec<MidiNote> = (0..200)
         .map(|i| MidiNote {
             key: (i % 128) as u8,
@@ -268,16 +294,17 @@ fn given_200_notes_when_rendered_then_event_count_is_402() {
             channel: (i % 16) as u8,
         })
         .collect();
-    let bytes = render_midi(&notes, 120).unwrap();
-    let smf = midly::Smf::parse(&bytes).unwrap();
+    let bytes = render_midi(&notes, 120)?;
+    let smf = midly::Smf::parse(&bytes)?;
     // 1 tempo + 200 NoteOn + 200 NoteOff + 1 EndOfTrack = 402
     assert_eq!(smf.tracks[0].len(), 402);
+    Ok(())
 }
 
 // ── MIDI: determinism with multi-channel ────────────────────────────────
 
 #[test]
-fn given_multi_channel_notes_when_rendered_twice_then_identical() {
+fn given_multi_channel_notes_when_rendered_twice_then_identical() -> anyhow::Result<()> {
     let notes: Vec<MidiNote> = (0..10)
         .map(|i| MidiNote {
             key: 60 + (i % 12) as u8,
@@ -287,7 +314,8 @@ fn given_multi_channel_notes_when_rendered_twice_then_identical() {
             channel: (i % 4) as u8,
         })
         .collect();
-    let r1 = render_midi(&notes, 120).unwrap();
-    let r2 = render_midi(&notes, 120).unwrap();
+    let r1 = render_midi(&notes, 120)?;
+    let r2 = render_midi(&notes, 120)?;
     assert_eq!(r1, r2);
+    Ok(())
 }

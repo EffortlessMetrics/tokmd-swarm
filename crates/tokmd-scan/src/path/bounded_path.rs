@@ -121,13 +121,13 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
 
-    fn root_with_files() -> (TempDir, ValidatedRoot) {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("src")).unwrap();
-        std::fs::write(dir.path().join("src/lib.rs"), "pub fn lib() {}\n").unwrap();
-        std::fs::write(dir.path().join("README.md"), "# hi\n").unwrap();
-        let root = ValidatedRoot::new(dir.path()).unwrap();
-        (dir, root)
+    fn root_with_files() -> anyhow::Result<(TempDir, ValidatedRoot)> {
+        let dir = tempfile::tempdir()?;
+        std::fs::create_dir_all(dir.path().join("src"))?;
+        std::fs::write(dir.path().join("src/lib.rs"), "pub fn lib() {}\n")?;
+        std::fs::write(dir.path().join("README.md"), "# hi\n")?;
+        let root = ValidatedRoot::new(dir.path())?;
+        Ok((dir, root))
     }
 
     // ---------- normalize_bounded_relative_path ----------
@@ -149,12 +149,13 @@ mod tests {
     }
 
     #[test]
-    fn normalize_rejects_absolute_unix_style() {
+    fn normalize_rejects_absolute_unix_style() -> anyhow::Result<()> {
         let err = normalize_bounded_relative_path(Path::new("/etc/passwd")).unwrap_err();
         match err {
             PathViolation::Absolute(p) => assert_eq!(p, PathBuf::from("/etc/passwd")),
-            other => panic!("expected Absolute, got {other:?}"),
+            other => anyhow::bail!("expected Absolute, got {other:?}"),
         }
+        Ok(())
     }
 
     #[test]
@@ -169,61 +170,67 @@ mod tests {
     }
 
     #[test]
-    fn normalize_strips_curdir_and_preserves_segments() {
-        let out = normalize_bounded_relative_path(Path::new("./a/./b/./c.rs")).unwrap();
+    fn normalize_strips_curdir_and_preserves_segments() -> anyhow::Result<()> {
+        let out = normalize_bounded_relative_path(Path::new("./a/./b/./c.rs"))?;
         assert_eq!(out, PathBuf::from("a/b/c.rs"));
+        Ok(())
     }
 
     // ---------- BoundedPath::existing_relative ----------
 
     #[test]
-    fn existing_relative_canonical_lives_under_root() {
-        let (_dir, root) = root_with_files();
-        let bp = BoundedPath::existing_relative(&root, Path::new("src/lib.rs")).unwrap();
+    fn existing_relative_canonical_lives_under_root() -> anyhow::Result<()> {
+        let (_dir, root) = root_with_files()?;
+        let bp = BoundedPath::existing_relative(&root, Path::new("src/lib.rs"))?;
 
         assert_eq!(bp.relative(), Path::new("src/lib.rs"));
         assert!(bp.canonical().starts_with(root.canonical()));
         // canonical resolves to the real file
         assert!(bp.canonical().is_file());
+        Ok(())
     }
 
     #[test]
-    fn existing_relative_rejects_empty_relative() {
-        let (_dir, root) = root_with_files();
+    fn existing_relative_rejects_empty_relative() -> anyhow::Result<()> {
+        let (_dir, root) = root_with_files()?;
         let err = BoundedPath::existing_relative(&root, Path::new("")).unwrap_err();
         assert!(matches!(err, PathViolation::Empty));
+        Ok(())
     }
 
     #[test]
-    fn existing_relative_rejects_absolute_relative() {
-        let (_dir, root) = root_with_files();
+    fn existing_relative_rejects_absolute_relative() -> anyhow::Result<()> {
+        let (_dir, root) = root_with_files()?;
         let err = BoundedPath::existing_relative(&root, Path::new("/etc/hosts")).unwrap_err();
         assert!(matches!(err, PathViolation::Absolute(_)));
+        Ok(())
     }
 
     #[test]
-    fn existing_relative_rejects_parent_traversal() {
-        let (_dir, root) = root_with_files();
+    fn existing_relative_rejects_parent_traversal() -> anyhow::Result<()> {
+        let (_dir, root) = root_with_files()?;
         let err = BoundedPath::existing_relative(&root, Path::new("../oops.rs")).unwrap_err();
         assert!(matches!(err, PathViolation::ParentTraversal(_)));
+        Ok(())
     }
 
     #[test]
-    fn existing_relative_missing_distinguished_from_canonicalize_failed() {
-        let (_dir, root) = root_with_files();
+    fn existing_relative_missing_distinguished_from_canonicalize_failed() -> anyhow::Result<()> {
+        let (_dir, root) = root_with_files()?;
         let err = BoundedPath::existing_relative(&root, Path::new("ghost.rs")).unwrap_err();
         assert!(matches!(err, PathViolation::Missing(_)));
         assert!(err.to_string().contains("Bounded path not found"));
+        Ok(())
     }
 
     // ---------- BoundedPath::existing_child ----------
 
     #[test]
-    fn existing_child_strips_root_prefix() {
-        let (dir, root) = root_with_files();
+    fn existing_child_strips_root_prefix() -> anyhow::Result<()> {
+        let (dir, root) = root_with_files()?;
         let inside = dir.path().join("src").join("lib.rs");
 
-        let bp = BoundedPath::existing_child(&root, &inside).unwrap();
+        let bp = BoundedPath::existing_child(&root, &inside)?;
 
         // The relative component is below the root; it must not be absolute and
         // must not start at the root.
@@ -232,42 +239,46 @@ mod tests {
         // (file separator may be platform-native — verify via PathBuf equality).
         assert_eq!(bp.relative(), Path::new("src/lib.rs"));
         assert!(bp.canonical().starts_with(root.canonical()));
+        Ok(())
     }
 
     #[test]
-    fn existing_child_rejects_outside_root() {
-        let (_dir, root) = root_with_files();
-        let outside = tempfile::tempdir().unwrap();
+    fn existing_child_rejects_outside_root() -> anyhow::Result<()> {
+        let (_dir, root) = root_with_files()?;
+        let outside = tempfile::tempdir()?;
         let outside_file = outside.path().join("elsewhere.rs");
-        std::fs::write(&outside_file, "").unwrap();
+        std::fs::write(&outside_file, "")?;
 
         let err = BoundedPath::existing_child(&root, &outside_file).unwrap_err();
         match err {
             PathViolation::RootEscape { .. } => {}
-            other => panic!("expected RootEscape, got {other:?}"),
+            other => anyhow::bail!("expected RootEscape, got {other:?}"),
         }
+        Ok(())
     }
 
     #[test]
-    fn existing_child_rejects_missing_path() {
-        let (dir, root) = root_with_files();
+    fn existing_child_rejects_missing_path() -> anyhow::Result<()> {
+        let (dir, root) = root_with_files()?;
         let missing = dir.path().join("nope.rs");
 
         let err = BoundedPath::existing_child(&root, &missing).unwrap_err();
         assert!(matches!(err, PathViolation::Missing(_)));
+        Ok(())
     }
 
     #[test]
-    fn existing_child_rejects_root_itself_as_empty_relative() {
+    fn existing_child_rejects_root_itself_as_empty_relative() -> anyhow::Result<()> {
         // Passing the root as the child has no remaining relative component;
         // the constructor surfaces this as Empty.
-        let (dir, root) = root_with_files();
+        let (dir, root) = root_with_files()?;
 
         let err = BoundedPath::existing_child(&root, dir.path()).unwrap_err();
         assert!(
             matches!(err, PathViolation::Empty),
             "expected Empty, got {err:?}"
         );
+        Ok(())
     }
 
     // ---------- normalization invariant ----------
@@ -278,13 +289,14 @@ mod tests {
     // `normalize_slashes`. We verify the round-trip here so a refactor that
     // ever returns absolute or otherwise-malformed relatives is caught.
     #[test]
-    fn relative_path_round_trips_through_slash_normalizer() {
-        let (_dir, root) = root_with_files();
-        let bp = BoundedPath::existing_relative(&root, Path::new("./src/lib.rs")).unwrap();
+    fn relative_path_round_trips_through_slash_normalizer() -> anyhow::Result<()> {
+        let (_dir, root) = root_with_files()?;
+        let bp = BoundedPath::existing_relative(&root, Path::new("./src/lib.rs"))?;
 
         let as_str = bp.relative().to_string_lossy();
         let normalized = super::super::normalize_slashes(&as_str);
         assert_eq!(normalized, "src/lib.rs");
         assert!(!normalized.contains('\\'));
+        Ok(())
     }
 }

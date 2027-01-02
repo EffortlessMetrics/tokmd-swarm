@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Topic scores now count files with eligible terms. Changing module depth preserves the overall ranking. Large token totals are capped at the maximum representable count."

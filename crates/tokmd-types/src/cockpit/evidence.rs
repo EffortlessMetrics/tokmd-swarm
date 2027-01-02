@@ -285,23 +285,15 @@ mod tests {
 
     // ── Enum stability + roundtrips ─────────────────────────────────
     #[test]
-    fn gate_status_uses_lowercase() {
-        assert_eq!(
-            serde_json::to_string(&GateStatus::Pass).unwrap(),
-            "\"pass\""
-        );
-        assert_eq!(
-            serde_json::to_string(&GateStatus::Skipped).unwrap(),
-            "\"skipped\""
-        );
-        assert_eq!(
-            serde_json::to_string(&GateStatus::Pending).unwrap(),
-            "\"pending\""
-        );
+    fn gate_status_uses_lowercase() -> serde_json::Result<()> {
+        assert_eq!(serde_json::to_string(&GateStatus::Pass)?, "\"pass\"");
+        assert_eq!(serde_json::to_string(&GateStatus::Skipped)?, "\"skipped\"");
+        assert_eq!(serde_json::to_string(&GateStatus::Pending)?, "\"pending\"");
+        Ok(())
     }
 
     #[test]
-    fn gate_status_all_variants_roundtrip() {
+    fn gate_status_all_variants_roundtrip() -> serde_json::Result<()> {
         for variant in [
             GateStatus::Pass,
             GateStatus::Warn,
@@ -309,82 +301,82 @@ mod tests {
             GateStatus::Skipped,
             GateStatus::Pending,
         ] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: GateStatus = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: GateStatus = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     #[test]
-    fn evidence_source_uses_snake_case() {
+    fn evidence_source_uses_snake_case() -> serde_json::Result<()> {
         assert_eq!(
-            serde_json::to_string(&EvidenceSource::CiArtifact).unwrap(),
+            serde_json::to_string(&EvidenceSource::CiArtifact)?,
             "\"ci_artifact\""
         );
         assert_eq!(
-            serde_json::to_string(&EvidenceSource::RanLocal).unwrap(),
+            serde_json::to_string(&EvidenceSource::RanLocal)?,
             "\"ran_local\""
         );
         assert_eq!(
-            serde_json::to_string(&EvidenceSource::Cached).unwrap(),
+            serde_json::to_string(&EvidenceSource::Cached)?,
             "\"cached\""
         );
+        Ok(())
     }
 
     #[test]
-    fn evidence_source_all_variants_roundtrip() {
+    fn evidence_source_all_variants_roundtrip() -> serde_json::Result<()> {
         for variant in [
             EvidenceSource::CiArtifact,
             EvidenceSource::Cached,
             EvidenceSource::RanLocal,
         ] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: EvidenceSource = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: EvidenceSource = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     #[test]
-    fn commit_match_uses_lowercase() {
-        assert_eq!(
-            serde_json::to_string(&CommitMatch::Exact).unwrap(),
-            "\"exact\""
-        );
-        assert_eq!(
-            serde_json::to_string(&CommitMatch::Stale).unwrap(),
-            "\"stale\""
-        );
+    fn commit_match_uses_lowercase() -> serde_json::Result<()> {
+        assert_eq!(serde_json::to_string(&CommitMatch::Exact)?, "\"exact\"");
+        assert_eq!(serde_json::to_string(&CommitMatch::Stale)?, "\"stale\"");
+        Ok(())
     }
 
     #[test]
-    fn commit_match_all_variants_roundtrip() {
+    fn commit_match_all_variants_roundtrip() -> serde_json::Result<()> {
         for variant in [
             CommitMatch::Exact,
             CommitMatch::Partial,
             CommitMatch::Stale,
             CommitMatch::Unknown,
         ] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: CommitMatch = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: CommitMatch = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     // ── ScopeCoverage ───────────────────────────────────────────────
     #[test]
-    fn scope_coverage_serde_roundtrip() {
+    fn scope_coverage_serde_roundtrip() -> serde_json::Result<()> {
         let s = sample_scope();
-        let json = serde_json::to_string(&s).unwrap();
-        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&s)?;
+        let value: serde_json::Value = serde_json::from_str(&json)?;
         for key in ["relevant", "tested", "ratio"] {
             assert!(value.get(key).is_some(), "missing key `{key}`");
         }
         assert_eq!(value["lines_relevant"], 100);
         assert_eq!(value["lines_tested"], 50);
+        Ok(())
     }
 
     #[test]
-    fn scope_coverage_omits_optional_line_fields_when_none() {
+    fn scope_coverage_omits_optional_line_fields_when_none() -> serde_json::Result<()> {
         let s = ScopeCoverage {
             relevant: vec![],
             tested: vec![],
@@ -392,13 +384,14 @@ mod tests {
             lines_relevant: None,
             lines_tested: None,
         };
-        let value = serde_json::to_value(&s).unwrap();
+        let value = serde_json::to_value(&s)?;
         assert!(value.get("lines_relevant").is_none());
         assert!(value.get("lines_tested").is_none());
+        Ok(())
     }
 
     #[test]
-    fn scope_coverage_preserves_file_order() {
+    fn scope_coverage_preserves_file_order() -> serde_json::Result<()> {
         let s = ScopeCoverage {
             relevant: vec!["c".into(), "a".into(), "b".into()],
             tested: vec!["z".into(), "y".into()],
@@ -406,18 +399,19 @@ mod tests {
             lines_relevant: None,
             lines_tested: None,
         };
-        let json = serde_json::to_string(&s).unwrap();
-        let back: ScopeCoverage = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&s)?;
+        let back: ScopeCoverage = serde_json::from_str(&json)?;
         assert_eq!(back.relevant, vec!["c", "a", "b"]);
         assert_eq!(back.tested, vec!["z", "y"]);
+        Ok(())
     }
 
     // ── GateMeta ────────────────────────────────────────────────────
     #[test]
-    fn gate_meta_with_evidence_metadata_roundtrip() {
+    fn gate_meta_with_evidence_metadata_roundtrip() -> serde_json::Result<()> {
         let m = sample_meta();
-        let json = serde_json::to_string(&m).unwrap();
-        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&m)?;
+        let value: serde_json::Value = serde_json::from_str(&json)?;
         for key in [
             "status",
             "source",
@@ -429,10 +423,11 @@ mod tests {
             assert!(value.get(key).is_some(), "missing key `{key}` in GateMeta");
         }
         assert_eq!(value["evidence_commit"], "abc123");
+        Ok(())
     }
 
     #[test]
-    fn gate_meta_without_optional_metadata_omits_keys() {
+    fn gate_meta_without_optional_metadata_omits_keys() -> serde_json::Result<()> {
         let m = GateMeta {
             status: GateStatus::Warn,
             source: EvidenceSource::RanLocal,
@@ -441,16 +436,17 @@ mod tests {
             evidence_commit: None,
             evidence_generated_at_ms: None,
         };
-        let value = serde_json::to_value(&m).unwrap();
+        let value = serde_json::to_value(&m)?;
         assert!(value.get("evidence_commit").is_none());
         assert!(value.get("evidence_generated_at_ms").is_none());
+        Ok(())
     }
 
     // ── MutationGate ────────────────────────────────────────────────
     #[test]
-    fn mutation_gate_flattens_meta_fields() {
+    fn mutation_gate_flattens_meta_fields() -> serde_json::Result<()> {
         let m = sample_mutation_gate();
-        let value = serde_json::to_value(&m).unwrap();
+        let value = serde_json::to_value(&m)?;
         // GateMeta fields are flattened into the gate JSON
         for key in ["status", "source", "commit_match", "scope"] {
             assert!(
@@ -466,32 +462,34 @@ mod tests {
             );
         }
         let json = value.to_string();
-        let back: MutationGate = serde_json::from_str(&json).unwrap();
+        let back: MutationGate = serde_json::from_str(&json)?;
         assert_eq!(back.killed, 10);
         assert_eq!(back.survivors.len(), 1);
         assert_eq!(back.survivors[0].line, 42);
+        Ok(())
     }
 
     #[test]
-    fn mutation_survivor_field_names_stable() {
+    fn mutation_survivor_field_names_stable() -> serde_json::Result<()> {
         let s = MutationSurvivor {
             file: "src/x.rs".into(),
             line: 1,
             mutation: "swap".into(),
         };
-        let value = serde_json::to_value(&s).unwrap();
+        let value = serde_json::to_value(&s)?;
         for key in ["file", "line", "mutation"] {
             assert!(value.get(key).is_some());
         }
-        let json = serde_json::to_string(&s).unwrap();
-        let back: MutationSurvivor = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&s)?;
+        let back: MutationSurvivor = serde_json::from_str(&json)?;
         assert_eq!(back.file, "src/x.rs");
         assert_eq!(back.line, 1);
+        Ok(())
     }
 
     // ── DiffCoverageGate ────────────────────────────────────────────
     #[test]
-    fn diff_coverage_gate_flattens_meta() {
+    fn diff_coverage_gate_flattens_meta() -> serde_json::Result<()> {
         let g = DiffCoverageGate {
             meta: sample_meta(),
             lines_added: 100,
@@ -503,34 +501,36 @@ mod tests {
                 end_line: 20,
             }],
         };
-        let value = serde_json::to_value(&g).unwrap();
+        let value = serde_json::to_value(&g)?;
         assert!(value.get("status").is_some());
         assert!(value.get("lines_added").is_some());
         assert!(value.get("coverage_pct").is_some());
         assert!(value.get("uncovered_hunks").is_some());
-        let back: DiffCoverageGate = serde_json::from_value(value).unwrap();
+        let back: DiffCoverageGate = serde_json::from_value(value)?;
         assert_eq!(back.lines_added, 100);
         assert_eq!(back.uncovered_hunks[0].start_line, 10);
         assert_eq!(back.uncovered_hunks[0].end_line, 20);
+        Ok(())
     }
 
     #[test]
-    fn uncovered_hunk_roundtrip() {
+    fn uncovered_hunk_roundtrip() -> serde_json::Result<()> {
         let h = UncoveredHunk {
             file: "f".into(),
             start_line: 5,
             end_line: 7,
         };
-        let json = serde_json::to_string(&h).unwrap();
-        let back: UncoveredHunk = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&h)?;
+        let back: UncoveredHunk = serde_json::from_str(&json)?;
         assert_eq!(back.file, "f");
         assert_eq!(back.start_line, 5);
         assert_eq!(back.end_line, 7);
+        Ok(())
     }
 
     // ── ContractDiffGate + sub-gates ────────────────────────────────
     #[test]
-    fn contract_diff_gate_with_all_sub_gates_present() {
+    fn contract_diff_gate_with_all_sub_gates_present() -> Result<(), Box<dyn std::error::Error>> {
         let g = ContractDiffGate {
             meta: sample_meta(),
             semver: Some(SemverSubGate {
@@ -551,22 +551,23 @@ mod tests {
             }),
             failures: 1,
         };
-        let value = serde_json::to_value(&g).unwrap();
+        let value = serde_json::to_value(&g)?;
         assert!(value.get("semver").is_some());
         assert!(value.get("cli").is_some());
         assert!(value.get("schema").is_some());
         assert_eq!(value["failures"], 1);
         // Flattened meta
         assert!(value.get("status").is_some());
-        let back: ContractDiffGate = serde_json::from_value(value).unwrap();
+        let back: ContractDiffGate = serde_json::from_value(value)?;
         assert_eq!(back.failures, 1);
-        let semver = back.semver.expect("semver present");
+        let semver = back.semver.ok_or("semver present")?;
         assert_eq!(semver.status, GateStatus::Fail);
         assert_eq!(semver.breaking_changes[0].kind, "removal");
+        Ok(())
     }
 
     #[test]
-    fn contract_diff_gate_with_no_sub_gates_omits_them() {
+    fn contract_diff_gate_with_no_sub_gates_omits_them() -> serde_json::Result<()> {
         let g = ContractDiffGate {
             meta: sample_meta(),
             semver: None,
@@ -574,28 +575,30 @@ mod tests {
             schema: None,
             failures: 0,
         };
-        let value = serde_json::to_value(&g).unwrap();
+        let value = serde_json::to_value(&g)?;
         assert!(value.get("semver").is_none());
         assert!(value.get("cli").is_none());
         assert!(value.get("schema").is_none());
+        Ok(())
     }
 
     #[test]
-    fn breaking_change_field_names_stable() {
+    fn breaking_change_field_names_stable() -> serde_json::Result<()> {
         let b = BreakingChange {
             kind: "rename".into(),
             path: "x::y".into(),
             message: "x renamed".into(),
         };
-        let value = serde_json::to_value(&b).unwrap();
+        let value = serde_json::to_value(&b)?;
         for key in ["kind", "path", "message"] {
             assert!(value.get(key).is_some());
         }
+        Ok(())
     }
 
     // ── SupplyChainGate ─────────────────────────────────────────────
     #[test]
-    fn supply_chain_gate_roundtrip() {
+    fn supply_chain_gate_roundtrip() -> serde_json::Result<()> {
         let g = SupplyChainGate {
             meta: sample_meta(),
             vulnerabilities: vec![Vulnerability {
@@ -607,31 +610,33 @@ mod tests {
             denied: vec!["GPL-3.0".into()],
             advisory_db_version: Some("2025-05-01".into()),
         };
-        let json = serde_json::to_string(&g).unwrap();
-        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&g)?;
+        let value: serde_json::Value = serde_json::from_str(&json)?;
         assert_eq!(value["vulnerabilities"][0]["id"], "CVE-2025-1");
         assert_eq!(value["denied"][0], "GPL-3.0");
         assert_eq!(value["advisory_db_version"], "2025-05-01");
-        let back: SupplyChainGate = serde_json::from_str(&json).unwrap();
+        let back: SupplyChainGate = serde_json::from_str(&json)?;
         assert_eq!(back.vulnerabilities.len(), 1);
         assert_eq!(back.denied, vec!["GPL-3.0".to_string()]);
+        Ok(())
     }
 
     #[test]
-    fn supply_chain_gate_omits_advisory_db_when_none() {
+    fn supply_chain_gate_omits_advisory_db_when_none() -> serde_json::Result<()> {
         let g = SupplyChainGate {
             meta: sample_meta(),
             vulnerabilities: vec![],
             denied: vec![],
             advisory_db_version: None,
         };
-        let value = serde_json::to_value(&g).unwrap();
+        let value = serde_json::to_value(&g)?;
         assert!(value.get("advisory_db_version").is_none());
+        Ok(())
     }
 
     // ── DeterminismGate ─────────────────────────────────────────────
     #[test]
-    fn determinism_gate_roundtrip_with_hashes() {
+    fn determinism_gate_roundtrip_with_hashes() -> serde_json::Result<()> {
         let g = DeterminismGate {
             meta: sample_meta(),
             expected_hash: Some("aaaa".into()),
@@ -639,18 +644,19 @@ mod tests {
             algo: "sha256".into(),
             differences: vec!["file1.txt: bytes differ".into()],
         };
-        let json = serde_json::to_string(&g).unwrap();
-        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&g)?;
+        let value: serde_json::Value = serde_json::from_str(&json)?;
         assert_eq!(value["expected_hash"], "aaaa");
         assert_eq!(value["actual_hash"], "bbbb");
         assert_eq!(value["algo"], "sha256");
-        let back: DeterminismGate = serde_json::from_str(&json).unwrap();
+        let back: DeterminismGate = serde_json::from_str(&json)?;
         assert_eq!(back.expected_hash.as_deref(), Some("aaaa"));
         assert_eq!(back.differences.len(), 1);
+        Ok(())
     }
 
     #[test]
-    fn determinism_gate_omits_hashes_when_none() {
+    fn determinism_gate_omits_hashes_when_none() -> serde_json::Result<()> {
         let g = DeterminismGate {
             meta: sample_meta(),
             expected_hash: None,
@@ -658,15 +664,16 @@ mod tests {
             algo: "blake3".into(),
             differences: vec![],
         };
-        let value = serde_json::to_value(&g).unwrap();
+        let value = serde_json::to_value(&g)?;
         assert!(value.get("expected_hash").is_none());
         assert!(value.get("actual_hash").is_none());
         assert_eq!(value["algo"], "blake3");
+        Ok(())
     }
 
     // ── ComplexityGate ──────────────────────────────────────────────
     #[test]
-    fn complexity_gate_roundtrip() {
+    fn complexity_gate_roundtrip() -> serde_json::Result<()> {
         let g = ComplexityGate {
             meta: sample_meta(),
             files_analyzed: 25,
@@ -680,8 +687,8 @@ mod tests {
             max_cyclomatic: 35,
             threshold_exceeded: true,
         };
-        let json = serde_json::to_string(&g).unwrap();
-        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&g)?;
+        let value: serde_json::Value = serde_json::from_str(&json)?;
         for key in [
             "files_analyzed",
             "high_complexity_files",
@@ -694,21 +701,22 @@ mod tests {
                 "missing key `{key}` in ComplexityGate"
             );
         }
-        let back: ComplexityGate = serde_json::from_str(&json).unwrap();
+        let back: ComplexityGate = serde_json::from_str(&json)?;
         assert!(back.threshold_exceeded);
         assert_eq!(back.high_complexity_files[0].cyclomatic, 35);
         assert_eq!(back.high_complexity_files[0].max_function_length, 250);
+        Ok(())
     }
 
     #[test]
-    fn high_complexity_file_field_names_stable() {
+    fn high_complexity_file_field_names_stable() -> serde_json::Result<()> {
         let f = HighComplexityFile {
             path: "p".into(),
             cyclomatic: 1,
             function_count: 2,
             max_function_length: 3,
         };
-        let value = serde_json::to_value(&f).unwrap();
+        let value = serde_json::to_value(&f)?;
         for key in [
             "path",
             "cyclomatic",
@@ -717,11 +725,12 @@ mod tests {
         ] {
             assert!(value.get(key).is_some());
         }
+        Ok(())
     }
 
     // ── Evidence (top-level) ────────────────────────────────────────
     #[test]
-    fn evidence_only_mutation_required() {
+    fn evidence_only_mutation_required() -> serde_json::Result<()> {
         let e = Evidence {
             overall_status: GateStatus::Pass,
             mutation: sample_mutation_gate(),
@@ -731,7 +740,7 @@ mod tests {
             determinism: None,
             complexity: None,
         };
-        let value = serde_json::to_value(&e).unwrap();
+        let value = serde_json::to_value(&e)?;
         // mutation is always present
         assert!(value.get("mutation").is_some());
         assert!(value.get("overall_status").is_some());
@@ -741,13 +750,14 @@ mod tests {
         assert!(value.get("supply_chain").is_none());
         assert!(value.get("determinism").is_none());
         assert!(value.get("complexity").is_none());
-        let back: Evidence = serde_json::from_value(value).unwrap();
+        let back: Evidence = serde_json::from_value(value)?;
         assert_eq!(back.overall_status, GateStatus::Pass);
         assert_eq!(back.mutation.killed, 10);
+        Ok(())
     }
 
     #[test]
-    fn evidence_with_all_gates_serde_roundtrip() {
+    fn evidence_with_all_gates_serde_roundtrip() -> serde_json::Result<()> {
         let e = Evidence {
             overall_status: GateStatus::Fail,
             mutation: sample_mutation_gate(),
@@ -787,49 +797,53 @@ mod tests {
                 threshold_exceeded: false,
             }),
         };
-        let json = serde_json::to_string(&e).unwrap();
-        let back: Evidence = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&e)?;
+        let back: Evidence = serde_json::from_str(&json)?;
         assert_eq!(back.overall_status, GateStatus::Fail);
         assert!(back.diff_coverage.is_some());
         assert!(back.contracts.is_some());
         assert!(back.supply_chain.is_some());
         assert!(back.determinism.is_some());
         assert!(back.complexity.is_some());
+        Ok(())
     }
 
     #[test]
-    fn semver_sub_gate_with_status_only() {
+    fn semver_sub_gate_with_status_only() -> serde_json::Result<()> {
         let s = SemverSubGate {
             status: GateStatus::Pass,
             breaking_changes: vec![],
         };
-        let json = serde_json::to_string(&s).unwrap();
-        let back: SemverSubGate = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&s)?;
+        let back: SemverSubGate = serde_json::from_str(&json)?;
         assert_eq!(back.status, GateStatus::Pass);
         assert!(back.breaking_changes.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn cli_sub_gate_with_diff_summary_none_still_emits_null() {
+    fn cli_sub_gate_with_diff_summary_none_still_emits_null() -> serde_json::Result<()> {
         // CliSubGate does not have skip_serializing_if on diff_summary
         let s = CliSubGate {
             status: GateStatus::Skipped,
             diff_summary: None,
         };
-        let value = serde_json::to_value(&s).unwrap();
+        let value = serde_json::to_value(&s)?;
         assert!(value.get("diff_summary").is_some());
         assert!(value["diff_summary"].is_null());
+        Ok(())
     }
 
     #[test]
-    fn schema_sub_gate_serde_roundtrip() {
+    fn schema_sub_gate_serde_roundtrip() -> serde_json::Result<()> {
         let s = SchemaSubGate {
             status: GateStatus::Warn,
             diff_summary: Some("schema changed".into()),
         };
-        let json = serde_json::to_string(&s).unwrap();
-        let back: SchemaSubGate = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&s)?;
+        let back: SchemaSubGate = serde_json::from_str(&json)?;
         assert_eq!(back.status, GateStatus::Warn);
         assert_eq!(back.diff_summary.as_deref(), Some("schema changed"));
+        Ok(())
     }
 }

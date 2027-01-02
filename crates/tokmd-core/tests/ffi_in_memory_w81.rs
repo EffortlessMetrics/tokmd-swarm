@@ -1,17 +1,18 @@
+use anyhow::Context as _;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use serde_json::{Value, json};
 use tokmd_core::ffi::run_json;
 
-fn assert_ok(result: &str) -> Value {
-    let parsed: Value = serde_json::from_str(result).expect("run_json must return valid JSON");
+fn assert_ok(result: &str) -> anyhow::Result<Value> {
+    let parsed: Value = serde_json::from_str(result).context("run_json must return valid JSON")?;
     assert_eq!(parsed["ok"], true, "expected ok envelope: {result}");
-    parsed["data"].clone()
+    Ok(parsed.get("data").context("missing data")?.clone())
 }
 
-fn assert_error(result: &str) -> Value {
-    let parsed: Value = serde_json::from_str(result).expect("run_json must return valid JSON");
+fn assert_error(result: &str) -> anyhow::Result<Value> {
+    let parsed: Value = serde_json::from_str(result).context("run_json must return valid JSON")?;
     assert_eq!(parsed["ok"], false, "expected error envelope: {result}");
-    parsed["error"].clone()
+    Ok(parsed.get("error").context("missing error")?.clone())
 }
 
 #[cfg(feature = "analysis")]
@@ -33,7 +34,7 @@ fn analyze_inputs_json() -> Vec<Value> {
 }
 
 #[test]
-fn run_json_export_accepts_in_memory_inputs_and_preserves_logical_paths() {
+fn run_json_export_accepts_in_memory_inputs_and_preserves_logical_paths() -> anyhow::Result<()> {
     let args = json!({
         "inputs": [
             {
@@ -49,13 +50,20 @@ fn run_json_export_accepts_in_memory_inputs_and_preserves_logical_paths() {
         "strip_prefix": "repo"
     });
 
-    let data = assert_ok(&run_json("export", &args.to_string()));
-    let paths: Vec<_> = data["rows"]
-        .as_array()
-        .expect("rows")
+    let data = assert_ok(&run_json("export", &args.to_string()))?;
+    let paths: Vec<_> = data
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("rows")?
         .iter()
-        .map(|row| row["path"].as_str().expect("row path").to_string())
-        .collect();
+        .map(|row| {
+            Ok(row
+                .get("path")
+                .and_then(serde_json::Value::as_str)
+                .context("row path")?
+                .to_string())
+        })
+        .collect::<anyhow::Result<_>>()?;
 
     assert_eq!(data["mode"], "export");
     assert_eq!(data["scan"]["config"], "none");
@@ -64,10 +72,11 @@ fn run_json_export_accepts_in_memory_inputs_and_preserves_logical_paths() {
         json!(["repo/src/lib.rs", "repo/tests/basic.py"])
     );
     assert_eq!(paths, vec!["src/lib.rs", "tests/basic.py"]);
+    Ok(())
 }
 
 #[test]
-fn run_json_lang_and_module_accept_mixed_text_and_base64_inputs() {
+fn run_json_lang_and_module_accept_mixed_text_and_base64_inputs() -> anyhow::Result<()> {
     let inputs = vec![
         json!({
             "path": "crates/app/src/lib.rs",
@@ -86,7 +95,7 @@ fn run_json_lang_and_module_accept_mixed_text_and_base64_inputs() {
             "files": true
         })
         .to_string(),
-    ));
+    ))?;
     let module_data = assert_ok(&run_json(
         "module",
         &json!({
@@ -102,7 +111,7 @@ fn run_json_lang_and_module_accept_mixed_text_and_base64_inputs() {
             ]
         })
         .to_string(),
-    ));
+    ))?;
 
     assert_eq!(lang_data["mode"], "lang");
     assert_eq!(lang_data["scan"]["config"], "none");
@@ -110,10 +119,11 @@ fn run_json_lang_and_module_accept_mixed_text_and_base64_inputs() {
     assert_eq!(module_data["mode"], "module");
     assert_eq!(module_data["scan"]["config"], "none");
     assert_eq!(module_data["total"]["files"], 2);
+    Ok(())
 }
 
 #[test]
-fn run_json_export_accepts_top_level_inputs_with_nested_scan_options() {
+fn run_json_export_accepts_top_level_inputs_with_nested_scan_options() -> anyhow::Result<()> {
     let args = json!({
         "inputs": [
             {
@@ -128,23 +138,24 @@ fn run_json_export_accepts_top_level_inputs_with_nested_scan_options() {
         "format": "json"
     });
 
-    let data = assert_ok(&run_json("export", &args.to_string()));
+    let data = assert_ok(&run_json("export", &args.to_string()))?;
 
     assert_eq!(data["mode"], "export");
     assert_eq!(data["scan"]["config"], "none");
     assert_eq!(data["scan"]["paths"], json!(["repo/src/lib.rs"]));
     assert_eq!(data["rows"][0]["path"], "repo/src/lib.rs");
+    Ok(())
 }
 
 #[cfg(feature = "analysis")]
 #[test]
-fn run_json_analyze_estimate_accepts_in_memory_inputs() {
+fn run_json_analyze_estimate_accepts_in_memory_inputs() -> anyhow::Result<()> {
     let args = json!({
         "inputs": analyze_inputs_json(),
         "preset": "estimate"
     });
 
-    let data = assert_ok(&run_json("analyze", &args.to_string()));
+    let data = assert_ok(&run_json("analyze", &args.to_string()))?;
 
     assert_eq!(data["mode"], "analysis");
     assert_eq!(
@@ -160,11 +171,12 @@ fn run_json_analyze_estimate_accepts_in_memory_inputs() {
     assert_eq!(data["effort"]["size_basis"]["authored_lines"], 3);
     assert_eq!(data["effort"]["size_basis"]["generated_lines"], 0);
     assert_eq!(data["effort"]["size_basis"]["vendored_lines"], 0);
+    Ok(())
 }
 
 #[cfg(feature = "analysis")]
 #[test]
-fn run_json_analyze_health_accepts_nested_scan_inputs() {
+fn run_json_analyze_health_accepts_nested_scan_inputs() -> anyhow::Result<()> {
     let args = json!({
         "scan": {
             "inputs": analyze_inputs_json()
@@ -174,10 +186,11 @@ fn run_json_analyze_health_accepts_nested_scan_inputs() {
         }
     });
 
-    let data = assert_ok(&run_json("analyze", &args.to_string()));
-    let tags = data["derived"]["todo"]["tags"]
-        .as_array()
-        .expect("todo tags");
+    let data = assert_ok(&run_json("analyze", &args.to_string()))?;
+    let tags = data
+        .pointer("/derived/todo/tags")
+        .and_then(serde_json::Value::as_array)
+        .context("todo tags")?;
 
     assert_eq!(data["mode"], "analysis");
     assert_eq!(
@@ -192,10 +205,11 @@ fn run_json_analyze_health_accepts_nested_scan_inputs() {
             .map(|value| value.eq_ignore_ascii_case("todo"))
             .unwrap_or(false)
     }));
+    Ok(())
 }
 
 #[test]
-fn run_json_rejects_paths_when_inputs_are_present() {
+fn run_json_rejects_paths_when_inputs_are_present() -> anyhow::Result<()> {
     let result = run_json(
         "export",
         &json!({
@@ -209,7 +223,7 @@ fn run_json_rejects_paths_when_inputs_are_present() {
         })
         .to_string(),
     );
-    let error = assert_error(&result);
+    let error = assert_error(&result)?;
 
     assert_eq!(error["code"], "invalid_settings");
     assert!(
@@ -218,10 +232,11 @@ fn run_json_rejects_paths_when_inputs_are_present() {
             .expect("error message")
             .contains("paths")
     );
+    Ok(())
 }
 
 #[test]
-fn run_json_rejects_null_paths_when_inputs_are_present() {
+fn run_json_rejects_null_paths_when_inputs_are_present() -> anyhow::Result<()> {
     let error = assert_error(&run_json(
         "export",
         &json!({
@@ -235,7 +250,7 @@ fn run_json_rejects_null_paths_when_inputs_are_present() {
             "format": "json"
         })
         .to_string(),
-    ));
+    ))?;
 
     assert_eq!(error["code"], "invalid_settings");
     assert!(
@@ -244,4 +259,5 @@ fn run_json_rejects_null_paths_when_inputs_are_present() {
             .expect("error message")
             .contains("paths")
     );
+    Ok(())
 }

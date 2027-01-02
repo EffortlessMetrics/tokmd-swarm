@@ -65,53 +65,55 @@ fn list_files_ignores_inherited_git_env_overrides() -> anyhow::Result<()> {
 }
 
 #[test]
-fn list_files_git_fast_path_returns_root_relative_tracked_paths() {
-    let repo = tempfile::tempdir().unwrap();
+fn list_files_git_fast_path_returns_root_relative_tracked_paths() -> anyhow::Result<()> {
+    let repo = tempfile::tempdir()?;
     init_git_repo(repo.path());
 
-    std::fs::create_dir_all(repo.path().join("src")).unwrap();
-    std::fs::write(repo.path().join("root.txt"), "root\n").unwrap();
-    std::fs::write(repo.path().join("src/lib.rs"), "pub fn lib() {}\n").unwrap();
-    std::fs::write(repo.path().join("untracked.txt"), "untracked\n").unwrap();
+    std::fs::create_dir_all(repo.path().join("src"))?;
+    std::fs::write(repo.path().join("root.txt"), "root\n")?;
+    std::fs::write(repo.path().join("src/lib.rs"), "pub fn lib() {}\n")?;
+    std::fs::write(repo.path().join("untracked.txt"), "untracked\n")?;
     git_add(repo.path(), "root.txt");
     git_add(repo.path(), "src/lib.rs");
 
-    let files = list_files(repo.path(), None).unwrap();
+    let files = list_files(repo.path(), None)?;
 
     assert_eq!(
         files,
         vec![PathBuf::from("root.txt"), PathBuf::from("src/lib.rs")]
     );
     assert!(files.iter().all(|path| path.is_relative()));
+    Ok(())
 }
 
 #[test]
-fn list_files_git_fast_path_skips_tracked_files_missing_from_worktree() {
-    let repo = tempfile::tempdir().unwrap();
+fn list_files_git_fast_path_skips_tracked_files_missing_from_worktree() -> anyhow::Result<()> {
+    let repo = tempfile::tempdir()?;
     init_git_repo(repo.path());
 
-    std::fs::write(repo.path().join("keep.txt"), "keep\n").unwrap();
-    std::fs::write(repo.path().join("gone.txt"), "gone\n").unwrap();
+    std::fs::write(repo.path().join("keep.txt"), "keep\n")?;
+    std::fs::write(repo.path().join("gone.txt"), "gone\n")?;
     git_add(repo.path(), "keep.txt");
     git_add(repo.path(), "gone.txt");
-    std::fs::remove_file(repo.path().join("gone.txt")).unwrap();
+    std::fs::remove_file(repo.path().join("gone.txt"))?;
 
-    let files = list_files(repo.path(), None).unwrap();
+    let files = list_files(repo.path(), None)?;
 
     assert_eq!(files, vec![PathBuf::from("keep.txt")]);
+    Ok(())
 }
 
 #[test]
-fn list_files_git_fast_path_rejects_tracked_symlink_escape_when_supported() {
-    let repo = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir().unwrap();
+fn list_files_git_fast_path_rejects_tracked_symlink_escape_when_supported() -> anyhow::Result<()> {
+    let repo = tempfile::tempdir()?;
+    let outside = tempfile::tempdir()?;
     init_git_repo(repo.path());
 
     let outside_file = outside.path().join("secret.txt");
     let link = repo.path().join("secret-link.txt");
-    std::fs::write(&outside_file, "secret\n").unwrap();
+    std::fs::write(&outside_file, "secret\n")?;
     if create_file_symlink(&outside_file, &link).is_err() {
-        return;
+        return Ok(());
     }
     git_add(repo.path(), "secret-link.txt");
 
@@ -122,25 +124,27 @@ fn list_files_git_fast_path_rejects_tracked_symlink_escape_when_supported() {
         message.contains("escapes scan root"),
         "expected symlink escape rejection, got: {message}"
     );
+    Ok(())
 }
 
 #[test]
-fn list_files_git_fast_path_skips_tracked_dangling_symlink_when_supported() {
-    let repo = tempfile::tempdir().unwrap();
+fn list_files_git_fast_path_skips_tracked_dangling_symlink_when_supported() -> anyhow::Result<()> {
+    let repo = tempfile::tempdir()?;
     init_git_repo(repo.path());
 
-    std::fs::write(repo.path().join("keep.txt"), "keep\n").unwrap();
+    std::fs::write(repo.path().join("keep.txt"), "keep\n")?;
     let missing_target = repo.path().join("missing-target.txt");
     let link = repo.path().join("broken-link.txt");
     if create_file_symlink(&missing_target, &link).is_err() {
-        return;
+        return Ok(());
     }
     git_add(repo.path(), "keep.txt");
     git_add(repo.path(), "broken-link.txt");
 
-    let files = list_files(repo.path(), None).unwrap();
+    let files = list_files(repo.path(), None)?;
 
     assert_eq!(files, vec![PathBuf::from("keep.txt")]);
+    Ok(())
 }
 
 #[cfg(unix)]

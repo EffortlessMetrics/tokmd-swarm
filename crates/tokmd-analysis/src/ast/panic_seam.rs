@@ -361,68 +361,99 @@ fn failure_mode_for(kind: &str) -> FailureMode {
 mod tests {
     use super::derive_panic_seam_summary;
     use crate::ast::{SyntaxParseOptions, parse_syntax_receipt};
+    use anyhow::{Context, Result};
+    use serde_json::Value;
+
+    fn entries(summary: &Value) -> Result<&[Value]> {
+        let rows = summary
+            .get("entries")
+            .and_then(Value::as_array)
+            .context("panic seam entries")?;
+        for entry in rows {
+            for field in ["kind", "guard_status", "evidence"] {
+                anyhow::ensure!(
+                    entry.get(field).is_some_and(Value::is_string),
+                    "missing or invalid {field} in {entry}"
+                );
+            }
+        }
+        Ok(rows)
+    }
+
+    fn text<'a>(entry: &'a Value, key: &str) -> Option<&'a str> {
+        entry.get(key)?.as_str()
+    }
 
     #[test]
-    fn panic_seam_fixture_surfaces_guarded_and_unguarded_entries() {
+    fn panic_seam_fixture_surfaces_guarded_and_unguarded_entries() -> Result<()> {
         let receipt = parse_syntax_receipt(
             "src/runtime/panic_seams.rs",
             include_str!("../../../../fixtures/syntax/rust/panic_seams.rs"),
             SyntaxParseOptions::default(),
         );
         let summary = derive_panic_seam_summary(&receipt.facts, receipt.language)
-            .expect("fixture should emit panic seams");
+            .context("fixture should emit panic seams")?;
 
         let value = summary.to_value();
-        let entries = value["entries"].as_array().expect("entries array");
+        let entries = entries(&value)?;
         assert!(!entries.is_empty());
         assert_eq!(
-            value["counts"]["total"].as_u64(),
+            value.pointer("/counts/total").and_then(Value::as_u64),
             Some(entries.len() as u64)
         );
 
-        let guarded_indexing = entries
-            .iter()
-            .find(|entry| entry["kind"] == "indexing" && entry["guard_status"] == "guarded");
+        let guarded_indexing = entries.iter().find(|entry| {
+            text(entry, "kind") == Some("indexing")
+                && text(entry, "guard_status") == Some("guarded")
+        });
         assert!(
             guarded_indexing.is_some(),
             "indexing inside if guard should be marked guarded"
         );
 
-        let unguarded_expect = entries.iter().find(|entry| {
-            entry["kind"] == "expect" && entry["evidence"].as_str().unwrap().contains("raw")
-        });
-        assert_eq!(unguarded_expect.unwrap()["guard_status"], "unguarded");
-        assert_eq!(unguarded_expect.unwrap()["input_source"], "parameter");
-        assert_eq!(unguarded_expect.unwrap()["entry_symbol"], "load_packet");
+        let unguarded_expect = entries
+            .iter()
+            .find(|entry| {
+                text(entry, "kind") == Some("expect")
+                    && text(entry, "evidence").is_some_and(|e| e.contains("raw"))
+            })
+            .context("raw expect seam in load_packet")?;
+        assert_eq!(text(unguarded_expect, "guard_status"), Some("unguarded"));
+        assert_eq!(text(unguarded_expect, "input_source"), Some("parameter"));
+        assert_eq!(text(unguarded_expect, "entry_symbol"), Some("load_packet"));
+        Ok(())
     }
 
     #[test]
-    fn ffi_entry_marks_js_arg_suspect_for_unguarded_assert_seam() {
+    fn ffi_entry_marks_js_arg_suspect_for_unguarded_assert_seam() -> Result<()> {
         let receipt = parse_syntax_receipt(
             "src/runtime/panic_seams.rs",
             include_str!("../../../../fixtures/syntax/rust/panic_seams.rs"),
             SyntaxParseOptions::default(),
         );
         let summary = derive_panic_seam_summary(&receipt.facts, receipt.language)
-            .expect("fixture should emit panic seams");
+            .context("fixture should emit panic seams")?;
 
         let summary_value = summary.to_value();
-        let ffi_assert = summary_value["entries"]
-            .as_array()
-            .expect("entries")
+        let ffi_assert = entries(&summary_value)?
             .iter()
-            .find(|entry| entry["kind"] == "assert_macro" && entry["entry_symbol"] == "ffi_entry")
-            .expect("ffi_entry assert seam");
-        assert_eq!(ffi_assert["guard_status"], "unguarded");
-        assert_eq!(ffi_assert["input_source"], "js_arg_suspect");
-        assert!(
-            ffi_assert["input_hints"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|hint| hint == "ptr")
+            .find(|entry| {
+                text(entry, "kind") == Some("assert_macro")
+                    && text(entry, "entry_symbol") == Some("ffi_entry")
+            })
+            .context("ffi_entry assert seam")?;
+        assert_eq!(text(ffi_assert, "guard_status"), Some("unguarded"));
+        assert_eq!(text(ffi_assert, "input_source"), Some("js_arg_suspect"));
+        let hints = ffi_assert
+            .get("input_hints")
+            .and_then(Value::as_array)
+            .context("ffi_entry input hints")?;
+        assert!(hints.iter().any(|hint| hint == "ptr"));
+        assert_eq!(
+            ffi_assert.get("public_surface").and_then(Value::as_bool),
+            Some(true)
         );
-        assert_eq!(ffi_assert["public_surface"], true);
+        Ok(())
     }
 
     #[test]

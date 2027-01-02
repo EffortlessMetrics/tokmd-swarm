@@ -444,7 +444,10 @@ mod tests {
         assert_eq!(receipt.status.workflow_count, 4);
         assert_eq!(receipt.status.analysis_workflow_count, 1);
         assert_eq!(receipt.analysis_workflows.len(), 1);
-        let timing = &receipt.analysis_workflows[0];
+        let timing = receipt
+            .analysis_workflows
+            .first()
+            .context("expected one analysis workflow timing")?;
         assert_eq!(timing.schema, ANALYSIS_TIMING_SCHEMA);
         assert_eq!(timing.workflow, "analyze");
         assert_eq!(timing.preset, "health");
@@ -513,11 +516,14 @@ mod tests {
 
         let receipt = perf_smoke_receipt(&args)?;
 
-        let timing = &receipt.analysis_workflows[0];
+        let timing = receipt
+            .analysis_workflows
+            .first()
+            .context("expected one analysis workflow timing")?;
         let trace = timing
             .io_trace
             .as_ref()
-            .expect("trace_io should populate an io_trace section");
+            .context("trace_io should populate an io_trace section")?;
         assert_eq!(trace.schema, IO_TRACE_SCHEMA);
         assert!(trace.total_opens >= 1, "expected at least one content open");
         assert!(trace.unique_paths >= 1);

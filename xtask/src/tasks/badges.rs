@@ -179,7 +179,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ripr_badge_shape_is_stable() {
+    fn ripr_badge_shape_is_stable() -> Result<()> {
         let badge = ShieldsEndpointBadge {
             schema_version: 1,
             label: "ripr".to_string(),
@@ -187,7 +187,8 @@ mod tests {
             color: "brightgreen".to_string(),
         };
 
-        validate_shields_badge(&badge, Some("ripr")).unwrap();
+        validate_shields_badge(&badge, Some("ripr"))?;
+        Ok(())
     }
 
     #[test]

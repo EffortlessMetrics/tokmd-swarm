@@ -74,7 +74,8 @@ fn given_context_receipt_with_files_when_constructed_then_schema_version_matches
 }
 
 #[test]
-fn given_context_receipt_when_serialized_then_json_contains_budget_fields() {
+fn given_context_receipt_when_serialized_then_json_contains_budget_fields() -> serde_json::Result<()>
+{
     let receipt = ContextReceipt {
         schema_version: CONTEXT_SCHEMA_VERSION,
         generated_at_ms: 1_700_000_000_000,
@@ -94,14 +95,16 @@ fn given_context_receipt_when_serialized_then_json_contains_budget_fields() {
         bundle_audit: None,
     };
 
-    let json = serde_json::to_string(&receipt).unwrap();
+    let json = serde_json::to_string(&receipt)?;
     assert!(json.contains("\"budget_tokens\":128000"));
     assert!(json.contains("\"used_tokens\":100000"));
     assert!(json.contains("\"utilization_pct\":78.125"));
+    Ok(())
 }
 
 #[test]
-fn given_context_receipt_with_policy_exclusions_when_serialized_then_exclusions_present() {
+fn given_context_receipt_with_policy_exclusions_when_serialized_then_exclusions_present()
+-> serde_json::Result<()> {
     let receipt = ContextReceipt {
         schema_version: CONTEXT_SCHEMA_VERSION,
         generated_at_ms: 0,
@@ -127,9 +130,10 @@ fn given_context_receipt_with_policy_exclusions_when_serialized_then_exclusions_
         bundle_audit: None,
     };
 
-    let json = serde_json::to_string(&receipt).unwrap();
+    let json = serde_json::to_string(&receipt)?;
     assert!(json.contains("\"excluded_by_policy\""));
     assert!(json.contains("vendor/huge.js"));
+    Ok(())
 }
 
 // =============================================================================
@@ -137,7 +141,7 @@ fn given_context_receipt_with_policy_exclusions_when_serialized_then_exclusions_
 // =============================================================================
 
 #[test]
-fn given_context_log_record_when_serialized_then_roundtrips_correctly() {
+fn given_context_log_record_when_serialized_then_roundtrips_correctly() -> serde_json::Result<()> {
     let record = ContextLogRecord {
         schema_version: CONTEXT_SCHEMA_VERSION,
         generated_at_ms: 1_700_000_000_000,
@@ -152,12 +156,13 @@ fn given_context_log_record_when_serialized_then_roundtrips_correctly() {
         output_destination: "stdout".to_string(),
     };
 
-    let json = serde_json::to_string(&record).unwrap();
-    let parsed: ContextLogRecord = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&record)?;
+    let parsed: ContextLogRecord = serde_json::from_str(&json)?;
 
     assert_eq!(parsed.file_count, 42);
     assert_eq!(parsed.total_bytes, 500_000);
     assert_eq!(parsed.output_destination, "stdout");
+    Ok(())
 }
 
 // =============================================================================
@@ -267,7 +272,7 @@ fn given_handoff_manifest_when_constructed_then_schema_version_matches_constant(
 }
 
 #[test]
-fn given_handoff_manifest_when_serialized_then_json_roundtrips() {
+fn given_handoff_manifest_when_serialized_then_json_roundtrips() -> serde_json::Result<()> {
     let manifest = HandoffManifest {
         schema_version: HANDOFF_SCHEMA_VERSION,
         generated_at_ms: 0,
@@ -296,12 +301,13 @@ fn given_handoff_manifest_when_serialized_then_json_roundtrips() {
         code_audit: None,
     };
 
-    let json = serde_json::to_string(&manifest).unwrap();
-    let parsed: HandoffManifest = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&manifest)?;
+    let parsed: HandoffManifest = serde_json::from_str(&json)?;
 
     assert_eq!(parsed.rank_by_effective.as_deref(), Some("tokens"));
     assert_eq!(parsed.fallback_reason.as_deref(), Some("no git history"));
     assert_eq!(parsed.intelligence_preset, "receipt");
+    Ok(())
 }
 
 // =============================================================================
@@ -309,7 +315,8 @@ fn given_handoff_manifest_when_serialized_then_json_roundtrips() {
 // =============================================================================
 
 #[test]
-fn given_handoff_intelligence_with_all_sections_when_constructed_then_sections_accessible() {
+fn given_handoff_intelligence_with_all_sections_when_constructed_then_sections_accessible()
+-> Result<(), Box<dyn std::error::Error>> {
     let intel = HandoffIntelligence {
         tree: Some("├── src/\n│   └── main.rs".to_string()),
         tree_depth: Some(2),
@@ -349,10 +356,25 @@ fn given_handoff_intelligence_with_all_sections_when_constructed_then_sections_a
 
     assert!(intel.tree.is_some());
     assert_eq!(intel.tree_depth, Some(2));
-    assert_eq!(intel.hotspots.as_ref().unwrap().len(), 2);
-    assert_eq!(intel.complexity.as_ref().unwrap().total_functions, 120);
-    assert_eq!(intel.derived.as_ref().unwrap().dominant_lang, "Rust");
+    assert_eq!(intel.hotspots.as_ref().ok_or("missing hotspots")?.len(), 2);
+    assert_eq!(
+        intel
+            .complexity
+            .as_ref()
+            .ok_or("missing complexity")?
+            .total_functions,
+        120
+    );
+    assert_eq!(
+        intel
+            .derived
+            .as_ref()
+            .ok_or("missing derived")?
+            .dominant_lang,
+        "Rust"
+    );
     assert_eq!(intel.warnings.len(), 1);
+    Ok(())
 }
 
 #[test]
@@ -458,7 +480,8 @@ fn given_empty_receipt_when_budget_unused_then_utilization_is_zero() {
 // =============================================================================
 
 #[test]
-fn given_files_with_mixed_policies_when_inspected_then_policies_correctly_assigned() {
+fn given_files_with_mixed_policies_when_inspected_then_policies_correctly_assigned()
+-> Result<(), Box<dyn std::error::Error>> {
     let full_file = ContextFileRow {
         path: "src/main.rs".to_string(),
         module: "src".to_string(),
@@ -513,12 +536,18 @@ fn given_files_with_mixed_policies_when_inspected_then_policies_correctly_assign
 
     // HeadTail policy: effective_tokens < tokens
     assert_eq!(head_tail_file.policy, InclusionPolicy::HeadTail);
-    assert!(head_tail_file.effective_tokens.unwrap() < head_tail_file.tokens);
+    assert!(
+        head_tail_file
+            .effective_tokens
+            .ok_or("missing effective_tokens")?
+            < head_tail_file.tokens
+    );
 
     // Skip policy: effective_tokens is zero
     assert_eq!(skipped_file.policy, InclusionPolicy::Skip);
     assert_eq!(skipped_file.effective_tokens, Some(0));
     assert_eq!(skipped_file.classifications.len(), 2);
+    Ok(())
 }
 
 // =============================================================================
@@ -526,7 +555,8 @@ fn given_files_with_mixed_policies_when_inspected_then_policies_correctly_assign
 // =============================================================================
 
 #[test]
-fn given_handoff_manifest_with_estimation_and_audit_when_serialized_then_fields_present() {
+fn given_handoff_manifest_with_estimation_and_audit_when_serialized_then_fields_present()
+-> Result<(), Box<dyn std::error::Error>> {
     let estimation = TokenEstimationMeta::from_bytes(400_000, TokenEstimationMeta::DEFAULT_BPT_EST);
     let audit = TokenAudit::from_output(420_000, 400_000);
 
@@ -558,14 +588,15 @@ fn given_handoff_manifest_with_estimation_and_audit_when_serialized_then_fields_
         code_audit: Some(audit),
     };
 
-    let json = serde_json::to_string(&manifest).unwrap();
+    let json = serde_json::to_string(&manifest)?;
     assert!(json.contains("\"token_estimation\""));
     assert!(json.contains("\"code_audit\""));
     assert!(json.contains("\"bytes_per_token_est\""));
     assert!(json.contains("\"overhead_pct\""));
 
-    let parsed: HandoffManifest = serde_json::from_str(&json).unwrap();
-    let est = parsed.token_estimation.unwrap();
+    let parsed: HandoffManifest = serde_json::from_str(&json)?;
+    let est = parsed.token_estimation.ok_or("missing token_estimation")?;
     assert!(est.tokens_min <= est.tokens_est);
     assert!(est.tokens_est <= est.tokens_max);
+    Ok(())
 }

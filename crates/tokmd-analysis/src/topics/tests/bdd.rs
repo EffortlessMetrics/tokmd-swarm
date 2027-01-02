@@ -1,6 +1,7 @@
 //! BDD-style scenario tests for topic-cloud extraction.
 
 use crate::topics::build_topic_clouds;
+use anyhow::Context as _;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── helpers ──────────────────────────────────────────────────────────
@@ -53,28 +54,35 @@ fn given_only_child_rows_then_topics_are_empty() {
 // ── Scenario: single file ────────────────────────────────────────────
 
 #[test]
-fn given_single_file_then_path_segments_appear_as_topics() {
+fn given_single_file_then_path_segments_appear_as_topics() -> anyhow::Result<()> {
     let rows = vec![make_row("crates/auth/src/login.rs", "crates/auth", 10, 50)];
     let export = make_export(rows, vec!["crates"]);
     let clouds = build_topic_clouds(&export);
 
     assert_eq!(clouds.per_module.len(), 1);
-    let auth_terms = clouds.per_module.get("crates/auth").unwrap();
+    let auth_terms = clouds
+        .per_module
+        .get("crates/auth")
+        .context("expected crates/auth module topics")?;
     let term_names: Vec<&str> = auth_terms.iter().map(|t| t.term.as_str()).collect();
     // "auth" is a module root → stopword, "src"/"rs" are stopwords
     assert!(
         term_names.contains(&"login"),
         "expected 'login' in {term_names:?}"
     );
+    Ok(())
 }
 
 #[test]
-fn given_single_file_then_overall_matches_module() {
+fn given_single_file_then_overall_matches_module() -> anyhow::Result<()> {
     let rows = vec![make_row("crates/auth/src/login.rs", "crates/auth", 10, 50)];
     let export = make_export(rows, vec!["crates"]);
     let clouds = build_topic_clouds(&export);
 
-    let module_terms = clouds.per_module.get("crates/auth").unwrap();
+    let module_terms = clouds
+        .per_module
+        .get("crates/auth")
+        .context("expected crates/auth module topics")?;
     // Overall should contain the same terms (single module)
     for mt in module_terms {
         assert!(
@@ -83,6 +91,7 @@ fn given_single_file_then_overall_matches_module() {
             mt.term
         );
     }
+    Ok(())
 }
 
 // ── Scenario: stopwords are filtered ─────────────────────────────────
@@ -145,7 +154,7 @@ fn given_common_term_across_all_modules_then_lower_score_than_unique_term() {
 }
 
 #[test]
-fn given_term_in_single_module_then_high_idf() {
+fn given_term_in_single_module_then_high_idf() -> anyhow::Result<()> {
     let rows = vec![
         make_row("mod_a/unique_term.rs", "mod_a", 10, 50),
         make_row("mod_b/common.rs", "mod_b", 10, 50),
@@ -162,7 +171,8 @@ fn given_term_in_single_module_then_high_idf() {
 
     let unique = find_mod("mod_a", "unique");
     assert!(unique.is_some(), "expected 'unique' in mod_a");
-    assert_eq!(unique.unwrap().df, 1);
+    assert_eq!(unique.context("missing unique term")?.df, 1);
+    Ok(())
 }
 
 // ── Scenario: weight by tokens ───────────────────────────────────────
@@ -187,14 +197,18 @@ fn given_file_with_more_tokens_then_higher_tf() {
 }
 
 #[test]
-fn given_zero_tokens_then_weight_is_at_least_one() {
+fn given_zero_tokens_then_weight_is_at_least_one() -> anyhow::Result<()> {
     let rows = vec![make_row("app/empty.rs", "app", 0, 0)];
     let export = make_export(rows, vec!["app"]);
     let clouds = build_topic_clouds(&export);
 
     let term = clouds.overall.iter().find(|t| t.term == "empty");
     assert!(term.is_some(), "term should exist even with 0 tokens");
-    assert!(term.unwrap().tf >= 1, "tf should be at least 1");
+    assert!(
+        term.context("missing term term")?.tf >= 1,
+        "tf should be at least 1"
+    );
+    Ok(())
 }
 
 // ── Scenario: path normalization ─────────────────────────────────────
@@ -236,19 +250,23 @@ fn given_compound_filename_then_split_into_tokens() {
 // ── Scenario: TOP_K truncation ───────────────────────────────────────
 
 #[test]
-fn given_many_unique_terms_then_per_module_truncated_to_at_most_8() {
+fn given_many_unique_terms_then_per_module_truncated_to_at_most_8() -> anyhow::Result<()> {
     let rows: Vec<FileRow> = (0..20)
         .map(|i| make_row(&format!("app/term{i}.rs", i = i), "app", 10, 50))
         .collect();
     let export = make_export(rows, vec!["app"]);
     let clouds = build_topic_clouds(&export);
 
-    let app_terms = clouds.per_module.get("app").unwrap();
+    let app_terms = clouds
+        .per_module
+        .get("app")
+        .context("expected app module topics")?;
     assert!(
         app_terms.len() <= 8,
         "per-module should be truncated to TOP_K=8, got {}",
         app_terms.len()
     );
+    Ok(())
 }
 
 #[test]
@@ -269,7 +287,7 @@ fn given_many_unique_terms_then_overall_truncated_to_at_most_8() {
 // ── Scenario: deterministic ordering ─────────────────────────────────
 
 #[test]
-fn given_same_input_twice_then_identical_output() {
+fn given_same_input_twice_then_identical_output() -> anyhow::Result<()> {
     let make = || {
         let rows = vec![
             make_row("app/auth/login.rs", "app/auth", 10, 50),
@@ -297,20 +315,23 @@ fn given_same_input_twice_then_identical_output() {
         a.per_module.keys().collect::<Vec<_>>(),
         b.per_module.keys().collect::<Vec<_>>()
     );
-    for key in a.per_module.keys() {
-        let va = &a.per_module[key];
-        let vb = &b.per_module[key];
+    for (key, va) in &a.per_module {
+        let vb = b
+            .per_module
+            .get(key)
+            .with_context(|| format!("missing topic module {key} in second run"))?;
         assert_eq!(va.len(), vb.len());
         for (ta, tb) in va.iter().zip(vb.iter()) {
             assert_eq!(ta.term, tb.term);
         }
     }
+    Ok(())
 }
 
 // ── Scenario: multiple modules with shared and unique terms ──────────
 
 #[test]
-fn given_multiple_modules_then_per_module_maps_are_separate() {
+fn given_multiple_modules_then_per_module_maps_are_separate() -> anyhow::Result<()> {
     let rows = vec![
         make_row("svc/auth/handler.rs", "svc/auth", 10, 50),
         make_row("svc/billing/handler.rs", "svc/billing", 10, 50),
@@ -323,9 +344,13 @@ fn given_multiple_modules_then_per_module_maps_are_separate() {
     assert!(clouds.per_module.contains_key("svc/billing"));
     assert_eq!(clouds.per_module.len(), 2);
 
-    let billing = clouds.per_module.get("svc/billing").unwrap();
+    let billing = clouds
+        .per_module
+        .get("svc/billing")
+        .context("expected svc/billing module topics")?;
     let billing_terms: Vec<&str> = billing.iter().map(|t| t.term.as_str()).collect();
     assert!(billing_terms.contains(&"invoice"));
+    Ok(())
 }
 
 // ── Scenario: scores are non-negative ────────────────────────────────
@@ -369,14 +394,14 @@ fn given_multiple_terms_then_overall_sorted_descending_by_score() {
     let export = make_export(rows, vec![]);
     let clouds = build_topic_clouds(&export);
 
-    for window in clouds.overall.windows(2) {
+    for [prev, next] in clouds.overall.array_windows() {
         assert!(
-            window[0].score >= window[1].score,
+            prev.score >= next.score,
             "overall not sorted: {} ({}) should >= {} ({})",
-            window[0].term,
-            window[0].score,
-            window[1].term,
-            window[1].score,
+            prev.term,
+            prev.score,
+            next.term,
+            next.score,
         );
     }
 }
@@ -402,7 +427,7 @@ fn given_mixed_case_path_then_terms_are_lowercased() {
 // ── Scenario: df counts ──────────────────────────────────────────────
 
 #[test]
-fn given_term_in_two_modules_then_df_is_two() {
+fn given_term_in_two_modules_then_df_is_two() -> anyhow::Result<()> {
     let rows = vec![
         make_row("mod_a/shared.rs", "mod_a", 10, 50),
         make_row("mod_b/shared.rs", "mod_b", 10, 50),
@@ -412,11 +437,12 @@ fn given_term_in_two_modules_then_df_is_two() {
 
     let shared = clouds.overall.iter().find(|t| t.term == "shared");
     assert!(shared.is_some());
-    assert_eq!(shared.unwrap().df, 2);
+    assert_eq!(shared.context("missing shared term")?.df, 2);
+    Ok(())
 }
 
 #[test]
-fn given_term_repeated_in_same_module_then_df_counts_files() {
+fn given_term_repeated_in_same_module_then_df_counts_files() -> anyhow::Result<()> {
     // df counts per-file (document) occurrences, not per-module
     let rows = vec![
         make_row("mod_a/widget_one.rs", "mod_a", 10, 50),
@@ -430,5 +456,10 @@ fn given_term_repeated_in_same_module_then_df_counts_files() {
         .get("mod_a")
         .and_then(|v| v.iter().find(|t| t.term == "widget"));
     assert!(widget.is_some());
-    assert_eq!(widget.unwrap().df, 2, "df counts files containing the term");
+    assert_eq!(
+        widget.context("missing widget term")?.df,
+        2,
+        "df counts files containing the term"
+    );
+    Ok(())
 }

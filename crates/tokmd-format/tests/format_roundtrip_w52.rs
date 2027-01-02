@@ -5,6 +5,7 @@
 //! 2. Cross-format consistency (row counts, totals, ordering).
 //! 3. Format-specific structural invariants (Markdown tables, TSV lines, CSV headers, JSONL lines).
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_format::{
@@ -246,22 +247,24 @@ fn export_args(fmt: ExportFormat) -> ExportArgs {
     }
 }
 
-fn render_lang(fmt: TableFormat) -> String {
+fn render_lang(fmt: TableFormat) -> anyhow::Result<String> {
     let report = sample_lang_report();
     let global = default_scan_options();
     let args = lang_args(fmt);
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+    write_lang_report_to(&mut buf, &report, &global, &args)
+        .context("write_lang_report_to failed")?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
-fn render_module(fmt: TableFormat) -> String {
+fn render_module(fmt: TableFormat) -> anyhow::Result<String> {
     let report = sample_module_report();
     let global = default_scan_options();
     let args = module_args(fmt);
     let mut buf = Vec::new();
-    write_module_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+    write_module_report_to(&mut buf, &report, &global, &args)
+        .context("write_module_report_to failed")?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
 // ========================================================================
@@ -269,10 +272,10 @@ fn render_module(fmt: TableFormat) -> String {
 // ========================================================================
 
 #[test]
-fn json_roundtrip_lang_receipt() {
+fn json_roundtrip_lang_receipt() -> anyhow::Result<()> {
     let receipt = make_lang_receipt(&sample_lang_report());
-    let json = serde_json::to_string(&receipt).expect("operation must succeed");
-    let back: LangReceipt = serde_json::from_str(&json).expect("must parse valid JSON");
+    let json = serde_json::to_string(&receipt).context("serde_json::to_string failed")?;
+    let back: LangReceipt = serde_json::from_str(&json).context("must parse valid JSON")?;
     assert_eq!(back.schema_version, receipt.schema_version);
     assert_eq!(back.mode, receipt.mode);
     assert_eq!(back.report.rows.len(), receipt.report.rows.len());
@@ -280,13 +283,14 @@ fn json_roundtrip_lang_receipt() {
     for (a, b) in back.report.rows.iter().zip(&receipt.report.rows) {
         assert_eq!(a, b);
     }
+    Ok(())
 }
 
 #[test]
-fn json_roundtrip_module_receipt() {
+fn json_roundtrip_module_receipt() -> anyhow::Result<()> {
     let receipt = make_module_receipt(&sample_module_report());
-    let json = serde_json::to_string(&receipt).expect("operation must succeed");
-    let back: ModuleReceipt = serde_json::from_str(&json).expect("must parse valid JSON");
+    let json = serde_json::to_string(&receipt).context("serde_json::to_string failed")?;
+    let back: ModuleReceipt = serde_json::from_str(&json).context("must parse valid JSON")?;
     assert_eq!(back.schema_version, receipt.schema_version);
     assert_eq!(back.mode, receipt.mode);
     assert_eq!(back.report.rows.len(), receipt.report.rows.len());
@@ -294,23 +298,25 @@ fn json_roundtrip_module_receipt() {
     for (a, b) in back.report.rows.iter().zip(&receipt.report.rows) {
         assert_eq!(a, b);
     }
+    Ok(())
 }
 
 #[test]
-fn json_roundtrip_export_receipt() {
+fn json_roundtrip_export_receipt() -> anyhow::Result<()> {
     let receipt = make_export_receipt(&sample_export_data());
-    let json = serde_json::to_string(&receipt).expect("operation must succeed");
-    let back: ExportReceipt = serde_json::from_str(&json).expect("must parse valid JSON");
+    let json = serde_json::to_string(&receipt).context("serde_json::to_string failed")?;
+    let back: ExportReceipt = serde_json::from_str(&json).context("must parse valid JSON")?;
     assert_eq!(back.schema_version, receipt.schema_version);
     assert_eq!(back.mode, receipt.mode);
     assert_eq!(back.data.rows.len(), receipt.data.rows.len());
     for (a, b) in back.data.rows.iter().zip(&receipt.data.rows) {
         assert_eq!(a, b);
     }
+    Ok(())
 }
 
 #[test]
-fn json_roundtrip_empty_rows() {
+fn json_roundtrip_empty_rows() -> anyhow::Result<()> {
     let report = LangReport {
         rows: vec![],
         total: Totals {
@@ -326,14 +332,15 @@ fn json_roundtrip_empty_rows() {
         top: 0,
     };
     let receipt = make_lang_receipt(&report);
-    let json = serde_json::to_string(&receipt).expect("operation must succeed");
-    let back: LangReceipt = serde_json::from_str(&json).expect("must parse valid JSON");
+    let json = serde_json::to_string(&receipt).context("serde_json::to_string failed")?;
+    let back: LangReceipt = serde_json::from_str(&json).context("must parse valid JSON")?;
     assert!(back.report.rows.is_empty());
     assert_eq!(back.report.total.code, 0);
+    Ok(())
 }
 
 #[test]
-fn json_roundtrip_max_field_values() {
+fn json_roundtrip_max_field_values() -> anyhow::Result<()> {
     let report = LangReport {
         rows: vec![LangRow {
             lang: "MaxLang".into(),
@@ -357,14 +364,15 @@ fn json_roundtrip_max_field_values() {
         top: 0,
     };
     let receipt = make_lang_receipt(&report);
-    let json = serde_json::to_string(&receipt).expect("operation must succeed");
-    let back: LangReceipt = serde_json::from_str(&json).expect("must parse valid JSON");
+    let json = serde_json::to_string(&receipt).context("serde_json::to_string failed")?;
+    let back: LangReceipt = serde_json::from_str(&json).context("must parse valid JSON")?;
     assert_eq!(back.report.rows[0].code, usize::MAX);
     assert_eq!(back.report.total.code, usize::MAX);
+    Ok(())
 }
 
 #[test]
-fn json_roundtrip_special_characters_in_lang() {
+fn json_roundtrip_special_characters_in_lang() -> anyhow::Result<()> {
     let report = LangReport {
         rows: vec![LangRow {
             lang: "C++ (embedded)".into(),
@@ -388,26 +396,28 @@ fn json_roundtrip_special_characters_in_lang() {
         top: 0,
     };
     let receipt = make_lang_receipt(&report);
-    let json = serde_json::to_string(&receipt).expect("operation must succeed");
-    let back: LangReceipt = serde_json::from_str(&json).expect("must parse valid JSON");
+    let json = serde_json::to_string(&receipt).context("serde_json::to_string failed")?;
+    let back: LangReceipt = serde_json::from_str(&json).context("must parse valid JSON")?;
     assert_eq!(back.report.rows[0].lang, "C++ (embedded)");
+    Ok(())
 }
 
 #[test]
-fn json_deterministic_output() {
+fn json_deterministic_output() -> anyhow::Result<()> {
     let receipt = make_lang_receipt(&sample_lang_report());
-    let json1 = serde_json::to_string(&receipt).expect("operation must succeed");
-    let json2 = serde_json::to_string(&receipt).expect("operation must succeed");
+    let json1 = serde_json::to_string(&receipt).context("serde_json::to_string failed")?;
+    let json2 = serde_json::to_string(&receipt).context("serde_json::to_string failed")?;
     assert_eq!(
         json1, json2,
         "same input must produce identical JSON strings"
     );
+    Ok(())
 }
 
 #[test]
-fn json_nested_structure_correctness() {
+fn json_nested_structure_correctness() -> anyhow::Result<()> {
     let receipt = make_lang_receipt(&sample_lang_report());
-    let val: serde_json::Value = serde_json::to_value(&receipt).expect("must serialize JSON");
+    let val: serde_json::Value = serde_json::to_value(&receipt).context("must serialize JSON")?;
 
     assert_eq!(val["schema_version"], SCHEMA_VERSION);
     assert_eq!(val["mode"], "lang");
@@ -421,6 +431,7 @@ fn json_nested_structure_correctness() {
     assert_eq!(val["total"]["code"], 1050);
     assert!(val["scan"].is_object());
     assert!(val["args"].is_object());
+    Ok(())
 }
 
 // ========================================================================
@@ -428,13 +439,13 @@ fn json_nested_structure_correctness() {
 // ========================================================================
 
 #[test]
-fn lang_row_count_consistent_across_formats() {
+fn lang_row_count_consistent_across_formats() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let n = report.rows.len();
 
-    let md = render_lang(TableFormat::Md);
-    let tsv = render_lang(TableFormat::Tsv);
-    let json_str = render_lang(TableFormat::Json);
+    let md = render_lang(TableFormat::Md)?;
+    let tsv = render_lang(TableFormat::Tsv)?;
+    let json_str = render_lang(TableFormat::Json)?;
 
     // Markdown: header + separator + N data rows + totals
     let md_data_rows = md.lines().count() - 3; // header, separator, total
@@ -446,21 +457,22 @@ fn lang_row_count_consistent_across_formats() {
 
     // JSON: parse and count rows array
     let val: serde_json::Value =
-        serde_json::from_str(json_str.trim()).expect("must parse valid JSON");
+        serde_json::from_str(json_str.trim()).context("must parse valid JSON")?;
     assert_eq!(
         val["rows"].as_array().expect("must be a JSON array").len(),
         n
     );
+    Ok(())
 }
 
 #[test]
-fn module_row_count_consistent_across_formats() {
+fn module_row_count_consistent_across_formats() -> anyhow::Result<()> {
     let report = sample_module_report();
     let n = report.rows.len();
 
-    let md = render_module(TableFormat::Md);
-    let tsv = render_module(TableFormat::Tsv);
-    let json_str = render_module(TableFormat::Json);
+    let md = render_module(TableFormat::Md)?;
+    let tsv = render_module(TableFormat::Tsv)?;
+    let json_str = render_module(TableFormat::Json)?;
 
     let md_data_rows = md.lines().count() - 3;
     assert_eq!(md_data_rows, n);
@@ -469,104 +481,108 @@ fn module_row_count_consistent_across_formats() {
     assert_eq!(tsv_data_rows, n);
 
     let val: serde_json::Value =
-        serde_json::from_str(json_str.trim()).expect("must parse valid JSON");
+        serde_json::from_str(json_str.trim()).context("must parse valid JSON")?;
     assert_eq!(
         val["rows"].as_array().expect("must be a JSON array").len(),
         n
     );
+    Ok(())
 }
 
 #[test]
-fn total_code_lines_consistent_across_formats() {
+fn total_code_lines_consistent_across_formats() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let expected_code = report.total.code;
 
     // Markdown – totals row
-    let md = render_lang(TableFormat::Md);
+    let md = render_lang(TableFormat::Md)?;
     let total_line = md
         .lines()
         .last()
-        .expect("output must have at least one line");
+        .context("output must have at least one line")?;
     let total_code_md: usize = total_line
         .split('|')
         .nth(2)
-        .expect("operation must succeed")
+        .context("missing output field")?
         .parse()
-        .expect("must parse value");
+        .context("must parse value")?;
     assert_eq!(total_code_md, expected_code);
 
     // TSV – totals row
-    let tsv = render_lang(TableFormat::Tsv);
+    let tsv = render_lang(TableFormat::Tsv)?;
     let total_line = tsv
         .lines()
         .last()
-        .expect("output must have at least one line");
+        .context("output must have at least one line")?;
     let total_code_tsv: usize = total_line
         .split('\t')
         .nth(1)
-        .expect("operation must succeed")
+        .context("missing output field")?
         .parse()
-        .expect("must parse value");
+        .context("must parse value")?;
     assert_eq!(total_code_tsv, expected_code);
 
     // JSON
-    let json_str = render_lang(TableFormat::Json);
+    let json_str = render_lang(TableFormat::Json)?;
     let val: serde_json::Value =
-        serde_json::from_str(json_str.trim()).expect("must parse valid JSON");
+        serde_json::from_str(json_str.trim()).context("must parse valid JSON")?;
     assert_eq!(
         val["total"]["code"]
             .as_u64()
             .expect("must be a JSON integer") as usize,
         expected_code
     );
+    Ok(())
 }
 
 #[test]
-fn language_ordering_consistent_across_formats() {
-    let md = render_lang(TableFormat::Md);
-    let tsv = render_lang(TableFormat::Tsv);
-    let json_str = render_lang(TableFormat::Json);
+fn language_ordering_consistent_across_formats() -> anyhow::Result<()> {
+    let md = render_lang(TableFormat::Md)?;
+    let tsv = render_lang(TableFormat::Tsv)?;
+    let json_str = render_lang(TableFormat::Json)?;
 
     // Extract language names from Markdown (skip header, separator, totals)
     let md_langs: Vec<&str> = md
         .lines()
         .skip(2)
         .filter(|l| !l.contains("**Total**"))
-        .map(|l| l.split('|').nth(1).expect("operation must succeed"))
-        .collect();
+        .map(|l| l.split('|').nth(1).context("Markdown language column"))
+        .collect::<anyhow::Result<_>>()?;
 
     // Extract from TSV (skip header, totals)
     let tsv_langs: Vec<&str> = tsv
         .lines()
         .skip(1)
         .filter(|l| !l.starts_with("Total\t"))
-        .map(|l| l.split('\t').next().expect("operation must succeed"))
-        .collect();
+        .map(|l| l.split('\t').next().context("TSV language column"))
+        .collect::<anyhow::Result<_>>()?;
 
     // Extract from JSON
     let val: serde_json::Value =
-        serde_json::from_str(json_str.trim()).expect("must parse valid JSON");
-    let json_langs: Vec<String> = val["rows"]
-        .as_array()
-        .expect("operation must succeed")
+        serde_json::from_str(json_str.trim()).context("must parse valid JSON")?;
+    let json_langs: Vec<String> = val
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("expected a JSON array")?
         .iter()
-        .map(|r| {
-            r["lang"]
-                .as_str()
-                .expect("must be a JSON string")
-                .to_string()
+        .map(|row| {
+            row.get("lang")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .context("row must have a language string")
         })
-        .collect();
+        .collect::<anyhow::Result<_>>()?;
 
     assert_eq!(md_langs, tsv_langs);
     assert_eq!(
         md_langs.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
         json_langs
     );
+    Ok(())
 }
 
 #[test]
-fn top_n_produces_same_count_in_all_formats() {
+fn top_n_produces_same_count_in_all_formats() -> anyhow::Result<()> {
     // Build a report with 3 rows but top=1 to simulate limited output.
     // The format functions use the rows as-is (top is metadata, not a filter
     // applied during rendering), so we pre-slice to simulate the CLI behaviour.
@@ -578,72 +594,79 @@ fn top_n_produces_same_count_in_all_formats() {
 
     let mut md_buf = Vec::new();
     let md_args = lang_args(TableFormat::Md);
-    write_lang_report_to(&mut md_buf, &report, &global, &md_args).expect("operation must succeed");
-    let md = String::from_utf8(md_buf).expect("operation must succeed");
+    write_lang_report_to(&mut md_buf, &report, &global, &md_args)
+        .context("write_lang_report_to failed")?;
+    let md = String::from_utf8(md_buf).context("String::from_utf8 failed")?;
 
     let mut tsv_buf = Vec::new();
     let tsv_args = lang_args(TableFormat::Tsv);
     write_lang_report_to(&mut tsv_buf, &report, &global, &tsv_args)
-        .expect("operation must succeed");
-    let tsv = String::from_utf8(tsv_buf).expect("operation must succeed");
+        .context("write_lang_report_to failed")?;
+    let tsv = String::from_utf8(tsv_buf).context("String::from_utf8 failed")?;
 
     let mut json_buf = Vec::new();
     let json_args = lang_args(TableFormat::Json);
     write_lang_report_to(&mut json_buf, &report, &global, &json_args)
-        .expect("operation must succeed");
-    let json_str = String::from_utf8(json_buf).expect("operation must succeed");
+        .context("write_lang_report_to failed")?;
+    let json_str = String::from_utf8(json_buf).context("String::from_utf8 failed")?;
 
     let md_data = md.lines().count() - 3; // header, sep, total
     let tsv_data = tsv.lines().count() - 2; // header, total
     let val: serde_json::Value =
-        serde_json::from_str(json_str.trim()).expect("must parse valid JSON");
-    let json_data = val["rows"].as_array().expect("must be a JSON array").len();
+        serde_json::from_str(json_str.trim()).context("must parse valid JSON")?;
+    let json_data = val
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("must be a JSON array")?
+        .len();
 
     assert_eq!(md_data, 1);
     assert_eq!(tsv_data, 1);
     assert_eq!(json_data, 1);
+    Ok(())
 }
 
 #[test]
-fn module_total_code_consistent_across_formats() {
+fn module_total_code_consistent_across_formats() -> anyhow::Result<()> {
     let report = sample_module_report();
     let expected = report.total.code;
 
-    let md = render_module(TableFormat::Md);
+    let md = render_module(TableFormat::Md)?;
     let total_line = md
         .lines()
         .last()
-        .expect("output must have at least one line");
+        .context("output must have at least one line")?;
     let md_code: usize = total_line
         .split('|')
         .nth(2)
-        .expect("operation must succeed")
+        .context("missing output field")?
         .parse()
-        .expect("must parse value");
+        .context("must parse value")?;
     assert_eq!(md_code, expected);
 
-    let tsv = render_module(TableFormat::Tsv);
+    let tsv = render_module(TableFormat::Tsv)?;
     let total_line = tsv
         .lines()
         .last()
-        .expect("output must have at least one line");
+        .context("output must have at least one line")?;
     let tsv_code: usize = total_line
         .split('\t')
         .nth(1)
-        .expect("operation must succeed")
+        .context("missing output field")?
         .parse()
-        .expect("must parse value");
+        .context("must parse value")?;
     assert_eq!(tsv_code, expected);
 
-    let json_str = render_module(TableFormat::Json);
+    let json_str = render_module(TableFormat::Json)?;
     let val: serde_json::Value =
-        serde_json::from_str(json_str.trim()).expect("must parse valid JSON");
+        serde_json::from_str(json_str.trim()).context("must parse valid JSON")?;
     assert_eq!(
         val["total"]["code"]
             .as_u64()
             .expect("must be a JSON integer") as usize,
         expected
     );
+    Ok(())
 }
 
 // ========================================================================
@@ -651,47 +674,51 @@ fn module_total_code_consistent_across_formats() {
 // ========================================================================
 
 #[test]
-fn markdown_contains_table_markers() {
-    let md = render_lang(TableFormat::Md);
+fn markdown_contains_table_markers() -> anyhow::Result<()> {
+    let md = render_lang(TableFormat::Md)?;
     assert!(md.contains('|'), "Markdown must contain pipe characters");
     assert!(md.contains("---"), "Markdown must contain separator dashes");
+    Ok(())
 }
 
 #[test]
-fn tsv_line_count_equals_header_plus_data() {
+fn tsv_line_count_equals_header_plus_data() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let n = report.rows.len();
-    let tsv = render_lang(TableFormat::Tsv);
+    let tsv = render_lang(TableFormat::Tsv)?;
     // header + N data rows + 1 totals row = N + 2
     assert_eq!(tsv.lines().count(), n + 2);
+    Ok(())
 }
 
 #[test]
-fn csv_header_has_expected_columns() {
+fn csv_header_has_expected_columns() -> anyhow::Result<()> {
     let data = sample_export_data();
     let args = export_args(ExportFormat::Csv);
     let mut buf = Vec::new();
-    write_export_csv_to(&mut buf, &data, &args).expect("operation must succeed");
-    let csv = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_csv_to(&mut buf, &data, &args).context("write_export_csv_to failed")?;
+    let csv = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let header = csv
         .lines()
         .next()
-        .expect("output must have at least one line");
+        .context("output must have at least one line")?;
     for col in [
         "path", "module", "lang", "kind", "code", "comments", "blanks", "lines", "bytes", "tokens",
     ] {
         assert!(header.contains(col), "CSV header missing column: {col}");
     }
+    Ok(())
 }
 
 #[test]
-fn jsonl_each_line_is_valid_json() {
+fn jsonl_each_line_is_valid_json() -> anyhow::Result<()> {
     let data = sample_export_data();
     let global = default_scan_options();
     let args = export_args(ExportFormat::Jsonl);
     let mut buf = Vec::new();
-    write_export_jsonl_to(&mut buf, &data, &global, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_jsonl_to(&mut buf, &data, &global, &args)
+        .context("write_export_jsonl_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     for (i, line) in output.lines().enumerate() {
         assert!(
@@ -699,19 +726,20 @@ fn jsonl_each_line_is_valid_json() {
             "JSONL line {i} is not valid JSON: {line}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn json_export_is_valid_with_schema_version() {
+fn json_export_is_valid_with_schema_version() -> anyhow::Result<()> {
     let data = sample_export_data();
     let global = default_scan_options();
     let args = export_args(ExportFormat::Json);
     let mut buf = Vec::new();
-    write_export_json_to(&mut buf, &data, &global, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_json_to(&mut buf, &data, &global, &args).context("write_export_json_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     let val: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
     assert!(val.is_object(), "JSON export must be an object");
     assert!(
         val.get("schema_version").is_some(),
@@ -723,29 +751,31 @@ fn json_export_is_valid_with_schema_version() {
             .expect("must be a JSON integer") as u32,
         SCHEMA_VERSION
     );
+    Ok(())
 }
 
 #[test]
-fn markdown_totals_row_is_last() {
-    let md = render_lang(TableFormat::Md);
+fn markdown_totals_row_is_last() -> anyhow::Result<()> {
+    let md = render_lang(TableFormat::Md)?;
     let last = md
         .lines()
         .last()
-        .expect("output must have at least one line");
+        .context("output must have at least one line")?;
     assert!(
         last.contains("**Total**"),
         "last Markdown row must be the totals row"
     );
+    Ok(())
 }
 
 #[test]
-fn csv_line_count_equals_header_plus_data() {
+fn csv_line_count_equals_header_plus_data() -> anyhow::Result<()> {
     let data = sample_export_data();
     let n = data.rows.len();
     let args = export_args(ExportFormat::Csv);
     let mut buf = Vec::new();
-    write_export_csv_to(&mut buf, &data, &args).expect("operation must succeed");
-    let csv = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_csv_to(&mut buf, &data, &args).context("write_export_csv_to failed")?;
+    let csv = String::from_utf8(buf).context("output must be valid UTF-8")?;
     // CSV: header + N data rows
     let line_count = csv.lines().count();
     assert_eq!(
@@ -753,16 +783,18 @@ fn csv_line_count_equals_header_plus_data() {
         n + 1,
         "CSV must have header + {n} data rows, got {line_count}"
     );
+    Ok(())
 }
 
 #[test]
-fn jsonl_line_count_matches_meta_plus_data() {
+fn jsonl_line_count_matches_meta_plus_data() -> anyhow::Result<()> {
     let data = sample_export_data();
     let global = default_scan_options();
     let args = export_args(ExportFormat::Jsonl);
     let mut buf = Vec::new();
-    write_export_jsonl_to(&mut buf, &data, &global, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_jsonl_to(&mut buf, &data, &global, &args)
+        .context("write_export_jsonl_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
     // With meta=true: 1 meta line + N data lines
     let n = data.rows.len();
@@ -773,31 +805,34 @@ fn jsonl_line_count_matches_meta_plus_data() {
         output
             .lines()
             .next()
-            .expect("output must have at least one line"),
+            .context("output must have at least one line")?,
     )
-    .expect("operation must succeed");
+    .context("serde_json::from_str failed")?;
     assert_eq!(first["type"], "meta");
+    Ok(())
 }
 
 #[test]
-fn module_markdown_totals_row_is_last() {
-    let md = render_module(TableFormat::Md);
+fn module_markdown_totals_row_is_last() -> anyhow::Result<()> {
+    let md = render_module(TableFormat::Md)?;
     let last = md
         .lines()
         .last()
-        .expect("output must have at least one line");
+        .context("output must have at least one line")?;
     assert!(
         last.contains("**Total**"),
         "last module Markdown row must be the totals row"
     );
+    Ok(())
 }
 
 #[test]
-fn json_lang_output_is_single_line() {
-    let json_str = render_lang(TableFormat::Json);
+fn json_lang_output_is_single_line() -> anyhow::Result<()> {
+    let json_str = render_lang(TableFormat::Json)?;
     assert_eq!(
         json_str.trim().lines().count(),
         1,
         "JSON lang output should be a single compact line"
     );
+    Ok(())
 }

@@ -237,7 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn emit_risk_findings_emits_hotspots_and_bus_factor() {
+    fn emit_risk_findings_emits_hotspots_and_bus_factor() -> anyhow::Result<()> {
         let mut report = SensorReport::new(
             ToolMeta::tokmd("1.0.0", "sensor"),
             "2024-01-01T00:00:00Z".to_string(),
@@ -258,15 +258,16 @@ mod tests {
             .findings
             .iter()
             .find(|f| f.code == envelope_findings::risk::HOTSPOT)
-            .expect("hotspot finding should be in report.findings");
+            .ok_or_else(|| anyhow::anyhow!("hotspot finding should be in report.findings"))?;
         assert!(hotspot.location.is_some());
 
         let bus_factor = report
             .findings
             .iter()
             .find(|f| f.code == envelope_findings::risk::BUS_FACTOR)
-            .expect("bus_factor finding should be in report.findings");
+            .ok_or_else(|| anyhow::anyhow!("bus_factor finding should be in report.findings"))?;
         assert!(bus_factor.location.is_some());
+        Ok(())
     }
 
     #[test]

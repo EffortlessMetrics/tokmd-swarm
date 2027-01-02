@@ -3,6 +3,7 @@
 //! Covers: HTML output generation, escaping, structure validation,
 //! metric cards, table rows, report JSON, determinism.
 
+use anyhow::Context as _;
 use tokmd_analysis_types::*;
 use tokmd_format::analysis::html::render;
 use tokmd_types::{ScanStatus, ToolInfo};
@@ -284,34 +285,52 @@ fn html_no_table_rows_without_derived() {
 // ===================================================================
 
 #[test]
-fn html_escapes_angle_brackets_in_paths() {
+fn html_escapes_angle_brackets_in_paths() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut derived = sample_derived();
-    derived.top.largest_lines[0].path = "<script>alert('xss')</script>".into();
+    derived
+        .top
+        .largest_lines
+        .first_mut()
+        .context("missing sample row")?
+        .path = "<script>alert('xss')</script>".into();
     receipt.derived = Some(derived);
     let html = render(&receipt);
     assert!(html.contains("&lt;script&gt;"));
     assert!(!html.contains("<script>alert"));
+    Ok(())
 }
 
 #[test]
-fn html_escapes_ampersands() {
+fn html_escapes_ampersands() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut derived = sample_derived();
-    derived.top.largest_lines[0].module = "mod&test".into();
+    derived
+        .top
+        .largest_lines
+        .first_mut()
+        .context("missing sample row")?
+        .module = "mod&test".into();
     receipt.derived = Some(derived);
     let html = render(&receipt);
     assert!(html.contains("mod&amp;test"));
+    Ok(())
 }
 
 #[test]
-fn html_escapes_quotes_in_lang() {
+fn html_escapes_quotes_in_lang() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut derived = sample_derived();
-    derived.top.largest_lines[0].lang = "Ru\"st".into();
+    derived
+        .top
+        .largest_lines
+        .first_mut()
+        .context("missing sample row")?
+        .lang = "Ru\"st".into();
     receipt.derived = Some(derived);
     let html = render(&receipt);
     assert!(html.contains("Ru&quot;st"));
+    Ok(())
 }
 
 // ===================================================================
@@ -319,18 +338,20 @@ fn html_escapes_quotes_in_lang() {
 // ===================================================================
 
 #[test]
-fn html_report_json_no_raw_angle_brackets() {
+fn html_report_json_no_raw_angle_brackets() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut derived = sample_derived();
-    derived.top.largest_lines[0].path = "</script><img onerror=alert(1)>".into();
+    derived
+        .top
+        .largest_lines
+        .first_mut()
+        .context("missing sample row")?
+        .path = "</script><img onerror=alert(1)>".into();
     receipt.derived = Some(derived);
     let html = render(&receipt);
-    let json_start = html.find("const REPORT_DATA =");
-    assert!(json_start.is_some());
-    let json_section = &html[json_start.unwrap()..];
-    let json_end = json_section.find(';').unwrap();
-    let json_fragment = &json_section[..json_end];
+    let json_fragment = crate::report_json(&html)?;
     assert!(!json_fragment.contains("</script>"));
+    Ok(())
 }
 
 // ===================================================================

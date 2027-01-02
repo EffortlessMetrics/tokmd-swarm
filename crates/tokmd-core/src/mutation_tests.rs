@@ -50,7 +50,7 @@ fn export_settings(redact: RedactMode, strip_prefix: Option<String>) -> ExportSe
 
 #[test]
 #[cfg(feature = "analysis")]
-fn parse_analysis_preset_all_twelve_variants() {
+fn parse_analysis_preset_all_twelve_variants() -> anyhow::Result<()> {
     #[cfg(feature = "analysis")]
     use tokmd_analysis::AnalysisPreset;
 
@@ -71,13 +71,13 @@ fn parse_analysis_preset_all_twelve_variants() {
 
     for (input, expected) in &variants {
         // Test exact lowercase
-        let (preset, normalized) = parse_analysis_preset(input).unwrap();
+        let (preset, normalized) = parse_analysis_preset(input)?;
         assert_eq!(preset, *expected, "Exact match failed for: {}", input);
         assert_eq!(normalized, *input, "Normalization failed for: {}", input);
 
         // Test uppercase (normalization)
         let upper = input.to_uppercase();
-        let (preset, normalized) = parse_analysis_preset(&upper).unwrap();
+        let (preset, normalized) = parse_analysis_preset(&upper)?;
         assert_eq!(preset, *expected, "Uppercase match failed for: {}", upper);
         assert_eq!(
             normalized, *input,
@@ -87,7 +87,7 @@ fn parse_analysis_preset_all_twelve_variants() {
 
         // Test mixed case with whitespace (normalization)
         let mixed = format!("  {}  ", input);
-        let (preset, normalized) = parse_analysis_preset(&mixed).unwrap();
+        let (preset, normalized) = parse_analysis_preset(&mixed)?;
         assert_eq!(preset, *expected, "Mixed case match failed for: {}", mixed);
         assert_eq!(
             normalized, *input,
@@ -95,6 +95,7 @@ fn parse_analysis_preset_all_twelve_variants() {
             mixed
         );
     }
+    Ok(())
 }
 
 #[test]
@@ -250,18 +251,18 @@ fn build_export_receipt_strip_prefix_redaction_logic() {
 
 #[test]
 #[cfg(feature = "analysis")]
-fn parse_analysis_preset_normalization_edge_cases() {
+fn parse_analysis_preset_normalization_edge_cases() -> anyhow::Result<()> {
     // Kills mutations that remove .trim() or .to_ascii_lowercase()
 
     // Test trim removal
-    let (preset, _) = parse_analysis_preset("  receipt  ").unwrap();
+    let (preset, _) = parse_analysis_preset("  receipt  ")?;
     assert_eq!(
         preset,
         tokmd_analysis::AnalysisPreset::Receipt,
         "Leading/trailing whitespace should be trimmed"
     );
 
-    let (preset, _) = parse_analysis_preset("\tHEALTH\n").unwrap();
+    let (preset, _) = parse_analysis_preset("\tHEALTH\n")?;
     assert_eq!(
         preset,
         tokmd_analysis::AnalysisPreset::Health,
@@ -269,14 +270,14 @@ fn parse_analysis_preset_normalization_edge_cases() {
     );
 
     // Test to_ascii_lowercase removal
-    let (preset, _) = parse_analysis_preset("ReCeIpT").unwrap();
+    let (preset, _) = parse_analysis_preset("ReCeIpT")?;
     assert_eq!(
         preset,
         tokmd_analysis::AnalysisPreset::Receipt,
         "Mixed case should be normalized to lowercase"
     );
 
-    let (preset, _) = parse_analysis_preset("ESTIMATE").unwrap();
+    let (preset, _) = parse_analysis_preset("ESTIMATE")?;
     assert_eq!(
         preset,
         tokmd_analysis::AnalysisPreset::Estimate,
@@ -284,9 +285,10 @@ fn parse_analysis_preset_normalization_edge_cases() {
     );
 
     // Test combined trim + lowercase
-    let (preset, normalized) = parse_analysis_preset("  DeEp  ").unwrap();
+    let (preset, normalized) = parse_analysis_preset("  DeEp  ")?;
     assert_eq!(preset, tokmd_analysis::AnalysisPreset::Deep);
     assert_eq!(normalized, "deep", "Should be trimmed and lowercased");
+    Ok(())
 }
 
 // =============================================================================

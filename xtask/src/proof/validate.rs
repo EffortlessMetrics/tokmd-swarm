@@ -516,6 +516,7 @@ fn is_blank(value: Option<&str>) -> bool {
 mod tests {
     use super::validate_policy;
     use crate::proof::policy::parse_policy_str;
+    use anyhow::Result;
 
     fn policy_with(extra: &str) -> String {
         format!(
@@ -539,22 +540,23 @@ reason = "tokmd-config is retired."
         )
     }
 
-    fn messages_for(content: &str) -> Vec<String> {
-        let policy = parse_policy_str(content).expect("policy should parse");
-        validate_policy(&policy)
+    fn messages_for(content: &str) -> Result<Vec<String>> {
+        let policy = parse_policy_str(content)?;
+        Ok(validate_policy(&policy)
             .into_iter()
             .map(|violation| violation.message)
-            .collect()
+            .collect())
     }
 
     #[test]
-    fn valid_policy_has_no_violations() {
-        let policy = parse_policy_str(include_str!("../../../ci/proof.toml")).expect("parse");
+    fn valid_policy_has_no_violations() -> Result<()> {
+        let policy = parse_policy_str(include_str!("../../../ci/proof.toml"))?;
         assert_eq!(validate_policy(&policy), Vec::new());
+        Ok(())
     }
 
     #[test]
-    fn rejects_duplicate_scope_names() {
+    fn rejects_duplicate_scope_names() -> Result<()> {
         let messages = messages_for(&policy_with(
             r#"
 [[scope]]
@@ -569,17 +571,18 @@ kind = "rust"
 paths = ["crates/tokmd/**"]
 proof = ["cargo test -p tokmd"]
 "#,
-        ));
+        ))?;
 
         assert!(
             messages
                 .iter()
                 .any(|msg| msg.contains("duplicate scope name"))
         );
+        Ok(())
     }
 
     #[test]
-    fn rejects_empty_proof_commands() {
+    fn rejects_empty_proof_commands() -> Result<()> {
         let messages = messages_for(&policy_with(
             r#"
 [[scope]]
@@ -588,17 +591,18 @@ kind = "rust"
 paths = ["crates/tokmd-core/**"]
 proof = [" "]
 "#,
-        ));
+        ))?;
 
         assert!(
             messages
                 .iter()
                 .any(|msg| msg.contains("proof command must not be empty"))
         );
+        Ok(())
     }
 
     #[test]
-    fn rejects_scopes_without_proof_commands() {
+    fn rejects_scopes_without_proof_commands() -> Result<()> {
         let messages = messages_for(&policy_with(
             r#"
 [[scope]]
@@ -606,17 +610,18 @@ name = "core"
 kind = "rust"
 paths = ["crates/tokmd-core/**"]
 "#,
-        ));
+        ))?;
 
         assert!(
             messages
                 .iter()
                 .any(|msg| msg.contains("proof command list must not be empty"))
         );
+        Ok(())
     }
 
     #[test]
-    fn rejects_invalid_globs() {
+    fn rejects_invalid_globs() -> Result<()> {
         let messages = messages_for(&policy_with(
             r#"
 [[scope]]
@@ -625,13 +630,14 @@ kind = "rust"
 paths = ["["]
 proof = ["cargo test -p tokmd-core"]
 "#,
-        ));
+        ))?;
 
         assert!(messages.iter().any(|msg| msg.contains("invalid glob")));
+        Ok(())
     }
 
     #[test]
-    fn rejects_unsupported_executor_family() {
+    fn rejects_unsupported_executor_family() -> Result<()> {
         let violations = {
             let policy = parse_policy_str(&policy_with(
                 r#"
@@ -640,8 +646,7 @@ family = "mutation"
 ci_execution = "explicit_opt_in"
 max_dry_run_commands = 1
 "#,
-            ))
-            .expect("policy should parse");
+            ))?;
             validate_policy(&policy)
         };
 
@@ -651,10 +656,11 @@ max_dry_run_commands = 1
                     .message
                     .contains("unsupported executor family `mutation`")
         }));
+        Ok(())
     }
 
     #[test]
-    fn rejects_empty_executor_family() {
+    fn rejects_empty_executor_family() -> Result<()> {
         let messages = messages_for(&policy_with(
             r#"
 [executor]
@@ -662,17 +668,18 @@ family = " "
 ci_execution = "explicit_opt_in"
 max_dry_run_commands = 1
 "#,
-        ));
+        ))?;
 
         assert!(
             messages
                 .iter()
                 .any(|msg| msg.contains("executor family must not be empty"))
         );
+        Ok(())
     }
 
     #[test]
-    fn rejects_zero_executor_dry_run_limit() {
+    fn rejects_zero_executor_dry_run_limit() -> Result<()> {
         let violations = {
             let policy = parse_policy_str(&policy_with(
                 r#"
@@ -681,8 +688,7 @@ family = "coverage"
 ci_execution = "explicit_opt_in"
 max_dry_run_commands = 0
 "#,
-            ))
-            .expect("policy should parse");
+            ))?;
             validate_policy(&policy)
         };
 
@@ -692,10 +698,11 @@ max_dry_run_commands = 0
                     .message
                     .contains("executor dry-run command limit must be greater than zero")
         }));
+        Ok(())
     }
 
     #[test]
-    fn rejects_invalid_executor_pr_defaults() {
+    fn rejects_invalid_executor_pr_defaults() -> Result<()> {
         let violations = {
             let policy = parse_policy_str(&policy_with(
                 r#"
@@ -710,8 +717,7 @@ required = true
 max_commands = 0
 codecov_upload = true
 "#,
-            ))
-            .expect("policy should parse");
+            ))?;
             validate_policy(&policy)
         };
 
@@ -733,10 +739,11 @@ codecov_upload = true
             violation.path == "executor.pr.codecov_upload"
                 && violation.message.contains("not implemented")
         }));
+        Ok(())
     }
 
     #[test]
-    fn rejects_invalid_proof_run_pr_defaults() {
+    fn rejects_invalid_proof_run_pr_defaults() -> Result<()> {
         let violations = {
             let policy = parse_policy_str(
                 r#"
@@ -754,8 +761,7 @@ packages = ["*"]
 forbid = ["tokmd-config"]
 reason = "tokmd-config is retired."
 "#,
-            )
-            .expect("policy should parse");
+            )?;
             validate_policy(&policy)
         };
 
@@ -775,10 +781,11 @@ reason = "tokmd-config is retired."
             violation.path == "proof_run.pr.artifact_name"
                 && violation.message.contains("expected `fast-proof-run`")
         }));
+        Ok(())
     }
 
     #[test]
-    fn rejects_missing_proof_run_pr_defaults() {
+    fn rejects_missing_proof_run_pr_defaults() -> Result<()> {
         let violations = {
             let policy = parse_policy_str(
                 r#"
@@ -790,8 +797,7 @@ packages = ["*"]
 forbid = ["tokmd-config"]
 reason = "tokmd-config is retired."
 "#,
-            )
-            .expect("policy should parse");
+            )?;
             validate_policy(&policy)
         };
 
@@ -801,10 +807,11 @@ reason = "tokmd-config is retired."
                     .message
                     .contains("must declare advisory fast proof-run")
         }));
+        Ok(())
     }
 
     #[test]
-    fn rejects_zero_executor_promotion_thresholds() {
+    fn rejects_zero_executor_promotion_thresholds() -> Result<()> {
         let violations = {
             let policy = parse_policy_str(&policy_with(
                 r#"
@@ -824,8 +831,7 @@ min_passing_collector_runs = 0
 required_gate = false
 default_codecov_upload = false
 "#,
-            ))
-            .expect("policy should parse");
+            ))?;
             validate_policy(&policy)
         };
 
@@ -843,10 +849,11 @@ default_codecov_upload = false
                 "missing violation for {path}: {violations:?}"
             );
         }
+        Ok(())
     }
 
     #[test]
-    fn rejects_executor_promotion_without_window() {
+    fn rejects_executor_promotion_without_window() -> Result<()> {
         let violations = {
             let policy = parse_policy_str(&policy_with(
                 r#"
@@ -865,8 +872,7 @@ min_passing_collector_runs = 1
 required_gate = false
 default_codecov_upload = false
 "#,
-            ))
-            .expect("policy should parse");
+            ))?;
             validate_policy(&policy)
         };
 
@@ -876,10 +882,11 @@ default_codecov_upload = false
                     .message
                     .contains("must declare an observation window")
         }));
+        Ok(())
     }
 
     #[test]
-    fn rejects_executor_promotion_before_gate_and_upload_are_implemented() {
+    fn rejects_executor_promotion_before_gate_and_upload_are_implemented() -> Result<()> {
         let violations = {
             let policy = parse_policy_str(&policy_with(
                 r#"
@@ -899,8 +906,7 @@ min_passing_collector_runs = 1
 required_gate = true
 default_codecov_upload = true
 "#,
-            ))
-            .expect("policy should parse");
+            ))?;
             validate_policy(&policy)
         };
 
@@ -912,10 +918,11 @@ default_codecov_upload = true
             violation.path == "executor.promotion.default_codecov_upload"
                 && violation.message.contains("not implemented")
         }));
+        Ok(())
     }
 
     #[test]
-    fn rejects_executor_promotion_run_limit_below_observation_floor() {
+    fn rejects_executor_promotion_run_limit_below_observation_floor() -> Result<()> {
         let violations = {
             let policy = parse_policy_str(&policy_with(
                 r#"
@@ -935,8 +942,7 @@ min_passing_collector_runs = 1
 required_gate = false
 default_codecov_upload = false
 "#,
-            ))
-            .expect("policy should parse");
+            ))?;
             validate_policy(&policy)
         };
 
@@ -944,10 +950,11 @@ default_codecov_upload = false
             violation.path == "executor.promotion.run_limit"
                 && violation.message.contains("at least the observation floor")
         }));
+        Ok(())
     }
 
     #[test]
-    fn rejects_allowlist_without_reason() {
+    fn rejects_allowlist_without_reason() -> Result<()> {
         let policy = parse_policy_str(&policy_with(
             r#"
 [[allow.workspace_area]]
@@ -955,8 +962,7 @@ name = "scratch"
 paths = ["scratch/**"]
 reason = " "
 "#,
-        ))
-        .expect("policy should parse");
+        ))?;
 
         let violations = validate_policy(&policy);
 
@@ -966,10 +972,11 @@ reason = " "
                     .message
                     .contains("allowlist entries must include a reason")
         }));
+        Ok(())
     }
 
     #[test]
-    fn rejects_fixture_blob_rule_without_reason() {
+    fn rejects_fixture_blob_rule_without_reason() -> Result<()> {
         let policy = parse_policy_str(&policy_with(
             r#"
 [[forbid.fixture_blob]]
@@ -977,8 +984,7 @@ name = "crypto"
 extensions = ["pem"]
 reason = " "
 "#,
-        ))
-        .expect("policy should parse");
+        ))?;
 
         let violations = validate_policy(&policy);
 
@@ -988,25 +994,27 @@ reason = " "
                     .message
                     .contains("fixture blob rules must include a reason")
         }));
+        Ok(())
     }
 
     #[test]
-    fn rejects_fixture_blob_rule_without_forbidden_patterns() {
+    fn rejects_fixture_blob_rule_without_forbidden_patterns() -> Result<()> {
         let messages = messages_for(&policy_with(
             r#"
 [[forbid.fixture_blob]]
 name = "crypto"
 reason = "Crypto material is forbidden."
 "#,
-        ));
+        ))?;
 
         assert!(messages.iter().any(|msg| {
             msg.contains("fixture blob rules must forbid at least one extension or marker")
         }));
+        Ok(())
     }
 
     #[test]
-    fn rejects_fixture_blob_allow_invalid_globs() {
+    fn rejects_fixture_blob_allow_invalid_globs() -> Result<()> {
         let messages = messages_for(&policy_with(
             r#"
 [[forbid.fixture_blob]]
@@ -1015,13 +1023,14 @@ extensions = ["pem"]
 allow = ["["]
 reason = "Crypto material is forbidden."
 "#,
-        ));
+        ))?;
 
         assert!(messages.iter().any(|msg| msg.contains("invalid glob")));
+        Ok(())
     }
 
     #[test]
-    fn rejects_tokmd_config_scope_packages() {
+    fn rejects_tokmd_config_scope_packages() -> Result<()> {
         let messages = messages_for(&policy_with(
             r#"
 [[scope]]
@@ -1031,7 +1040,7 @@ paths = ["crates/tokmd-config/**"]
 packages = ["tokmd-config"]
 proof = ["cargo test -p tokmd-config"]
 "#,
-        ));
+        ))?;
 
         assert!(
             messages
@@ -1048,10 +1057,11 @@ proof = ["cargo test -p tokmd-config"]
                 .iter()
                 .any(|msg| msg.contains("retired `tokmd-config` proof commands"))
         );
+        Ok(())
     }
 
     #[test]
-    fn requires_retired_config_boundary() {
+    fn requires_retired_config_boundary() -> Result<()> {
         let policy = parse_policy_str(
             r#"
 schema = "tokmd.proof_policy.v1"
@@ -1062,13 +1072,13 @@ packages = ["*"]
 forbid = ["some-old-crate"]
 reason = "Old crate."
 "#,
-        )
-        .expect("policy should parse");
+        )?;
 
         let violations = validate_policy(&policy);
 
         assert!(violations.iter().any(|violation| {
             violation.path == "dependency_boundary" && violation.message.contains("tokmd-config")
         }));
+        Ok(())
     }
 }

@@ -13,6 +13,7 @@
 //! 10. FFI response is valid UTF-8 (guaranteed by String return)
 //! 11. FFI response is valid JSON
 
+use anyhow::Context as _;
 use serde_json::Value;
 use std::fs;
 use tempfile::TempDir;
@@ -23,37 +24,41 @@ use tokmd_core::ffi::run_json;
 // ============================================================================
 
 /// Create a temp dir with a simple Rust file for scanning.
-fn scaffold() -> TempDir {
-    let tmp = TempDir::new().expect("create temp dir");
+fn scaffold() -> anyhow::Result<TempDir> {
+    let tmp = TempDir::new().context("create temp dir")?;
     fs::write(
         tmp.path().join("main.rs"),
         "fn main() {\n    println!(\"hi\");\n}\n",
     )
-    .expect("write main.rs");
-    tmp
+    .context("write main.rs")?;
+    Ok(tmp)
 }
 
-fn args_for(tmp: &TempDir) -> String {
-    let p = tmp.path().to_str().unwrap().replace('\\', "/");
-    format!(r#"{{"paths": ["{p}"]}}"#)
+fn args_for(tmp: &TempDir) -> anyhow::Result<String> {
+    let p = tmp
+        .path()
+        .to_str()
+        .context("fixture path must be UTF-8")?
+        .replace('\\', "/");
+    Ok(format!(r#"{{"paths": ["{p}"]}}"#))
 }
 
-fn parse(result: &str) -> Value {
-    serde_json::from_str(result).expect("run_json must always return valid JSON")
+fn parse(result: &str) -> anyhow::Result<Value> {
+    serde_json::from_str(result).context("run_json must always return valid JSON")
 }
 
-fn assert_ok(result: &str) -> Value {
-    let v = parse(result);
+fn assert_ok(result: &str) -> anyhow::Result<Value> {
+    let v = parse(result)?;
     assert_eq!(v["ok"], true, "expected ok:true — {result}");
     assert!(v.get("data").is_some(), "success envelope must have 'data'");
-    v
+    Ok(v)
 }
 
-fn assert_err(result: &str) -> Value {
-    let v = parse(result);
+fn assert_err(result: &str) -> anyhow::Result<Value> {
+    let v = parse(result)?;
     assert_eq!(v["ok"], false, "expected ok:false — {result}");
     assert!(v.get("error").is_some(), "error envelope must have 'error'");
-    v
+    Ok(v)
 }
 
 // ============================================================================
@@ -61,27 +66,31 @@ fn assert_err(result: &str) -> Value {
 // ============================================================================
 
 #[test]
-fn version_mode_returns_success() {
+fn version_mode_returns_success() -> anyhow::Result<()> {
     let result = run_json("version", "{}");
-    assert_ok(&result);
+    assert_ok(&result)?;
+    Ok(())
 }
 
 #[test]
-fn version_mode_contains_version_string() {
-    let v = assert_ok(&run_json("version", "{}"));
-    let ver = v["data"]["version"]
-        .as_str()
-        .expect("version must be string");
+fn version_mode_contains_version_string() -> anyhow::Result<()> {
+    let v = assert_ok(&run_json("version", "{}"))?;
+    let ver = v
+        .pointer("/data/version")
+        .and_then(serde_json::Value::as_str)
+        .context("version must be string")?;
     assert!(!ver.is_empty(), "version must not be empty");
+    Ok(())
 }
 
 #[test]
-fn version_mode_contains_schema_version() {
-    let v = assert_ok(&run_json("version", "{}"));
+fn version_mode_contains_schema_version() -> anyhow::Result<()> {
+    let v = assert_ok(&run_json("version", "{}"))?;
     assert!(
         v["data"]["schema_version"].is_number(),
         "schema_version must be a number"
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -89,24 +98,27 @@ fn version_mode_contains_schema_version() {
 // ============================================================================
 
 #[test]
-fn lang_mode_returns_success() {
-    let tmp = scaffold();
-    let result = run_json("lang", &args_for(&tmp));
-    assert_ok(&result);
+fn lang_mode_returns_success() -> anyhow::Result<()> {
+    let tmp = scaffold()?;
+    let result = run_json("lang", &args_for(&tmp)?);
+    assert_ok(&result)?;
+    Ok(())
 }
 
 #[test]
-fn lang_mode_receipt_has_mode_field() {
-    let tmp = scaffold();
-    let v = assert_ok(&run_json("lang", &args_for(&tmp)));
+fn lang_mode_receipt_has_mode_field() -> anyhow::Result<()> {
+    let tmp = scaffold()?;
+    let v = assert_ok(&run_json("lang", &args_for(&tmp)?))?;
     assert_eq!(v["data"]["mode"], "lang");
+    Ok(())
 }
 
 #[test]
-fn lang_mode_receipt_has_rows() {
-    let tmp = scaffold();
-    let v = assert_ok(&run_json("lang", &args_for(&tmp)));
+fn lang_mode_receipt_has_rows() -> anyhow::Result<()> {
+    let tmp = scaffold()?;
+    let v = assert_ok(&run_json("lang", &args_for(&tmp)?))?;
     assert!(v["data"]["rows"].is_array(), "lang receipt must have rows");
+    Ok(())
 }
 
 // ============================================================================
@@ -114,17 +126,19 @@ fn lang_mode_receipt_has_rows() {
 // ============================================================================
 
 #[test]
-fn module_mode_returns_success() {
-    let tmp = scaffold();
-    let result = run_json("module", &args_for(&tmp));
-    assert_ok(&result);
+fn module_mode_returns_success() -> anyhow::Result<()> {
+    let tmp = scaffold()?;
+    let result = run_json("module", &args_for(&tmp)?);
+    assert_ok(&result)?;
+    Ok(())
 }
 
 #[test]
-fn module_mode_receipt_has_mode_field() {
-    let tmp = scaffold();
-    let v = assert_ok(&run_json("module", &args_for(&tmp)));
+fn module_mode_receipt_has_mode_field() -> anyhow::Result<()> {
+    let tmp = scaffold()?;
+    let v = assert_ok(&run_json("module", &args_for(&tmp)?))?;
     assert_eq!(v["data"]["mode"], "module");
+    Ok(())
 }
 
 // ============================================================================
@@ -132,17 +146,19 @@ fn module_mode_receipt_has_mode_field() {
 // ============================================================================
 
 #[test]
-fn export_mode_returns_success() {
-    let tmp = scaffold();
-    let result = run_json("export", &args_for(&tmp));
-    assert_ok(&result);
+fn export_mode_returns_success() -> anyhow::Result<()> {
+    let tmp = scaffold()?;
+    let result = run_json("export", &args_for(&tmp)?);
+    assert_ok(&result)?;
+    Ok(())
 }
 
 #[test]
-fn export_mode_receipt_has_mode_field() {
-    let tmp = scaffold();
-    let v = assert_ok(&run_json("export", &args_for(&tmp)));
+fn export_mode_receipt_has_mode_field() -> anyhow::Result<()> {
+    let tmp = scaffold()?;
+    let v = assert_ok(&run_json("export", &args_for(&tmp)?))?;
     assert_eq!(v["data"]["mode"], "export");
+    Ok(())
 }
 
 // ============================================================================
@@ -150,15 +166,17 @@ fn export_mode_receipt_has_mode_field() {
 // ============================================================================
 
 #[test]
-fn invalid_mode_returns_error() {
+fn invalid_mode_returns_error() -> anyhow::Result<()> {
     let result = run_json("invalid_mode", "{}");
-    assert_err(&result);
+    assert_err(&result)?;
+    Ok(())
 }
 
 #[test]
-fn invalid_mode_error_code_is_unknown_mode() {
-    let v = assert_err(&run_json("invalid_mode", "{}"));
+fn invalid_mode_error_code_is_unknown_mode() -> anyhow::Result<()> {
+    let v = assert_err(&run_json("invalid_mode", "{}"))?;
     assert_eq!(v["error"]["code"], "unknown_mode");
+    Ok(())
 }
 
 // ============================================================================
@@ -166,15 +184,17 @@ fn invalid_mode_error_code_is_unknown_mode() {
 // ============================================================================
 
 #[test]
-fn invalid_json_returns_error() {
+fn invalid_json_returns_error() -> anyhow::Result<()> {
     let result = run_json("lang", "not json");
-    assert_err(&result);
+    assert_err(&result)?;
+    Ok(())
 }
 
 #[test]
-fn invalid_json_error_code_is_invalid_json() {
-    let v = assert_err(&run_json("lang", "not json"));
+fn invalid_json_error_code_is_invalid_json() -> anyhow::Result<()> {
+    let v = assert_err(&run_json("lang", "not json"))?;
     assert_eq!(v["error"]["code"], "invalid_json");
+    Ok(())
 }
 
 // ============================================================================
@@ -182,17 +202,19 @@ fn invalid_json_error_code_is_invalid_json() {
 // ============================================================================
 
 #[test]
-fn envelope_always_has_ok_on_success() {
+fn envelope_always_has_ok_on_success() -> anyhow::Result<()> {
     let result = run_json("version", "{}");
-    let v = parse(&result);
+    let v = parse(&result)?;
     assert!(v.get("ok").is_some(), "envelope must always have 'ok'");
+    Ok(())
 }
 
 #[test]
-fn envelope_always_has_ok_on_error() {
+fn envelope_always_has_ok_on_error() -> anyhow::Result<()> {
     let result = run_json("bogus", "{}");
-    let v = parse(&result);
+    let v = parse(&result)?;
     assert!(v.get("ok").is_some(), "envelope must always have 'ok'");
+    Ok(())
 }
 
 // ============================================================================
@@ -200,15 +222,17 @@ fn envelope_always_has_ok_on_error() {
 // ============================================================================
 
 #[test]
-fn error_envelope_has_error_object() {
-    let v = assert_err(&run_json("bogus", "{}"));
+fn error_envelope_has_error_object() -> anyhow::Result<()> {
+    let v = assert_err(&run_json("bogus", "{}"))?;
     assert!(v["error"].is_object(), "error field must be an object");
+    Ok(())
 }
 
 #[test]
-fn success_envelope_has_data_object() {
-    let v = assert_ok(&run_json("version", "{}"));
+fn success_envelope_has_data_object() -> anyhow::Result<()> {
+    let v = assert_ok(&run_json("version", "{}"))?;
     assert!(v["data"].is_object(), "data field must be an object");
+    Ok(())
 }
 
 // ============================================================================
@@ -224,9 +248,9 @@ fn ffi_response_is_valid_utf8() {
 }
 
 #[test]
-fn ffi_response_is_valid_json_on_every_mode() {
-    let tmp = scaffold();
-    let args = args_for(&tmp);
+fn ffi_response_is_valid_json_on_every_mode() -> anyhow::Result<()> {
+    let tmp = scaffold()?;
+    let args = args_for(&tmp)?;
     for mode in &["version", "lang", "module", "export", "nonexistent"] {
         let result = run_json(mode, &args);
         let parsed: Result<Value, _> = serde_json::from_str(&result);
@@ -235,11 +259,13 @@ fn ffi_response_is_valid_json_on_every_mode() {
             "mode '{mode}' must return valid JSON, got: {result}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn empty_args_json_error_for_lang() {
+fn empty_args_json_error_for_lang() -> anyhow::Result<()> {
     // Empty string is not valid JSON
     let result = run_json("lang", "");
-    assert_err(&result);
+    assert_err(&result)?;
+    Ok(())
 }

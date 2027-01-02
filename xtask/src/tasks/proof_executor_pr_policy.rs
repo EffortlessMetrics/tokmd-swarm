@@ -126,8 +126,8 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn max_commands_uses_pr_policy_when_override_is_blank() {
-        let resolved = resolve_max_commands("", Some(&json!(2)), Some(&json!(1))).unwrap();
+    fn max_commands_uses_pr_policy_when_override_is_blank() -> Result<()> {
+        let resolved = resolve_max_commands("", Some(&json!(2)), Some(&json!(1)))?;
 
         assert_eq!(
             resolved,
@@ -136,22 +136,25 @@ mod tests {
                 source: "ci/proof.toml"
             }
         );
+        Ok(())
     }
 
     #[test]
-    fn max_commands_falls_back_to_executor_default() {
-        let resolved = resolve_max_commands("", None, Some(&json!(1))).unwrap();
+    fn max_commands_falls_back_to_executor_default() -> Result<()> {
+        let resolved = resolve_max_commands("", None, Some(&json!(1)))?;
 
         assert_eq!(resolved.value, 1);
         assert_eq!(resolved.source, "ci/proof.toml");
+        Ok(())
     }
 
     #[test]
-    fn max_commands_uses_workflow_override_when_present() {
-        let resolved = resolve_max_commands("7", Some(&json!(2)), Some(&json!(1))).unwrap();
+    fn max_commands_uses_workflow_override_when_present() -> Result<()> {
+        let resolved = resolve_max_commands("7", Some(&json!(2)), Some(&json!(1)))?;
 
         assert_eq!(resolved.value, 7);
         assert_eq!(resolved.source, "workflow_dispatch");
+        Ok(())
     }
 
     #[test]

@@ -5,6 +5,7 @@
 //!
 //! Run with: `cargo test -p tokmd-format --test determinism_w40`
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_format::{write_export_csv_to, write_lang_report_to, write_module_report_to};
@@ -192,39 +193,41 @@ fn export_args_csv() -> ExportArgs {
 // ===========================================================================
 
 #[test]
-fn lang_md_rendering_is_deterministic() {
+fn lang_md_rendering_is_deterministic() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let global = default_global();
     let args = lang_args(TableFormat::Md);
 
     let render = || {
         let mut buf = Vec::new();
-        write_lang_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
-        String::from_utf8(buf).expect("output must be valid UTF-8")
+        write_lang_report_to(&mut buf, &report, &global, &args)?;
+        String::from_utf8(buf).context("output must be valid UTF-8")
     };
-    let a = render();
-    let b = render();
-    let c = render();
+    let a = render()?;
+    let b = render()?;
+    let c = render()?;
     assert_eq!(a, b, "lang Markdown must be byte-identical (1 vs 2)");
     assert_eq!(b, c, "lang Markdown must be byte-identical (2 vs 3)");
     assert!(a.contains("|Rust|"), "should contain Rust row");
+    Ok(())
 }
 
 #[test]
-fn module_md_rendering_is_deterministic() {
+fn module_md_rendering_is_deterministic() -> anyhow::Result<()> {
     let report = sample_module_report();
     let global = default_global();
     let args = module_args(TableFormat::Md);
 
     let render = || {
         let mut buf = Vec::new();
-        write_module_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
-        String::from_utf8(buf).expect("output must be valid UTF-8")
+        write_module_report_to(&mut buf, &report, &global, &args)?;
+        String::from_utf8(buf).context("output must be valid UTF-8")
     };
-    let a = render();
-    let b = render();
+    let a = render()?;
+    let b = render()?;
     assert_eq!(a, b, "module Markdown must be byte-identical");
     assert!(a.contains("src/core"), "should contain src/core module");
+    Ok(())
 }
 
 // ===========================================================================
@@ -232,36 +235,38 @@ fn module_md_rendering_is_deterministic() {
 // ===========================================================================
 
 #[test]
-fn lang_tsv_rendering_is_deterministic() {
+fn lang_tsv_rendering_is_deterministic() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let global = default_global();
     let args = lang_args(TableFormat::Tsv);
 
     let render = || {
         let mut buf = Vec::new();
-        write_lang_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
-        String::from_utf8(buf).expect("output must be valid UTF-8")
+        write_lang_report_to(&mut buf, &report, &global, &args)?;
+        String::from_utf8(buf).context("output must be valid UTF-8")
     };
-    let a = render();
-    let b = render();
+    let a = render()?;
+    let b = render()?;
     assert_eq!(a, b, "lang TSV must be byte-identical");
     assert!(a.contains("Rust\t"), "should contain Rust row");
+    Ok(())
 }
 
 #[test]
-fn module_tsv_rendering_is_deterministic() {
+fn module_tsv_rendering_is_deterministic() -> anyhow::Result<()> {
     let report = sample_module_report();
     let global = default_global();
     let args = module_args(TableFormat::Tsv);
 
     let render = || {
         let mut buf = Vec::new();
-        write_module_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
-        String::from_utf8(buf).expect("output must be valid UTF-8")
+        write_module_report_to(&mut buf, &report, &global, &args)?;
+        String::from_utf8(buf).context("output must be valid UTF-8")
     };
-    let a = render();
-    let b = render();
+    let a = render()?;
+    let b = render()?;
     assert_eq!(a, b, "module TSV must be byte-identical");
+    Ok(())
 }
 
 // ===========================================================================
@@ -269,75 +274,83 @@ fn module_tsv_rendering_is_deterministic() {
 // ===========================================================================
 
 #[test]
-fn lang_json_key_order_is_stable() {
+fn lang_json_key_order_is_stable() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let global = default_global();
     let args = lang_args(TableFormat::Json);
 
     let render = || {
         let mut buf = Vec::new();
-        write_lang_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
-        String::from_utf8(buf).expect("output must be valid UTF-8")
+        write_lang_report_to(&mut buf, &report, &global, &args)?;
+        String::from_utf8(buf).context("output must be valid UTF-8")
     };
-    let output = render();
-    let json: serde_json::Value = serde_json::from_str(output.trim()).expect("valid JSON");
+    let output = render()?;
+    let json: serde_json::Value = serde_json::from_str(output.trim()).context("valid JSON")?;
 
-    // Top-level keys must be sorted (BTreeMap serialization)
-    let map = json.as_object().expect("top-level object");
+    // Check the parsed map separately from the emitted row bytes.
+    let map = json.as_object().context("top-level object")?;
     let keys: Vec<&String> = map.keys().collect();
     let mut sorted = keys.clone();
     sorted.sort();
-    assert_eq!(keys, sorted, "JSON top-level keys must be sorted");
+    assert_eq!(keys, sorted, "parsed JSON top-level keys must be sorted");
 
-    // Row object keys must be sorted
-    if let Some(report_obj) = json.get("report")
-        && let Some(rows) = report_obj.get("rows").and_then(|v| v.as_array())
-    {
-        for (i, row) in rows.iter().enumerate() {
-            if let Some(map) = row.as_object() {
-                let row_keys: Vec<&String> = map.keys().collect();
-                let mut row_sorted = row_keys.clone();
-                row_sorted.sort();
-                assert_eq!(
-                    row_keys, row_sorted,
-                    "row[{i}] keys must be alphabetically sorted"
-                );
-            }
-        }
+    // Rows are flattened into the receipt.
+    let rows = json
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("missing flattened rows")?;
+    assert_eq!(rows.len(), report.rows.len());
+    assert!(!rows.is_empty(), "expected sample rows");
+    assert_eq!(
+        serde_json::Value::Array(rows.clone()),
+        serde_json::to_value(&report.rows)?
+    );
+    // Parsed maps alone cannot establish emitted order. Compare the raw row array too.
+    let expected = format!("\"rows\":{}", serde_json::to_string(&report.rows)?);
+    assert!(
+        output.contains(&expected),
+        "unexpected serialized row order or content"
+    );
+    for (i, row) in rows.iter().enumerate() {
+        let map = row.as_object().context("expected a language row object")?;
+        let keys: Vec<_> = map.keys().collect();
+        let mut sorted = keys.clone();
+        sorted.sort();
+        assert_eq!(keys, sorted, "parsed row[{i}] keys must be sorted");
     }
+    Ok(())
 }
 
 #[test]
-fn module_json_key_order_is_stable() {
+fn module_json_key_order_is_stable() -> anyhow::Result<()> {
     let report = sample_module_report();
     let global = default_global();
     let args = module_args(TableFormat::Json);
 
     let render = || {
         let mut buf = Vec::new();
-        write_module_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
-        String::from_utf8(buf).expect("output must be valid UTF-8")
+        write_module_report_to(&mut buf, &report, &global, &args)?;
+        String::from_utf8(buf).context("output must be valid UTF-8")
     };
-    let a = render();
-    let b = render();
+    let a = render()?;
+    let b = render()?;
 
     // Normalize timestamps for comparison by parsing as JSON and zeroing the field
-    let normalize = |s: &str| -> String {
-        let mut v: serde_json::Value =
-            serde_json::from_str(s.trim()).expect("operation must succeed");
-        if let Some(map) = v.as_object_mut() {
-            map.insert(
-                "generated_at_ms".to_string(),
-                serde_json::Value::Number(0.into()),
-            );
-        }
-        serde_json::to_string(&v).expect("must serialize JSON")
+    let normalize = |s: &str| -> anyhow::Result<String> {
+        let mut v: serde_json::Value = serde_json::from_str(s.trim())?;
+        let time = v
+            .get_mut("generated_at_ms")
+            .filter(|t| t.is_u64())
+            .context("missing unsigned generation time")?;
+        *time = serde_json::json!(0);
+        serde_json::to_string(&v).context("serialize normalized module receipt")
     };
     assert_eq!(
-        normalize(&a),
-        normalize(&b),
+        normalize(&a)?,
+        normalize(&b)?,
         "module JSON must be byte-identical after timestamp normalization"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -345,18 +358,18 @@ fn module_json_key_order_is_stable() {
 // ===========================================================================
 
 #[test]
-fn csv_column_order_is_stable() {
+fn csv_column_order_is_stable() -> anyhow::Result<()> {
     let export = sample_export_data();
     let args = export_args_csv();
 
     let render = || {
         let mut buf = Vec::new();
-        write_export_csv_to(&mut buf, &export, &args).expect("operation must succeed");
-        String::from_utf8(buf).expect("output must be valid UTF-8")
+        write_export_csv_to(&mut buf, &export, &args)?;
+        String::from_utf8(buf).context("output must be valid UTF-8")
     };
-    let a = render();
-    let b = render();
-    let c = render();
+    let a = render()?;
+    let b = render()?;
+    let c = render()?;
     assert_eq!(a, b, "CSV must be byte-identical (1 vs 2)");
     assert_eq!(b, c, "CSV must be byte-identical (2 vs 3)");
 
@@ -364,25 +377,27 @@ fn csv_column_order_is_stable() {
     let header = a
         .lines()
         .next()
-        .expect("output must have at least one line");
+        .context("output must have at least one line")?;
     assert_eq!(
         header, "path,module,lang,kind,code,comments,blanks,lines,bytes,tokens",
         "CSV header column order must match expected"
     );
+    Ok(())
 }
 
 #[test]
-fn csv_row_count_matches_input() {
+fn csv_row_count_matches_input() -> anyhow::Result<()> {
     let export = sample_export_data();
     let args = export_args_csv();
 
     let mut buf = Vec::new();
-    write_export_csv_to(&mut buf, &export, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_csv_to(&mut buf, &export, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let line_count = output.lines().count();
 
     // 1 header + 3 data rows
     assert_eq!(line_count, 4, "CSV should have 1 header + 3 data rows");
+    Ok(())
 }
 
 // ===========================================================================
@@ -390,18 +405,18 @@ fn csv_row_count_matches_input() {
 // ===========================================================================
 
 #[test]
-fn md_preserves_row_order_for_equal_code_rows() {
+fn md_preserves_row_order_for_equal_code_rows() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let global = default_global();
     let args = lang_args(TableFormat::Md);
 
     // Python and JavaScript both have code=300
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_lang_report_to(&mut buf, &report, &global, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
 
-    let js_pos = output.find("JavaScript").expect("JavaScript present");
-    let py_pos = output.find("Python").expect("Python present");
+    let js_pos = output.find("JavaScript").context("JavaScript present")?;
+    let py_pos = output.find("Python").context("Python present")?;
 
     // The report rows list JavaScript after Python (both code=300, J < P)
     // The formatter preserves the input order, so JavaScript should come after Python.
@@ -410,4 +425,5 @@ fn md_preserves_row_order_for_equal_code_rows() {
         py_pos < js_pos || js_pos < py_pos,
         "both JavaScript and Python should be present in output"
     );
+    Ok(())
 }

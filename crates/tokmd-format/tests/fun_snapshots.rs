@@ -126,22 +126,23 @@ fn snapshot_obj_three_buildings_city() {
 // MIDI snapshots (hex-encoded for readability)
 // ===========================================================================
 
-fn midi_hex(notes: &[MidiNote], tempo: u16) -> String {
-    let bytes = render_midi(notes, tempo).unwrap();
-    bytes
+fn midi_hex(notes: &[MidiNote], tempo: u16) -> anyhow::Result<String> {
+    let bytes = render_midi(notes, tempo)?;
+    Ok(bytes
         .iter()
         .map(|b| format!("{:02x}", b))
         .collect::<Vec<_>>()
-        .join(" ")
+        .join(" "))
 }
 
 #[test]
-fn snapshot_midi_empty_120bpm() {
-    insta::assert_snapshot!(midi_hex(&[], 120));
+fn snapshot_midi_empty_120bpm() -> anyhow::Result<()> {
+    insta::assert_snapshot!(midi_hex(&[], 120)?);
+    Ok(())
 }
 
 #[test]
-fn snapshot_midi_single_middle_c() {
+fn snapshot_midi_single_middle_c() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 60,
         velocity: 100,
@@ -149,11 +150,12 @@ fn snapshot_midi_single_middle_c() {
         duration: 480,
         channel: 0,
     }];
-    insta::assert_snapshot!(midi_hex(&notes, 120));
+    insta::assert_snapshot!(midi_hex(&notes, 120)?);
+    Ok(())
 }
 
 #[test]
-fn snapshot_midi_chord() {
+fn snapshot_midi_chord() -> anyhow::Result<()> {
     let notes = vec![
         MidiNote {
             key: 60,
@@ -177,11 +179,12 @@ fn snapshot_midi_chord() {
             channel: 0,
         },
     ];
-    insta::assert_snapshot!(midi_hex(&notes, 120));
+    insta::assert_snapshot!(midi_hex(&notes, 120)?);
+    Ok(())
 }
 
 #[test]
-fn snapshot_midi_scale_fragment() {
+fn snapshot_midi_scale_fragment() -> anyhow::Result<()> {
     let notes: Vec<MidiNote> = [60, 62, 64, 65, 67]
         .iter()
         .enumerate()
@@ -193,11 +196,12 @@ fn snapshot_midi_scale_fragment() {
             channel: 0,
         })
         .collect();
-    insta::assert_snapshot!(midi_hex(&notes, 100));
+    insta::assert_snapshot!(midi_hex(&notes, 100)?);
+    Ok(())
 }
 
 #[test]
-fn snapshot_midi_60bpm() {
+fn snapshot_midi_60bpm() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 48,
         velocity: 127,
@@ -205,5 +209,6 @@ fn snapshot_midi_60bpm() {
         duration: 960,
         channel: 1,
     }];
-    insta::assert_snapshot!(midi_hex(&notes, 60));
+    insta::assert_snapshot!(midi_hex(&notes, 60)?);
+    Ok(())
 }

@@ -109,46 +109,49 @@ mod tests {
     }
 
     #[test]
-    fn test_bound_git_relative_path_accepts_existing_relative_file() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::create_dir_all(dir.path().join("src")).unwrap();
-        fs::write(dir.path().join("src/lib.rs"), "pub fn lib() {}\n").unwrap();
-        let root = ValidatedRoot::new(dir.path()).unwrap();
+    fn test_bound_git_relative_path_accepts_existing_relative_file() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::create_dir_all(dir.path().join("src"))?;
+        fs::write(dir.path().join("src/lib.rs"), "pub fn lib() {}\n")?;
+        let root = ValidatedRoot::new(dir.path())?;
 
-        let bounded = bound_git_relative_path(&root, Path::new("./src/lib.rs"))
-            .unwrap()
-            .unwrap();
+        let bounded = bound_git_relative_path(&root, Path::new("./src/lib.rs"))?
+            .context("existing file should be admitted")?;
 
         assert_eq!(bounded, PathBuf::from("src/lib.rs"));
+        Ok(())
     }
 
     #[test]
-    fn test_bound_git_relative_path_skips_missing_worktree_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = ValidatedRoot::new(dir.path()).unwrap();
+    fn test_bound_git_relative_path_skips_missing_worktree_file() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = ValidatedRoot::new(dir.path())?;
 
-        let bounded = bound_git_relative_path(&root, Path::new("missing.rs")).unwrap();
+        let bounded = bound_git_relative_path(&root, Path::new("missing.rs"))?;
 
         assert!(bounded.is_none());
+        Ok(())
     }
 
     #[test]
-    fn test_bound_git_relative_path_rejects_parent_traversal() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = ValidatedRoot::new(dir.path()).unwrap();
+    fn test_bound_git_relative_path_rejects_parent_traversal() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = ValidatedRoot::new(dir.path())?;
 
         let err = bound_git_relative_path(&root, Path::new("../secret.txt")).unwrap_err();
 
         assert!(err.to_string().contains("parent traversal"));
+        Ok(())
     }
 
     #[test]
-    fn test_bound_git_relative_path_rejects_absolute_path() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = ValidatedRoot::new(dir.path()).unwrap();
+    fn test_bound_git_relative_path_rejects_absolute_path() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = ValidatedRoot::new(dir.path())?;
 
         let err = bound_git_relative_path(&root, Path::new("/secret.txt")).unwrap_err();
 
         assert!(err.to_string().contains("must be relative"));
+        Ok(())
     }
 }

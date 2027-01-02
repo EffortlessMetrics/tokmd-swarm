@@ -8,11 +8,14 @@
 
 mod common;
 
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
+use anyhow::Context;
 use assert_cmd::Command;
 use predicates::prelude::*;
 
 fn tokmd() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
+    Command::from_std(receipt_cmd::command(common::fixture_root()))
 }
 
 fn fixture() -> std::path::PathBuf {
@@ -56,77 +59,104 @@ fn analyze_help_mentions_git_flag() {
 
 /// Analyze receipt preset JSON output includes warnings array.
 #[test]
-fn analyze_receipt_json_includes_warnings_array() {
+fn analyze_receipt_json_includes_warnings_array() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(fixture())
         .args(["analyze", "--preset", "receipt", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
     assert!(output.status.success());
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
     assert!(
-        json.get("warnings").unwrap().is_array(),
+        json.get("warnings")
+            .is_some_and(serde_json::Value::is_array),
         "warnings must be an array"
     );
+
+    Ok(())
 }
 
 /// Analyze receipt preset JSON output includes status field.
 #[test]
-fn analyze_receipt_json_includes_status_field() {
+fn analyze_receipt_json_includes_status_field() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(fixture())
         .args(["analyze", "--preset", "receipt", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
     assert!(output.status.success());
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let status = json.get("status").unwrap().as_str().unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    let status = json
+        .get("status")
+        .context("missing field")?
+        .as_str()
+        .context("expected text")?;
     assert!(
         status == "complete" || status == "partial",
         "status must be 'complete' or 'partial', got: {status}"
     );
+
+    Ok(())
 }
 
 /// Deep preset JSON output has schema_version and derived section.
 #[test]
-fn analyze_deep_json_has_schema_and_derived() {
+fn analyze_deep_json_has_schema_and_derived() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(fixture())
         .args(["analyze", "--preset", "deep", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
     assert!(output.status.success());
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert!(json.get("schema_version").is_some());
-    assert!(json.get("derived").is_some(), "deep must produce derived");
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert!(
+        json.get("schema_version")
+            .and_then(serde_json::Value::as_u64)
+            == Some(u64::from(tokmd_analysis_types::ANALYSIS_SCHEMA_VERSION))
+    );
+    assert!(
+        json.get("derived")
+            .is_some_and(serde_json::Value::is_object),
+        "deep must produce derived"
+    );
+
+    Ok(())
 }
 
 /// Deep preset JSON includes tool.name = "tokmd".
 #[test]
-fn analyze_deep_json_tool_name() {
+fn analyze_deep_json_tool_name() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(fixture())
         .args(["analyze", "--preset", "deep", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
     assert!(output.status.success());
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let tool_name = json["tool"]["name"].as_str().unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    let tool_name = json
+        .get("tool")
+        .context("missing tool")?
+        .get("name")
+        .context("missing name")?
+        .as_str()
+        .context("expected text")?;
     assert_eq!(tool_name, "tokmd");
+
+    Ok(())
 }
 
 /// Health preset JSON always has warnings array (possibly non-empty
 /// if content/walk features are missing).
 #[test]
-fn analyze_health_json_has_warnings() {
+fn analyze_health_json_has_warnings() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(fixture())
         .args(["analyze", "--preset", "health", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
     assert!(output.status.success());
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert!(json.get("warnings").unwrap().is_array());
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert!(
+        json.get("warnings")
+            .is_some_and(serde_json::Value::is_array)
+    );
+
+    Ok(())
 }
 
 // -- graceful degradation --
@@ -143,20 +173,37 @@ fn analyze_invalid_preset_fails() {
 
 /// Analyze with --no-git flag suppresses git enricher (deep preset).
 #[test]
-fn analyze_deep_no_git_flag_suppresses_git() {
+fn analyze_deep_no_git_flag_suppresses_git() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(fixture())
         .args([
             "analyze", "--preset", "deep", "--format", "json", "--no-git",
         ])
-        .output()
-        .unwrap();
+        .output()?;
     assert!(output.status.success());
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert!(
-        json.get("git").unwrap().is_null() || json.get("git").is_none(),
-        "git must be null/absent with --no-git"
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(json["mode"], "analysis");
+    assert_eq!(
+        json.get("schema_version")
+            .and_then(serde_json::Value::as_u64),
+        Some(u64::from(tokmd_analysis_types::ANALYSIS_SCHEMA_VERSION))
     );
+    assert!(
+        json.get("derived")
+            .is_some_and(serde_json::Value::is_object)
+    );
+    // A fixture with no usable history can also yield null without the flag.
+    assert_eq!(
+        json.pointer("/args/git")
+            .and_then(serde_json::Value::as_bool),
+        Some(false)
+    );
+    assert!(
+        json.get("git").is_some_and(serde_json::Value::is_null),
+        "the git field must be present and null with --no-git"
+    );
+
+    Ok(())
 }
 
 /// Analyze receipt preset exits successfully -- it requires no optional features.
@@ -171,24 +218,29 @@ fn analyze_receipt_always_succeeds() {
 
 /// Analyze with --preset deep includes all available features.
 #[test]
-fn analyze_deep_includes_available_features() {
+fn analyze_deep_includes_available_features() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(fixture())
         .args(["analyze", "--preset", "deep", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
     assert!(output.status.success());
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
 
-    assert!(json.get("derived").is_some(), "deep must include derived");
+    assert!(
+        json.get("derived")
+            .is_some_and(serde_json::Value::is_object),
+        "deep must include derived"
+    );
     assert_eq!(json["mode"], "analysis");
+
+    Ok(())
 }
 
 // -- all presets produce valid JSON --
 
 /// Every preset produces parseable JSON with required envelope fields.
 #[test]
-fn all_presets_produce_valid_json_envelope() {
+fn all_presets_produce_valid_json_envelope() -> anyhow::Result<()> {
     let presets = [
         "receipt",
         "health",
@@ -202,59 +254,82 @@ fn all_presets_produce_valid_json_envelope() {
         let output = tokmd()
             .current_dir(fixture())
             .args(["analyze", "--preset", preset, "--format", "json"])
-            .output()
-            .unwrap();
+            .output()?;
         assert!(
             output.status.success(),
             "preset '{preset}' must succeed, stderr: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
-            panic!(
-                "preset '{preset}' must produce valid JSON: {e}\nstdout: {}",
-                String::from_utf8_lossy(&output.stdout)
-            )
-        });
+        let json: serde_json::Value =
+            serde_json::from_slice(&output.stdout).with_context(|| {
+                format!(
+                    "invalid {preset} output: {}",
+                    String::from_utf8_lossy(&output.stdout)
+                )
+            })?;
+        assert_eq!(
+            json.get("mode").and_then(serde_json::Value::as_str),
+            Some("analysis")
+        );
+        if json.get("status").and_then(serde_json::Value::as_str) == Some("partial") {
+            assert!(
+                json.get("warnings")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|items| !items.is_empty()),
+                "missing reason for partial {preset}"
+            );
+        }
         assert!(
-            json.get("schema_version").is_some(),
+            json.get("schema_version")
+                .and_then(serde_json::Value::as_u64)
+                == Some(u64::from(tokmd_analysis_types::ANALYSIS_SCHEMA_VERSION)),
             "preset '{preset}' must have schema_version"
         );
         assert!(
-            json.get("warnings").is_some(),
+            json.get("warnings")
+                .is_some_and(serde_json::Value::is_array),
             "preset '{preset}' must have warnings"
         );
         assert!(
-            json.get("status").is_some(),
+            matches!(
+                json.get("status").and_then(serde_json::Value::as_str),
+                Some("complete" | "partial")
+            ),
             "preset '{preset}' must have status"
         );
         assert!(
-            json.get("tool").is_some(),
+            json.pointer("/tool/name")
+                .and_then(serde_json::Value::as_str)
+                == Some("tokmd"),
             "preset '{preset}' must have tool"
         );
     }
+
+    Ok(())
 }
 
 /// Receipt-mode JSON never includes git, entropy, or assets sections.
 #[test]
-fn receipt_json_excludes_optional_sections() {
+fn receipt_json_excludes_optional_sections() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(fixture())
         .args(["analyze", "--preset", "receipt", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
     assert!(output.status.success());
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
 
     assert!(
-        json.get("git").unwrap().is_null(),
+        json.get("git").is_some_and(serde_json::Value::is_null),
         "receipt must not include git"
     );
     assert!(
-        json.get("entropy").unwrap().is_null(),
+        json.get("entropy").is_some_and(serde_json::Value::is_null),
         "receipt must not include entropy"
     );
     assert!(
-        json.get("assets").unwrap().is_null(),
+        json.get("assets").is_some_and(serde_json::Value::is_null),
         "receipt must not include assets"
     );
+
+    Ok(())
 }

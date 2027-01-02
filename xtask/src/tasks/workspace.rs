@@ -184,8 +184,8 @@ mod tests {
     }
 
     #[test]
-    fn workspace_package_names_are_sorted_and_include_known_members() {
-        let packages = workspace_package_names().expect("workspace metadata should load");
+    fn workspace_package_names_are_sorted_and_include_known_members() -> Result<()> {
+        let packages = workspace_package_names()?;
         let mut sorted = packages.clone();
         sorted.sort();
         sorted.dedup();
@@ -193,5 +193,6 @@ mod tests {
         assert_eq!(packages, sorted);
         assert!(packages.iter().any(|name| name == "tokmd"));
         assert!(packages.iter().any(|name| name == "xtask"));
+        Ok(())
     }
 }

@@ -212,7 +212,7 @@ fn token_audit_overhead() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn lang_row_serde_roundtrip() {
+fn lang_row_serde_roundtrip() -> serde_json::Result<()> {
     let row = LangRow {
         lang: "Rust".to_string(),
         code: 500,
@@ -222,7 +222,8 @@ fn lang_row_serde_roundtrip() {
         tokens: 5000,
         avg_lines: 140,
     };
-    let json = serde_json::to_string(&row).unwrap();
-    let back: LangRow = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&row)?;
+    let back: LangRow = serde_json::from_str(&json)?;
     assert_eq!(row, back);
+    Ok(())
 }

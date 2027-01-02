@@ -238,10 +238,10 @@ fn schema_version_matches_documented_value() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn lang_receipt_json_has_required_fields() {
+fn lang_receipt_json_has_required_fields() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_lang_receipt();
-    let json: Value = serde_json::to_value(&receipt).unwrap();
-    let obj = json.as_object().unwrap();
+    let json: Value = serde_json::to_value(&receipt)?;
+    let obj = json.as_object().ok_or("expected a JSON object")?;
 
     assert!(obj.contains_key("schema_version"));
     assert!(obj.contains_key("tool"));
@@ -252,13 +252,15 @@ fn lang_receipt_json_has_required_fields() {
     assert!(obj.contains_key("status"));
     assert!(obj.contains_key("scan"));
     assert!(obj.contains_key("args"));
+    Ok(())
 }
 
 #[test]
-fn lang_receipt_schema_version_in_json() {
+fn lang_receipt_schema_version_in_json() -> serde_json::Result<()> {
     let receipt = sample_lang_receipt();
-    let json: Value = serde_json::to_value(&receipt).unwrap();
+    let json: Value = serde_json::to_value(&receipt)?;
     assert_eq!(json["schema_version"], SCHEMA_VERSION);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -266,10 +268,10 @@ fn lang_receipt_schema_version_in_json() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn module_receipt_json_has_required_fields() {
+fn module_receipt_json_has_required_fields() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_module_receipt();
-    let json: Value = serde_json::to_value(&receipt).unwrap();
-    let obj = json.as_object().unwrap();
+    let json: Value = serde_json::to_value(&receipt)?;
+    let obj = json.as_object().ok_or("expected a JSON object")?;
 
     assert!(obj.contains_key("schema_version"));
     assert!(obj.contains_key("tool"));
@@ -277,13 +279,15 @@ fn module_receipt_json_has_required_fields() {
     assert!(obj.contains_key("total"));
     assert!(obj.contains_key("rows"));
     assert!(obj.contains_key("mode"));
+    Ok(())
 }
 
 #[test]
-fn module_receipt_schema_version_in_json() {
+fn module_receipt_schema_version_in_json() -> serde_json::Result<()> {
     let receipt = sample_module_receipt();
-    let json: Value = serde_json::to_value(&receipt).unwrap();
+    let json: Value = serde_json::to_value(&receipt)?;
     assert_eq!(json["schema_version"], SCHEMA_VERSION);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -291,16 +295,17 @@ fn module_receipt_schema_version_in_json() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn export_receipt_json_has_required_fields() {
+fn export_receipt_json_has_required_fields() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_export_receipt();
-    let json: Value = serde_json::to_value(&receipt).unwrap();
-    let obj = json.as_object().unwrap();
+    let json: Value = serde_json::to_value(&receipt)?;
+    let obj = json.as_object().ok_or("expected a JSON object")?;
 
     assert!(obj.contains_key("schema_version"));
     assert!(obj.contains_key("tool"));
     // ExportData is flattened
     assert!(obj.contains_key("rows"));
     assert!(obj.contains_key("mode"));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -308,16 +313,17 @@ fn export_receipt_json_has_required_fields() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn diff_receipt_json_has_required_fields() {
+fn diff_receipt_json_has_required_fields() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_diff_receipt();
-    let json: Value = serde_json::to_value(&receipt).unwrap();
-    let obj = json.as_object().unwrap();
+    let json: Value = serde_json::to_value(&receipt)?;
+    let obj = json.as_object().ok_or("expected a JSON object")?;
 
     assert!(obj.contains_key("schema_version"));
     assert!(obj.contains_key("totals"));
     assert!(obj.contains_key("diff_rows"));
     assert!(obj.contains_key("from_source"));
     assert!(obj.contains_key("to_source"));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -325,16 +331,17 @@ fn diff_receipt_json_has_required_fields() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn context_receipt_json_has_required_fields() {
+fn context_receipt_json_has_required_fields() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_context_receipt();
-    let json: Value = serde_json::to_value(&receipt).unwrap();
-    let obj = json.as_object().unwrap();
+    let json: Value = serde_json::to_value(&receipt)?;
+    let obj = json.as_object().ok_or("expected a JSON object")?;
 
     assert!(obj.contains_key("schema_version"));
     assert_eq!(json["schema_version"], CONTEXT_SCHEMA_VERSION);
     assert!(obj.contains_key("budget_tokens"));
     assert!(obj.contains_key("used_tokens"));
     assert!(obj.contains_key("files"));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -342,24 +349,26 @@ fn context_receipt_json_has_required_fields() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn lang_receipt_rows_is_array_total_is_object() {
+fn lang_receipt_rows_is_array_total_is_object() -> serde_json::Result<()> {
     let receipt = sample_lang_receipt();
-    let json: Value = serde_json::to_value(&receipt).unwrap();
+    let json: Value = serde_json::to_value(&receipt)?;
 
     assert!(json["rows"].is_array());
     assert!(json["total"].is_object());
     assert!(json["schema_version"].is_number());
     assert!(json["tool"].is_object());
     assert!(json["warnings"].is_array());
+    Ok(())
 }
 
 #[test]
-fn diff_receipt_diff_rows_is_array_totals_is_object() {
+fn diff_receipt_diff_rows_is_array_totals_is_object() -> serde_json::Result<()> {
     let receipt = sample_diff_receipt();
-    let json: Value = serde_json::to_value(&receipt).unwrap();
+    let json: Value = serde_json::to_value(&receipt)?;
 
     assert!(json["diff_rows"].is_array());
     assert!(json["totals"].is_object());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -367,53 +376,58 @@ fn diff_receipt_diff_rows_is_array_totals_is_object() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn lang_receipt_roundtrip() {
+fn lang_receipt_roundtrip() -> serde_json::Result<()> {
     let receipt = sample_lang_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: LangReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: LangReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, SCHEMA_VERSION);
     assert_eq!(back.mode, "lang");
     assert_eq!(back.report.rows.len(), 1);
     assert_eq!(back.report.rows[0].lang, "Rust");
+    Ok(())
 }
 
 #[test]
-fn module_receipt_roundtrip() {
+fn module_receipt_roundtrip() -> serde_json::Result<()> {
     let receipt = sample_module_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: ModuleReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: ModuleReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, SCHEMA_VERSION);
     assert_eq!(back.mode, "module");
     assert_eq!(back.report.rows.len(), 1);
+    Ok(())
 }
 
 #[test]
-fn export_receipt_roundtrip() {
+fn export_receipt_roundtrip() -> serde_json::Result<()> {
     let receipt = sample_export_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: ExportReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: ExportReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, SCHEMA_VERSION);
     assert_eq!(back.data.rows.len(), 1);
     assert_eq!(back.data.rows[0].path, "src/main.rs");
+    Ok(())
 }
 
 #[test]
-fn diff_receipt_roundtrip() {
+fn diff_receipt_roundtrip() -> serde_json::Result<()> {
     let receipt = sample_diff_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: DiffReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: DiffReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, SCHEMA_VERSION);
     assert_eq!(back.from_source, "a.json");
     assert_eq!(back.to_source, "b.json");
+    Ok(())
 }
 
 #[test]
-fn context_receipt_roundtrip() {
+fn context_receipt_roundtrip() -> serde_json::Result<()> {
     let receipt = sample_context_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: ContextReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: ContextReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, CONTEXT_SCHEMA_VERSION);
     assert_eq!(back.budget_tokens, 100_000);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -421,14 +435,15 @@ fn context_receipt_roundtrip() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn tool_info_json_has_name_and_version() {
+fn tool_info_json_has_name_and_version() -> Result<(), Box<dyn std::error::Error>> {
     let ti = sample_tool_info();
-    let json: Value = serde_json::to_value(&ti).unwrap();
-    let obj = json.as_object().unwrap();
+    let json: Value = serde_json::to_value(&ti)?;
+    let obj = json.as_object().ok_or("expected a JSON object")?;
 
     assert!(obj.contains_key("name"));
     assert!(obj.contains_key("version"));
     assert_eq!(json["name"], "tokmd");
+    Ok(())
 }
 
 #[test]

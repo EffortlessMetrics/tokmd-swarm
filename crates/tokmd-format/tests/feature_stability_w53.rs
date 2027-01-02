@@ -3,6 +3,7 @@
 //! These tests verify that tokmd-format works correctly WITHOUT optional
 //! features. They must NOT use `#[cfg(feature = ...)]` guards.
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 use tokmd_format::*;
 use tokmd_types::*;
@@ -156,158 +157,160 @@ fn json_export_args() -> ExportArgs {
 // ── Markdown rendering ────────────────────────────────────────────────
 
 #[test]
-fn markdown_lang_empty_data() {
+fn markdown_lang_empty_data() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     write_lang_report_to(
         &mut buf,
         &empty_lang_report(),
         &default_scan_options(),
         &md_lang_args(),
-    )
-    .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    )?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     // Empty report produces output (may be header-only or empty)
     // The key assertion: no panic, valid UTF-8
     let _ = output;
+    Ok(())
 }
 
 #[test]
-fn markdown_lang_with_data() {
+fn markdown_lang_with_data() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     write_lang_report_to(
         &mut buf,
         &sample_lang_report(),
         &default_scan_options(),
         &md_lang_args(),
-    )
-    .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    )?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     assert!(output.contains("Rust"));
+    Ok(())
 }
 
 #[test]
-fn markdown_module_empty_data() {
+fn markdown_module_empty_data() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     write_module_report_to(
         &mut buf,
         &empty_module_report(),
         &default_scan_options(),
         &md_module_args(),
-    )
-    .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    )?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     // Empty report produces output (may be header-only or empty)
     let _ = output;
+    Ok(())
 }
 
 // ── TSV rendering ─────────────────────────────────────────────────────
 
 #[test]
-fn tsv_lang_empty_data() {
+fn tsv_lang_empty_data() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     write_lang_report_to(
         &mut buf,
         &empty_lang_report(),
         &default_scan_options(),
         &tsv_lang_args(),
-    )
-    .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    )?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     // TSV output should have header with tab separators
     assert!(output.contains('\t'));
+    Ok(())
 }
 
 #[test]
-fn tsv_lang_with_data() {
+fn tsv_lang_with_data() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     write_lang_report_to(
         &mut buf,
         &sample_lang_report(),
         &default_scan_options(),
         &tsv_lang_args(),
-    )
-    .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    )?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     assert!(output.contains("Rust"));
     assert!(output.contains('\t'));
+    Ok(())
 }
 
 // ── JSON rendering ────────────────────────────────────────────────────
 
 #[test]
-fn json_lang_empty_data() {
+fn json_lang_empty_data() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     write_lang_report_to(
         &mut buf,
         &empty_lang_report(),
         &default_scan_options(),
         &json_lang_args(),
-    )
-    .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let parsed: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    )?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let parsed: serde_json::Value =
+        serde_json::from_str(&output).context("must parse valid JSON")?;
     assert!(parsed.is_object());
+    Ok(())
 }
 
 #[test]
-fn json_lang_with_data() {
+fn json_lang_with_data() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     write_lang_report_to(
         &mut buf,
         &sample_lang_report(),
         &default_scan_options(),
         &json_lang_args(),
-    )
-    .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let parsed: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
+    )?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let parsed: serde_json::Value =
+        serde_json::from_str(&output).context("must parse valid JSON")?;
     assert!(parsed.is_object());
+    Ok(())
 }
 
 // ── Export rendering ──────────────────────────────────────────────────
 
 #[test]
-fn csv_export_empty_data() {
+fn csv_export_empty_data() -> anyhow::Result<()> {
     let mut buf = Vec::new();
-    write_export_csv_to(&mut buf, &empty_export_data(), &csv_export_args())
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_csv_to(&mut buf, &empty_export_data(), &csv_export_args())?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     // CSV should at least produce a header line
     assert!(output.contains("path"));
+    Ok(())
 }
 
 #[test]
-fn jsonl_export_empty_data() {
+fn jsonl_export_empty_data() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     write_export_jsonl_to(
         &mut buf,
         &empty_export_data(),
         &default_scan_options(),
         &jsonl_export_args(),
-    )
-    .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    )?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     // Empty data produces no JSONL lines
     assert!(output.is_empty());
+    Ok(())
 }
 
 #[test]
-fn json_export_empty_data() {
+fn json_export_empty_data() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     write_export_json_to(
         &mut buf,
         &empty_export_data(),
         &default_scan_options(),
         &json_export_args(),
-    )
-    .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    )?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     // Empty export may produce empty string or valid JSON
     if !output.is_empty() {
         let parsed: serde_json::Value =
-            serde_json::from_str(&output).expect("must parse valid JSON");
+            serde_json::from_str(&output).context("must parse valid JSON")?;
         assert!(parsed.is_object() || parsed.is_array());
     }
+    Ok(())
 }
 
 // ── Diff functions ────────────────────────────────────────────────────

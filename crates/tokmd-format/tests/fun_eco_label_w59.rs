@@ -5,6 +5,7 @@
 //! dimensions, building ordering stability, vertex winding invariants,
 //! and structural format compliance.
 
+use anyhow::Context as _;
 use tokmd_format::fun::{ObjBuilding, render_obj};
 
 // ── helpers ─────────────────────────────────────────────────────────────
@@ -141,12 +142,16 @@ fn obj_single_char_name() {
 }
 
 #[test]
-fn obj_very_long_name_not_truncated() {
+fn obj_very_long_name_not_truncated() -> anyhow::Result<()> {
     let long_name = "a".repeat(1000);
     let b = mk(&long_name, 0.0, 0.0, 1.0, 1.0, 1.0);
     let out = render_obj(std::slice::from_ref(&b));
-    let obj_name = object_names(&out)[0];
+    let obj_name = object_names(&out)
+        .first()
+        .copied()
+        .context("missing OBJ object")?;
     assert_eq!(obj_name.len(), 1000);
+    Ok(())
 }
 
 #[test]
@@ -221,19 +226,22 @@ fn obj_every_line_type_is_known() {
 }
 
 #[test]
-fn obj_faces_always_have_four_indices() {
+fn obj_faces_always_have_four_indices() -> anyhow::Result<()> {
     let buildings: Vec<ObjBuilding> = (0..5)
         .map(|i| mk(&format!("q{i}"), i as f32 * 2.0, 0.0, 1.0, 1.0, 1.0))
         .collect();
     let out = render_obj(&buildings);
-    for line in face_lines(&out) {
+    let faces = face_lines(&out);
+    assert_eq!(faces.len(), buildings.len() * 6);
+    for line in faces {
         let indices: Vec<&str> = line
             .strip_prefix("f ")
-            .unwrap()
+            .context("missing OBJ line prefix")?
             .split_whitespace()
             .collect();
         assert_eq!(indices.len(), 4, "face must be a quad: {line:?}");
     }
+    Ok(())
 }
 
 // =========================================================================
@@ -241,27 +249,37 @@ fn obj_faces_always_have_four_indices() {
 // =========================================================================
 
 #[test]
-fn obj_bottom_vertices_have_z_zero() {
+fn obj_bottom_vertices_have_z_zero() -> anyhow::Result<()> {
     let b = mk("box", 1.0, 2.0, 3.0, 4.0, 5.0);
     let out = render_obj(std::slice::from_ref(&b));
     let verts = vertex_lines(&out);
     // First 4 vertices are the bottom plane (z=0)
-    for v in &verts[..4] {
-        let z: f32 = v.split_whitespace().nth(3).unwrap().parse().unwrap();
+    for v in verts.get(..4).context("missing vertex ..4")? {
+        let z: f32 = v
+            .split_whitespace()
+            .nth(3)
+            .context("missing coordinate")?
+            .parse()?;
         assert_eq!(z, 0.0, "bottom vertex z must be 0");
     }
+    Ok(())
 }
 
 #[test]
-fn obj_top_vertices_have_z_equal_to_height() {
+fn obj_top_vertices_have_z_equal_to_height() -> anyhow::Result<()> {
     let b = mk("box", 1.0, 2.0, 3.0, 4.0, 7.5);
     let out = render_obj(std::slice::from_ref(&b));
     let verts = vertex_lines(&out);
     // Last 4 vertices are the top plane (z=h)
-    for v in &verts[4..8] {
-        let z: f32 = v.split_whitespace().nth(3).unwrap().parse().unwrap();
+    for v in verts.get(4..8).context("missing vertex 4..8")? {
+        let z: f32 = v
+            .split_whitespace()
+            .nth(3)
+            .context("missing coordinate")?
+            .parse()?;
         assert_eq!(z, 7.5, "top vertex z must equal height");
     }
+    Ok(())
 }
 
 // =========================================================================

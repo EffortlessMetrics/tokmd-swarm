@@ -191,7 +191,7 @@ fn snapshot_obj_tall_building() {
 // =========================================================================
 
 #[test]
-fn midi_deterministic() {
+fn midi_deterministic() -> anyhow::Result<()> {
     let notes = vec![
         MidiNote {
             key: 60,
@@ -208,21 +208,23 @@ fn midi_deterministic() {
             channel: 0,
         },
     ];
-    let a = render_midi(&notes, 120).unwrap();
-    let b = render_midi(&notes, 120).unwrap();
+    let a = render_midi(&notes, 120)?;
+    let b = render_midi(&notes, 120)?;
     assert_eq!(a, b);
+    Ok(())
 }
 
 #[test]
-fn midi_empty_deterministic() {
-    let a = render_midi(&[], 120).unwrap();
-    let b = render_midi(&[], 120).unwrap();
+fn midi_empty_deterministic() -> anyhow::Result<()> {
+    let a = render_midi(&[], 120)?;
+    let b = render_midi(&[], 120)?;
     assert_eq!(a, b);
     assert_eq!(&a[..4], b"MThd");
+    Ok(())
 }
 
 #[test]
-fn midi_high_tempo_deterministic() {
+fn midi_high_tempo_deterministic() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 72,
         velocity: 127,
@@ -230,7 +232,8 @@ fn midi_high_tempo_deterministic() {
         duration: 240,
         channel: 0,
     }];
-    let a = render_midi(&notes, 300).unwrap();
-    let b = render_midi(&notes, 300).unwrap();
+    let a = render_midi(&notes, 300)?;
+    let b = render_midi(&notes, 300)?;
     assert_eq!(a, b);
+    Ok(())
 }

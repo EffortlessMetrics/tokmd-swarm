@@ -37,6 +37,7 @@ fn timestamp_utc() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Context as _;
     use tokmd_analysis_types::*;
 
     fn minimal_receipt() -> AnalysisReceipt {
@@ -298,25 +299,36 @@ mod tests {
     }
 
     #[test]
-    fn table_rows_are_html_escaped() {
+    fn table_rows_are_html_escaped() -> anyhow::Result<()> {
         let mut receipt = minimal_receipt();
         let mut derived = sample_derived();
-        derived.top.largest_lines[0].path = "src/<script>.rs".to_string();
-        derived.top.largest_lines[0].module = "mod&name".to_string();
-        derived.top.largest_lines[0].lang = "Ru\"st".to_string();
+        let row = derived
+            .top
+            .largest_lines
+            .first_mut()
+            .context("sample must have a file")?;
+        row.path = "src/<script>.rs".to_string();
+        row.module = "mod&name".to_string();
+        row.lang = "Ru\"st".to_string();
         receipt.derived = Some(derived);
 
         let rows = table::build_table_rows(&receipt);
         assert!(rows.contains("src/&lt;script&gt;.rs"));
         assert!(rows.contains("mod&amp;name"));
         assert!(rows.contains("Ru&quot;st"));
+        Ok(())
     }
 
     #[test]
-    fn report_json_escapes_angle_brackets() {
+    fn report_json_escapes_angle_brackets() -> anyhow::Result<()> {
         let mut receipt = minimal_receipt();
         let mut derived = sample_derived();
-        derived.top.largest_lines[0].path = "</script><script>alert(1)</script>".to_string();
+        derived
+            .top
+            .largest_lines
+            .first_mut()
+            .context("missing sample row")?
+            .path = "</script><script>alert(1)</script>".to_string();
         receipt.derived = Some(derived);
 
         let json = report_json::build_report_json(&receipt);
@@ -325,6 +337,7 @@ mod tests {
         );
         assert!(!json.contains('<'));
         assert!(!json.contains('>'));
+        Ok(())
     }
 
     #[test]

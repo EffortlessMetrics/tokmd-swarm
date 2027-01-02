@@ -420,22 +420,19 @@ fn ampersand_in_path_is_escaped() {
 }
 
 #[test]
-fn report_json_has_no_raw_angle_brackets() {
+fn report_json_has_no_raw_angle_brackets() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     let mut derived = sample_derived();
     derived.top.largest_lines = vec![make_file_row("</script><img src=x>", "mod", "Rust", 100)];
     receipt.derived = Some(derived);
     let html = render(&receipt);
     // Find the REPORT_DATA JSON section
-    let json_start = html.find("const REPORT_DATA =").unwrap();
-    let json_section = &html[json_start..];
-    // The JSON embedded inside <script> must not contain raw < or >
-    let json_end = json_section.find(";\n").unwrap_or(json_section.len());
-    let json_text = &json_section[..json_end];
+    let json_text = crate::report_json(&html)?;
     assert!(
         !json_text.contains("</script>"),
         "JSON must not contain raw </script>"
     );
+    Ok(())
 }
 
 // =============================================================================

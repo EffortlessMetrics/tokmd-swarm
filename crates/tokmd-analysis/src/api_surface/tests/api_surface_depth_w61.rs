@@ -4,6 +4,8 @@
 //! for report invariants, determinism, proptest properties for multi-file
 //! reports, empty/large inputs, limits, and error paths.
 
+use super::write_file;
+use anyhow::Context as _;
 use std::fs;
 use std::path::PathBuf;
 
@@ -48,89 +50,86 @@ fn make_export(rows: Vec<FileRow>) -> ExportData {
     }
 }
 
-fn write_file(dir: &std::path::Path, rel: &str, content: &str) -> PathBuf {
-    let full = dir.join(rel);
-    if let Some(parent) = full.parent() {
-        fs::create_dir_all(parent).unwrap();
-    }
-    fs::write(&full, content).unwrap();
-    PathBuf::from(rel)
-}
-
 // =============================================================================
 // 1. Rust – advanced symbol edge cases
 // =============================================================================
 
 #[test]
-fn rust_pub_super_treated_as_public() {
-    let tmp = tempfile::tempdir().unwrap();
+fn rust_pub_super_treated_as_public() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "pub(super) fn semi_public() {}\nfn private() {}\n";
-    let rel = write_file(tmp.path(), "src/lib.rs", code);
+    let rel = write_file(tmp.path(), "src/lib.rs", code)?;
     let rows = vec![make_row("src/lib.rs", "src", "Rust", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.public_items, 1);
     assert_eq!(r.internal_items, 1);
+    Ok(())
 }
 
 #[test]
-fn rust_pub_in_path_treated_as_public() {
-    let tmp = tempfile::tempdir().unwrap();
+fn rust_pub_in_path_treated_as_public() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "pub(in crate::foo) fn restricted() {}\n";
-    let rel = write_file(tmp.path(), "src/lib.rs", code);
+    let rel = write_file(tmp.path(), "src/lib.rs", code)?;
     let rows = vec![make_row("src/lib.rs", "src", "Rust", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.public_items, 1);
+    Ok(())
 }
 
 #[test]
-fn rust_unsafe_trait_detected() {
-    let tmp = tempfile::tempdir().unwrap();
+fn rust_unsafe_trait_detected() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "pub unsafe trait Send {}\nunsafe trait InternalSync {}\n";
-    let rel = write_file(tmp.path(), "src/lib.rs", code);
+    let rel = write_file(tmp.path(), "src/lib.rs", code)?;
     let rows = vec![make_row("src/lib.rs", "src", "Rust", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.total_items, 2);
     assert_eq!(r.public_items, 1);
     assert_eq!(r.internal_items, 1);
+    Ok(())
 }
 
 #[test]
-fn rust_doc_attr_counts_as_documented() {
-    let tmp = tempfile::tempdir().unwrap();
+fn rust_doc_attr_counts_as_documented() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "#[doc = \"my docs\"]\npub fn documented() {}\npub fn undocumented() {}\n";
-    let rel = write_file(tmp.path(), "src/lib.rs", code);
+    let rel = write_file(tmp.path(), "src/lib.rs", code)?;
     let rows = vec![make_row("src/lib.rs", "src", "Rust", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.public_items, 2);
     assert!((r.documented_ratio - 0.5).abs() < f64::EPSILON);
+    Ok(())
 }
 
 #[test]
-fn rust_comment_lines_not_counted_as_items() {
-    let tmp = tempfile::tempdir().unwrap();
+fn rust_comment_lines_not_counted_as_items() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code =
         "// fn fake_item() {}\n/* fn another_fake() {} */\n/// doc for next\npub fn real() {}\n";
-    let rel = write_file(tmp.path(), "src/lib.rs", code);
+    let rel = write_file(tmp.path(), "src/lib.rs", code)?;
     let rows = vec![make_row("src/lib.rs", "src", "Rust", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.total_items, 1);
+    Ok(())
 }
 
 #[test]
-fn rust_pub_async_fn_detected() {
-    let tmp = tempfile::tempdir().unwrap();
+fn rust_pub_async_fn_detected() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "pub async fn handler() {}\nasync fn internal() {}\n";
-    let rel = write_file(tmp.path(), "src/lib.rs", code);
+    let rel = write_file(tmp.path(), "src/lib.rs", code)?;
     let rows = vec![make_row("src/lib.rs", "src", "Rust", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.total_items, 2);
     assert_eq!(r.public_items, 1);
+    Ok(())
 }
 
 // =============================================================================
@@ -138,10 +137,10 @@ fn rust_pub_async_fn_detected() {
 // =============================================================================
 
 #[test]
-fn js_export_async_function_detected() {
-    let tmp = tempfile::tempdir().unwrap();
+fn js_export_async_function_detected() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "export async function fetchData() {}\nasync function localFetch() {}\n";
-    let rel = write_file(tmp.path(), "src/api.js", code);
+    let rel = write_file(tmp.path(), "src/api.js", code)?;
     let rows = vec![make_row(
         "src/api.js",
         "src",
@@ -149,16 +148,17 @@ fn js_export_async_function_detected() {
         FileKind::Parent,
     )];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.public_items, 1);
     assert_eq!(r.internal_items, 1);
+    Ok(())
 }
 
 #[test]
-fn ts_export_abstract_class_detected() {
-    let tmp = tempfile::tempdir().unwrap();
+fn ts_export_abstract_class_detected() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "export abstract class Base {}\nclass Internal {}\n";
-    let rel = write_file(tmp.path(), "src/base.ts", code);
+    let rel = write_file(tmp.path(), "src/base.ts", code)?;
     let rows = vec![make_row(
         "src/base.ts",
         "src",
@@ -166,16 +166,17 @@ fn ts_export_abstract_class_detected() {
         FileKind::Parent,
     )];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.public_items, 1);
     assert_eq!(r.internal_items, 1);
+    Ok(())
 }
 
 #[test]
-fn ts_export_let_detected() {
-    let tmp = tempfile::tempdir().unwrap();
+fn ts_export_let_detected() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "export let counter = 0;\nlet internal = 1;\n";
-    let rel = write_file(tmp.path(), "src/state.ts", code);
+    let rel = write_file(tmp.path(), "src/state.ts", code)?;
     let rows = vec![make_row(
         "src/state.ts",
         "src",
@@ -183,16 +184,17 @@ fn ts_export_let_detected() {
         FileKind::Parent,
     )];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.public_items, 1);
     assert_eq!(r.internal_items, 1);
+    Ok(())
 }
 
 #[test]
-fn ts_export_enum_detected() {
-    let tmp = tempfile::tempdir().unwrap();
+fn ts_export_enum_detected() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "export enum Color { Red, Green }\nenum Internal { A }\n";
-    let rel = write_file(tmp.path(), "src/enums.ts", code);
+    let rel = write_file(tmp.path(), "src/enums.ts", code)?;
     let rows = vec![make_row(
         "src/enums.ts",
         "src",
@@ -200,16 +202,17 @@ fn ts_export_enum_detected() {
         FileKind::Parent,
     )];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.public_items, 1);
     assert_eq!(r.internal_items, 1);
+    Ok(())
 }
 
 #[test]
-fn js_export_default_detected() {
-    let tmp = tempfile::tempdir().unwrap();
+fn js_export_default_detected() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "export default function main() {}\n";
-    let rel = write_file(tmp.path(), "src/index.js", code);
+    let rel = write_file(tmp.path(), "src/index.js", code)?;
     let rows = vec![make_row(
         "src/index.js",
         "src",
@@ -217,8 +220,9 @@ fn js_export_default_detected() {
         FileKind::Parent,
     )];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.public_items, 1);
+    Ok(())
 }
 
 // =============================================================================
@@ -226,63 +230,68 @@ fn js_export_default_detected() {
 // =============================================================================
 
 #[test]
-fn python_async_def_detected() {
-    let tmp = tempfile::tempdir().unwrap();
+fn python_async_def_detected() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "async def fetch_data():\n    pass\n";
-    let rel = write_file(tmp.path(), "lib/api.py", code);
+    let rel = write_file(tmp.path(), "lib/api.py", code)?;
     let rows = vec![make_row("lib/api.py", "lib", "Python", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.total_items, 1);
     assert_eq!(r.public_items, 1);
+    Ok(())
 }
 
 #[test]
-fn python_private_async_def_detected() {
-    let tmp = tempfile::tempdir().unwrap();
+fn python_private_async_def_detected() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "async def _internal_fetch():\n    pass\n";
-    let rel = write_file(tmp.path(), "lib/api.py", code);
+    let rel = write_file(tmp.path(), "lib/api.py", code)?;
     let rows = vec![make_row("lib/api.py", "lib", "Python", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.total_items, 1);
     assert_eq!(r.internal_items, 1);
+    Ok(())
 }
 
 #[test]
-fn python_triple_single_quote_docstring() {
-    let tmp = tempfile::tempdir().unwrap();
+fn python_triple_single_quote_docstring() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "def documented():\n    '''docstring'''\n    pass\n";
-    let rel = write_file(tmp.path(), "lib/util.py", code);
+    let rel = write_file(tmp.path(), "lib/util.py", code)?;
     let rows = vec![make_row("lib/util.py", "lib", "Python", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert!((r.documented_ratio - 1.0).abs() < f64::EPSILON);
+    Ok(())
 }
 
 #[test]
-fn python_indented_defs_ignored() {
-    let tmp = tempfile::tempdir().unwrap();
+fn python_indented_defs_ignored() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "class Outer:\n    def method(self):\n        pass\n    def _private(self):\n        pass\n";
-    let rel = write_file(tmp.path(), "lib/cls.py", code);
+    let rel = write_file(tmp.path(), "lib/cls.py", code)?;
     let rows = vec![make_row("lib/cls.py", "lib", "Python", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     // Only the top-level class is detected
     assert_eq!(r.total_items, 1);
+    Ok(())
 }
 
 #[test]
-fn python_dunder_counted_as_public() {
-    let tmp = tempfile::tempdir().unwrap();
+fn python_dunder_counted_as_public() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     // __init__ starts with underscore but it's a dunder
     let code = "def __init__():\n    pass\n";
-    let rel = write_file(tmp.path(), "lib/init.py", code);
+    let rel = write_file(tmp.path(), "lib/init.py", code)?;
     let rows = vec![make_row("lib/init.py", "lib", "Python", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     // __init__ starts with underscore → treated as internal
     assert_eq!(r.internal_items, 1);
+    Ok(())
 }
 
 // =============================================================================
@@ -290,41 +299,44 @@ fn python_dunder_counted_as_public() {
 // =============================================================================
 
 #[test]
-fn go_method_receiver_private() {
-    let tmp = tempfile::tempdir().unwrap();
+fn go_method_receiver_private() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "func (s *server) handle() {}\n";
-    let rel = write_file(tmp.path(), "pkg/handler.go", code);
+    let rel = write_file(tmp.path(), "pkg/handler.go", code)?;
     let rows = vec![make_row("pkg/handler.go", "pkg", "Go", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.internal_items, 1);
     assert_eq!(r.public_items, 0);
+    Ok(())
 }
 
 #[test]
-fn go_var_and_const_detected() {
-    let tmp = tempfile::tempdir().unwrap();
+fn go_var_and_const_detected() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "var GlobalVar = 1\nconst MaxSize = 100\nvar localVar = 2\nconst minSize = 0\n";
-    let rel = write_file(tmp.path(), "pkg/config.go", code);
+    let rel = write_file(tmp.path(), "pkg/config.go", code)?;
     let rows = vec![make_row("pkg/config.go", "pkg", "Go", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.total_items, 4);
     assert_eq!(r.public_items, 2);
     assert_eq!(r.internal_items, 2);
+    Ok(())
 }
 
 #[test]
-fn go_type_interface_detected() {
-    let tmp = tempfile::tempdir().unwrap();
+fn go_type_interface_detected() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "type Handler interface {}\ntype handler struct {}\n";
-    let rel = write_file(tmp.path(), "pkg/types.go", code);
+    let rel = write_file(tmp.path(), "pkg/types.go", code)?;
     let rows = vec![make_row("pkg/types.go", "pkg", "Go", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.total_items, 2);
     assert_eq!(r.public_items, 1);
     assert_eq!(r.internal_items, 1);
+    Ok(())
 }
 
 // =============================================================================
@@ -332,22 +344,23 @@ fn go_type_interface_detected() {
 // =============================================================================
 
 #[test]
-fn java_public_abstract_class_detected() {
-    let tmp = tempfile::tempdir().unwrap();
+fn java_public_abstract_class_detected() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "public abstract class Base {}\nabstract class Internal {}\n";
-    let rel = write_file(tmp.path(), "src/Base.java", code);
+    let rel = write_file(tmp.path(), "src/Base.java", code)?;
     let rows = vec![make_row("src/Base.java", "src", "Java", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.public_items, 1);
     assert_eq!(r.internal_items, 1);
+    Ok(())
 }
 
 #[test]
-fn java_public_final_class_detected() {
-    let tmp = tempfile::tempdir().unwrap();
+fn java_public_final_class_detected() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "public final class Immutable {}\nfinal class Internal {}\n";
-    let rel = write_file(tmp.path(), "src/Immutable.java", code);
+    let rel = write_file(tmp.path(), "src/Immutable.java", code)?;
     let rows = vec![make_row(
         "src/Immutable.java",
         "src",
@@ -355,44 +368,48 @@ fn java_public_final_class_detected() {
         FileKind::Parent,
     )];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.public_items, 1);
     assert_eq!(r.internal_items, 1);
+    Ok(())
 }
 
 #[test]
-fn java_public_record_detected() {
-    let tmp = tempfile::tempdir().unwrap();
+fn java_public_record_detected() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "public record Point(int x, int y) {}\nrecord Internal(int z) {}\n";
-    let rel = write_file(tmp.path(), "src/Point.java", code);
+    let rel = write_file(tmp.path(), "src/Point.java", code)?;
     let rows = vec![make_row("src/Point.java", "src", "Java", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.public_items, 1);
     assert_eq!(r.internal_items, 1);
+    Ok(())
 }
 
 #[test]
-fn java_protected_as_internal() {
-    let tmp = tempfile::tempdir().unwrap();
+fn java_protected_as_internal() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "protected void helper() {}\n";
-    let rel = write_file(tmp.path(), "src/Helper.java", code);
+    let rel = write_file(tmp.path(), "src/Helper.java", code)?;
     let rows = vec![make_row("src/Helper.java", "src", "Java", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.internal_items, 1);
     assert_eq!(r.public_items, 0);
+    Ok(())
 }
 
 #[test]
-fn java_javadoc_documentation_detected() {
-    let tmp = tempfile::tempdir().unwrap();
+fn java_javadoc_documentation_detected() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "/** Javadoc. */\npublic class Documented {}\npublic class Undocumented {}\n";
-    let rel = write_file(tmp.path(), "src/Doc.java", code);
+    let rel = write_file(tmp.path(), "src/Doc.java", code)?;
     let rows = vec![make_row("src/Doc.java", "src", "Java", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert!((r.documented_ratio - 0.5).abs() < f64::EPSILON);
+    Ok(())
 }
 
 // =============================================================================
@@ -400,34 +417,34 @@ fn java_javadoc_documentation_detected() {
 // =============================================================================
 
 #[test]
-fn six_language_report_deterministic_over_20_runs() {
-    let tmp = tempfile::tempdir().unwrap();
-    let rust = write_file(tmp.path(), "src/lib.rs", "pub fn a() {}\nfn b() {}\n");
+fn six_language_report_deterministic_over_20_runs() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let rust = write_file(tmp.path(), "src/lib.rs", "pub fn a() {}\nfn b() {}\n")?;
     let js = write_file(
         tmp.path(),
         "src/index.js",
         "export function c() {}\nfunction d() {}\n",
-    );
+    )?;
     let ts = write_file(
         tmp.path(),
         "src/types.ts",
         "export interface I {}\ntype T = string;\n",
-    );
+    )?;
     let py = write_file(
         tmp.path(),
         "lib/main.py",
         "def e():\n    pass\ndef _f():\n    pass\n",
-    );
+    )?;
     let go = write_file(
         tmp.path(),
         "pkg/main.go",
         "func Public() {}\nfunc private() {}\n",
-    );
+    )?;
     let java = write_file(
         tmp.path(),
         "src/Main.java",
         "public class Main {}\nclass Internal {}\n",
-    );
+    )?;
     let rows = vec![
         make_row("src/lib.rs", "src", "Rust", FileKind::Parent),
         make_row("src/index.js", "src", "JavaScript", FileKind::Parent),
@@ -446,10 +463,9 @@ fn six_language_report_deterministic_over_20_runs() {
         java.clone(),
     ];
 
-    let baseline =
-        build_api_surface_report(tmp.path(), &files, &export, &default_limits()).unwrap();
+    let baseline = build_api_surface_report(tmp.path(), &files, &export, &default_limits())?;
     for _ in 0..20 {
-        let r = build_api_surface_report(tmp.path(), &files, &export, &default_limits()).unwrap();
+        let r = build_api_surface_report(tmp.path(), &files, &export, &default_limits())?;
         assert_eq!(r.total_items, baseline.total_items);
         assert_eq!(r.public_items, baseline.public_items);
         assert_eq!(r.internal_items, baseline.internal_items);
@@ -457,6 +473,7 @@ fn six_language_report_deterministic_over_20_runs() {
         assert!((r.documented_ratio - baseline.documented_ratio).abs() < f64::EPSILON);
         assert_eq!(r.by_language.len(), baseline.by_language.len());
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -464,46 +481,50 @@ fn six_language_report_deterministic_over_20_runs() {
 // =============================================================================
 
 #[test]
-fn only_whitespace_file_yields_no_items() {
-    let tmp = tempfile::tempdir().unwrap();
-    let rel = write_file(tmp.path(), "src/blank.rs", "   \n\n   \n\t\n");
+fn only_whitespace_file_yields_no_items() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let rel = write_file(tmp.path(), "src/blank.rs", "   \n\n   \n\t\n")?;
     let rows = vec![make_row("src/blank.rs", "src", "Rust", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.total_items, 0);
+    Ok(())
 }
 
 #[test]
-fn single_newline_file_yields_no_items() {
-    let tmp = tempfile::tempdir().unwrap();
-    let rel = write_file(tmp.path(), "src/nl.rs", "\n");
+fn single_newline_file_yields_no_items() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let rel = write_file(tmp.path(), "src/nl.rs", "\n")?;
     let rows = vec![make_row("src/nl.rs", "src", "Rust", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.total_items, 0);
+    Ok(())
 }
 
 #[test]
-fn empty_file_yields_no_items() {
-    let tmp = tempfile::tempdir().unwrap();
-    let rel = write_file(tmp.path(), "src/empty.rs", "");
+fn empty_file_yields_no_items() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let rel = write_file(tmp.path(), "src/empty.rs", "")?;
     let rows = vec![make_row("src/empty.rs", "src", "Rust", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.total_items, 0);
+    Ok(())
 }
 
 #[test]
-fn no_files_yields_zero_report() {
-    let tmp = tempfile::tempdir().unwrap();
+fn no_files_yields_zero_report() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let export = make_export(vec![]);
-    let r = build_api_surface_report(tmp.path(), &[], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[], &export, &default_limits())?;
     assert_eq!(r.total_items, 0);
     assert_eq!(r.public_ratio, 0.0);
     assert_eq!(r.documented_ratio, 0.0);
     assert!(r.by_language.is_empty());
     assert!(r.by_module.is_empty());
     assert!(r.top_exporters.is_empty());
+    Ok(())
 }
 
 // =============================================================================
@@ -511,22 +532,35 @@ fn no_files_yields_zero_report() {
 // =============================================================================
 
 #[test]
-fn max_file_bytes_truncates_large_file() {
-    let tmp = tempfile::tempdir().unwrap();
+fn max_file_bytes_truncates_large_file() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     // Write a file with many items but limit reading to a small prefix
     let code = (0..100)
         .map(|i| format!("pub fn func_{i}() {{}}\n"))
         .collect::<String>();
-    let rel = write_file(tmp.path(), "src/big.rs", &code);
+    let rel = write_file(tmp.path(), "src/big.rs", &code)?;
     let rows = vec![make_row("src/big.rs", "src", "Rust", FileKind::Parent)];
     let export = make_export(rows);
+    let files = [rel];
+    let full = build_api_surface_report(tmp.path(), &files, &export, &default_limits())?;
+    assert_eq!(full.total_items, 100);
     let limits = AnalysisLimits {
         max_file_bytes: Some(50),
         ..default_limits()
     };
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &limits).unwrap();
-    // With only ~50 bytes read, we should get fewer than all 100 items
-    assert!(r.total_items < 100);
+    let clipped = build_api_surface_report(tmp.path(), &files, &export, &limits)?;
+    assert!((1..100).contains(&clipped.total_items));
+
+    // Stop on a line boundary to make the expected symbol count unambiguous.
+    let prefix = "pub fn func_0() {}\npub fn func_1() {}\n";
+    assert!(code.starts_with(prefix));
+    let aligned = AnalysisLimits {
+        max_file_bytes: Some(prefix.len() as u64),
+        ..default_limits()
+    };
+    let two = build_api_surface_report(tmp.path(), &files, &export, &aligned)?;
+    assert_eq!((two.total_items, two.public_items), (2, 2));
+    Ok(())
 }
 
 // =============================================================================
@@ -534,13 +568,14 @@ fn max_file_bytes_truncates_large_file() {
 // =============================================================================
 
 #[test]
-fn file_not_in_export_rows_skipped() {
-    let tmp = tempfile::tempdir().unwrap();
-    let rel = write_file(tmp.path(), "src/orphan.rs", "pub fn orphan() {}\n");
+fn file_not_in_export_rows_skipped() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let rel = write_file(tmp.path(), "src/orphan.rs", "pub fn orphan() {}\n")?;
     // Export has no rows for this file
     let export = make_export(vec![]);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.total_items, 0);
+    Ok(())
 }
 
 // =============================================================================
@@ -548,41 +583,41 @@ fn file_not_in_export_rows_skipped() {
 // =============================================================================
 
 #[test]
-fn by_module_sorted_descending_by_total() {
-    let tmp = tempfile::tempdir().unwrap();
+fn by_module_sorted_descending_by_total() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code_a = "pub fn a1() {}\npub fn a2() {}\npub fn a3() {}\n";
     let code_b = "pub fn b1() {}\n";
-    let rel_a = write_file(tmp.path(), "mod_a/lib.rs", code_a);
-    let rel_b = write_file(tmp.path(), "mod_b/lib.rs", code_b);
+    let rel_a = write_file(tmp.path(), "mod_a/lib.rs", code_a)?;
+    let rel_b = write_file(tmp.path(), "mod_b/lib.rs", code_b)?;
     let rows = vec![
         make_row("mod_a/lib.rs", "mod_a", "Rust", FileKind::Parent),
         make_row("mod_b/lib.rs", "mod_b", "Rust", FileKind::Parent),
     ];
     let export = make_export(rows);
-    let r =
-        build_api_surface_report(tmp.path(), &[rel_a, rel_b], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel_a, rel_b], &export, &default_limits())?;
     assert_eq!(r.by_module.len(), 2);
     assert!(r.by_module[0].total_items >= r.by_module[1].total_items);
     assert_eq!(r.by_module[0].module, "mod_a");
+    Ok(())
 }
 
 #[test]
-fn by_module_tie_broken_by_name() {
-    let tmp = tempfile::tempdir().unwrap();
+fn by_module_tie_broken_by_name() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "pub fn x() {}\n";
-    let rel_a = write_file(tmp.path(), "alpha/lib.rs", code);
-    let rel_b = write_file(tmp.path(), "beta/lib.rs", code);
+    let rel_a = write_file(tmp.path(), "alpha/lib.rs", code)?;
+    let rel_b = write_file(tmp.path(), "beta/lib.rs", code)?;
     let rows = vec![
         make_row("alpha/lib.rs", "alpha", "Rust", FileKind::Parent),
         make_row("beta/lib.rs", "beta", "Rust", FileKind::Parent),
     ];
     let export = make_export(rows);
-    let r =
-        build_api_surface_report(tmp.path(), &[rel_a, rel_b], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel_a, rel_b], &export, &default_limits())?;
     assert_eq!(r.by_module.len(), 2);
     // Same total → alphabetical order
     assert_eq!(r.by_module[0].module, "alpha");
     assert_eq!(r.by_module[1].module, "beta");
+    Ok(())
 }
 
 // =============================================================================
@@ -590,21 +625,21 @@ fn by_module_tie_broken_by_name() {
 // =============================================================================
 
 #[test]
-fn top_exporters_excludes_internal_only_files() {
-    let tmp = tempfile::tempdir().unwrap();
+fn top_exporters_excludes_internal_only_files() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let pub_code = "pub fn visible() {}\n";
     let priv_code = "fn hidden() {}\n";
-    let rel_pub = write_file(tmp.path(), "src/pub.rs", pub_code);
-    let rel_priv = write_file(tmp.path(), "src/priv.rs", priv_code);
+    let rel_pub = write_file(tmp.path(), "src/pub.rs", pub_code)?;
+    let rel_priv = write_file(tmp.path(), "src/priv.rs", priv_code)?;
     let rows = vec![
         make_row("src/pub.rs", "src", "Rust", FileKind::Parent),
         make_row("src/priv.rs", "src", "Rust", FileKind::Parent),
     ];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel_pub, rel_priv], &export, &default_limits())
-        .unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel_pub, rel_priv], &export, &default_limits())?;
     assert_eq!(r.top_exporters.len(), 1);
     assert!(r.top_exporters[0].public_items > 0);
+    Ok(())
 }
 
 // =============================================================================
@@ -612,15 +647,16 @@ fn top_exporters_excludes_internal_only_files() {
 // =============================================================================
 
 #[test]
-fn language_name_case_insensitive_matching() {
-    let tmp = tempfile::tempdir().unwrap();
+fn language_name_case_insensitive_matching() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "pub fn test() {}\n";
-    let rel = write_file(tmp.path(), "src/lib.rs", code);
+    let rel = write_file(tmp.path(), "src/lib.rs", code)?;
     // Use "rust" lowercase in the row
     let rows = vec![make_row("src/lib.rs", "src", "Rust", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.total_items, 1);
+    Ok(())
 }
 
 // =============================================================================
@@ -628,41 +664,42 @@ fn language_name_case_insensitive_matching() {
 // =============================================================================
 
 #[test]
-fn api_surface_report_json_roundtrip() {
-    let tmp = tempfile::tempdir().unwrap();
+fn api_surface_report_json_roundtrip() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "pub fn a() {}\nfn b() {}\n/// doc\npub fn c() {}\n";
-    let rel = write_file(tmp.path(), "src/lib.rs", code);
+    let rel = write_file(tmp.path(), "src/lib.rs", code)?;
     let rows = vec![make_row("src/lib.rs", "src", "Rust", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
 
-    let json = serde_json::to_string(&r).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&r)?;
+    let parsed: serde_json::Value = serde_json::from_str(&json)?;
     assert_eq!(
-        parsed["total_items"].as_u64().unwrap(),
-        r.total_items as u64
+        parsed.get("total_items").and_then(|v| v.as_u64()),
+        Some(r.total_items as u64)
     );
     assert_eq!(
-        parsed["public_items"].as_u64().unwrap(),
-        r.public_items as u64
+        parsed.get("public_items").and_then(|v| v.as_u64()),
+        Some(r.public_items as u64)
     );
     assert_eq!(
-        parsed["internal_items"].as_u64().unwrap(),
-        r.internal_items as u64
+        parsed.get("internal_items").and_then(|v| v.as_u64()),
+        Some(r.internal_items as u64)
     );
+    Ok(())
 }
 
 #[test]
-fn api_surface_report_json_has_expected_keys() {
-    let tmp = tempfile::tempdir().unwrap();
+fn api_surface_report_json_has_expected_keys() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "pub fn x() {}\n";
-    let rel = write_file(tmp.path(), "src/lib.rs", code);
+    let rel = write_file(tmp.path(), "src/lib.rs", code)?;
     let rows = vec![make_row("src/lib.rs", "src", "Rust", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
 
-    let v: serde_json::Value = serde_json::to_value(&r).unwrap();
-    let obj = v.as_object().unwrap();
+    let v: serde_json::Value = serde_json::to_value(&r)?;
+    let obj = v.as_object().context("expected a JSON object")?;
     for key in &[
         "total_items",
         "public_items",
@@ -675,6 +712,7 @@ fn api_surface_report_json_has_expected_keys() {
     ] {
         assert!(obj.contains_key(*key), "missing key: {key}");
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -682,14 +720,15 @@ fn api_surface_report_json_has_expected_keys() {
 // =============================================================================
 
 #[test]
-fn child_rows_produce_no_items() {
-    let tmp = tempfile::tempdir().unwrap();
+fn child_rows_produce_no_items() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "pub fn should_be_ignored() {}\n";
-    let rel = write_file(tmp.path(), "src/child.rs", code);
+    let rel = write_file(tmp.path(), "src/child.rs", code)?;
     let rows = vec![make_row("src/child.rs", "src", "Rust", FileKind::Child)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.total_items, 0);
+    Ok(())
 }
 
 // =============================================================================
@@ -697,13 +736,14 @@ fn child_rows_produce_no_items() {
 // =============================================================================
 
 #[test]
-fn nonexistent_file_gracefully_skipped() {
-    let tmp = tempfile::tempdir().unwrap();
+fn nonexistent_file_gracefully_skipped() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let rel = PathBuf::from("src/ghost.rs");
     let rows = vec![make_row("src/ghost.rs", "src", "Rust", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert_eq!(r.total_items, 0);
+    Ok(())
 }
 
 // =============================================================================
@@ -711,25 +751,27 @@ fn nonexistent_file_gracefully_skipped() {
 // =============================================================================
 
 #[test]
-fn public_ratio_exactly_one_third() {
-    let tmp = tempfile::tempdir().unwrap();
+fn public_ratio_exactly_one_third() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "pub fn a() {}\nfn b() {}\nfn c() {}\n";
-    let rel = write_file(tmp.path(), "src/lib.rs", code);
+    let rel = write_file(tmp.path(), "src/lib.rs", code)?;
     let rows = vec![make_row("src/lib.rs", "src", "Rust", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert!((r.public_ratio - 0.3333).abs() < 0.001);
+    Ok(())
 }
 
 #[test]
-fn documented_ratio_exactly_one_when_all_public_documented() {
-    let tmp = tempfile::tempdir().unwrap();
+fn documented_ratio_exactly_one_when_all_public_documented() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let code = "/// d\npub fn a() {}\n/// d\npub fn b() {}\n";
-    let rel = write_file(tmp.path(), "src/lib.rs", code);
+    let rel = write_file(tmp.path(), "src/lib.rs", code)?;
     let rows = vec![make_row("src/lib.rs", "src", "Rust", FileKind::Parent)];
     let export = make_export(rows);
-    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits()).unwrap();
+    let r = build_api_surface_report(tmp.path(), &[rel], &export, &default_limits())?;
     assert!((r.documented_ratio - 1.0).abs() < f64::EPSILON);
+    Ok(())
 }
 
 // =============================================================================
@@ -755,7 +797,7 @@ proptest! {
     fn prop_total_eq_public_plus_internal_any_lang(
         items in prop::collection::vec(any_lang_item_line(), 1..20)
     ) {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir()?;
         let mut files = Vec::new();
         let mut rows = Vec::new();
         // Group by language
@@ -770,12 +812,13 @@ proptest! {
             let ext = ext_map.get(lang.as_str()).unwrap_or(&"txt");
             let fname = format!("src/gen.{ext}");
             let code = lines.join("\n") + "\n";
-            let rel = write_file(tmp.path(), &fname, &code);
+            let rel = write_file(tmp.path(), &fname, &code)?;
             rows.push(make_row(&fname, "src", lang, FileKind::Parent));
             files.push(rel);
         }
         let export = make_export(rows);
-        let r = build_api_surface_report(tmp.path(), &files, &export, &default_limits()).unwrap();
+        let r = build_api_surface_report(tmp.path(), &files, &export, &default_limits())
+            .map_err(|e| TestCaseError::fail(format!("{e:#}")))?;
         prop_assert_eq!(
             r.total_items,
             r.public_items + r.internal_items,
@@ -803,15 +846,16 @@ proptest! {
     #[test]
     fn prop_ratios_bounded(lines in prop::collection::vec(rust_line_strategy(), 0..40)) {
         let code = lines.join("\n") + "\n";
-        let tmp = tempfile::tempdir().unwrap();
-        fs::write(tmp.path().join("lib.rs"), &code).unwrap();
+        let tmp = tempfile::tempdir()?;
+        fs::write(tmp.path().join("lib.rs"), &code)?;
         let export = make_export(vec![make_row("lib.rs", ".", "Rust", FileKind::Parent)]);
         let r = build_api_surface_report(
             tmp.path(),
             &[PathBuf::from("lib.rs")],
             &export,
             &default_limits(),
-        ).unwrap();
+        )
+            .map_err(|e| TestCaseError::fail(format!("{e:#}")))?;
         prop_assert!(r.public_ratio >= 0.0 && r.public_ratio <= 1.0);
         prop_assert!(r.documented_ratio >= 0.0 && r.documented_ratio <= 1.0);
     }
@@ -827,11 +871,11 @@ proptest! {
         lines_a in prop::collection::vec(rust_line_strategy(), 0..15),
         lines_b in prop::collection::vec(rust_line_strategy(), 0..15),
     ) {
-        let tmp = tempfile::tempdir().unwrap();
-        fs::create_dir_all(tmp.path().join("a")).unwrap();
-        fs::create_dir_all(tmp.path().join("b")).unwrap();
-        fs::write(tmp.path().join("a/lib.rs"), lines_a.join("\n") + "\n").unwrap();
-        fs::write(tmp.path().join("b/lib.rs"), lines_b.join("\n") + "\n").unwrap();
+        let tmp = tempfile::tempdir()?;
+        fs::create_dir_all(tmp.path().join("a"))?;
+        fs::create_dir_all(tmp.path().join("b"))?;
+        fs::write(tmp.path().join("a/lib.rs"), lines_a.join("\n") + "\n")?;
+        fs::write(tmp.path().join("b/lib.rs"), lines_b.join("\n") + "\n")?;
         let export = make_export(vec![
             make_row("a/lib.rs", "a", "Rust", FileKind::Parent),
             make_row("b/lib.rs", "b", "Rust", FileKind::Parent),
@@ -841,7 +885,8 @@ proptest! {
             &[PathBuf::from("a/lib.rs"), PathBuf::from("b/lib.rs")],
             &export,
             &default_limits(),
-        ).unwrap();
+        )
+            .map_err(|e| TestCaseError::fail(format!("{e:#}")))?;
         for w in r.top_exporters.windows(2) {
             prop_assert!(w[0].public_items >= w[1].public_items);
         }
@@ -856,15 +901,16 @@ proptest! {
     #[test]
     fn prop_lang_sums_equal_totals(lines in prop::collection::vec(rust_line_strategy(), 0..30)) {
         let code = lines.join("\n") + "\n";
-        let tmp = tempfile::tempdir().unwrap();
-        fs::write(tmp.path().join("lib.rs"), &code).unwrap();
+        let tmp = tempfile::tempdir()?;
+        fs::write(tmp.path().join("lib.rs"), &code)?;
         let export = make_export(vec![make_row("lib.rs", ".", "Rust", FileKind::Parent)]);
         let r = build_api_surface_report(
             tmp.path(),
             &[PathBuf::from("lib.rs")],
             &export,
             &default_limits(),
-        ).unwrap();
+        )
+            .map_err(|e| TestCaseError::fail(format!("{e:#}")))?;
         let sum_total: usize = r.by_language.values().map(|l| l.total_items).sum();
         let sum_pub: usize = r.by_language.values().map(|l| l.public_items).sum();
         prop_assert_eq!(r.total_items, sum_total);

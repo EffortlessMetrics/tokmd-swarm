@@ -8,6 +8,7 @@
 //! module-receipt JSON writer hashes module names when redaction is set
 //! to `All`.
 
+use anyhow::Context as _;
 use std::fs;
 use std::path::PathBuf;
 
@@ -142,77 +143,82 @@ fn sample_lang_report() -> LangReport {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn write_export_dispatches_csv_format_to_file() {
-    let tmp = TempDir::new().unwrap();
+fn write_export_dispatches_csv_format_to_file() -> anyhow::Result<()> {
+    let tmp = TempDir::new()?;
     let path = tmp.path().join("out.csv");
     let args = export_args(ExportFormat::Csv, Some(path.clone()));
 
     write_export(&sample_export_data(), &ScanOptions::default(), &args)
-        .expect("write_export csv succeeds");
+        .context("write_export csv succeeds")?;
 
-    let out = fs::read_to_string(&path).expect("csv file readable");
+    let out = fs::read_to_string(&path).context("csv file readable")?;
     // CSV header line is fixed by the writer.
     assert!(
         out.starts_with("path,"),
         "csv must start with header: {out}"
     );
     assert!(out.contains("src/lib.rs"));
+    Ok(())
 }
 
 #[test]
-fn write_export_dispatches_jsonl_format_to_file() {
-    let tmp = TempDir::new().unwrap();
+fn write_export_dispatches_jsonl_format_to_file() -> anyhow::Result<()> {
+    let tmp = TempDir::new()?;
     let path = tmp.path().join("out.jsonl");
     let args = export_args(ExportFormat::Jsonl, Some(path.clone()));
 
     write_export(&sample_export_data(), &ScanOptions::default(), &args)
-        .expect("write_export jsonl succeeds");
+        .context("write_export jsonl succeeds")?;
 
-    let out = fs::read_to_string(&path).expect("jsonl file readable");
+    let out = fs::read_to_string(&path).context("jsonl file readable")?;
     // Every non-empty line is a JSON object.
     let line_count = out.lines().filter(|l| !l.trim().is_empty()).count();
     assert!(line_count >= 1, "jsonl must have at least one line: {out}");
     for line in out.lines().filter(|l| !l.trim().is_empty()) {
-        serde_json::from_str::<serde_json::Value>(line)
-            .unwrap_or_else(|e| panic!("invalid jsonl line {line:?}: {e}"));
+        let value: serde_json::Value =
+            serde_json::from_str(line).with_context(|| format!("invalid jsonl line {line:?}"))?;
+        assert!(value.is_object(), "expected JSON object: {line:?}");
     }
     assert!(out.contains("src/lib.rs"));
+    Ok(())
 }
 
 #[test]
-fn write_export_dispatches_json_format_to_file() {
-    let tmp = TempDir::new().unwrap();
+fn write_export_dispatches_json_format_to_file() -> anyhow::Result<()> {
+    let tmp = TempDir::new()?;
     let path = tmp.path().join("out.json");
     let args = export_args(ExportFormat::Json, Some(path.clone()));
 
     write_export(&sample_export_data(), &ScanOptions::default(), &args)
-        .expect("write_export json succeeds");
+        .context("write_export json succeeds")?;
 
-    let out = fs::read_to_string(&path).expect("json file readable");
-    let v: serde_json::Value = serde_json::from_str(&out).expect("output is valid json");
+    let out = fs::read_to_string(&path).context("json file readable")?;
+    let v: serde_json::Value = serde_json::from_str(&out).context("output is valid json")?;
     assert!(
         v.is_object() || v.is_array(),
         "json must parse as object or array"
     );
     assert!(out.contains("src/lib.rs"));
+    Ok(())
 }
 
 #[test]
-fn write_export_dispatches_cyclonedx_format_to_file() {
-    let tmp = TempDir::new().unwrap();
+fn write_export_dispatches_cyclonedx_format_to_file() -> anyhow::Result<()> {
+    let tmp = TempDir::new()?;
     let path = tmp.path().join("out.cdx.json");
     let args = export_args(ExportFormat::Cyclonedx, Some(path.clone()));
 
     write_export(&sample_export_data(), &ScanOptions::default(), &args)
-        .expect("write_export cyclonedx succeeds");
+        .context("write_export cyclonedx succeeds")?;
 
-    let out = fs::read_to_string(&path).expect("cdx file readable");
-    let v: serde_json::Value = serde_json::from_str(&out).expect("output is valid json");
+    let out = fs::read_to_string(&path).context("cdx file readable")?;
+    let v: serde_json::Value = serde_json::from_str(&out).context("output is valid json")?;
     assert_eq!(
         v["bomFormat"].as_str(),
         Some("CycloneDX"),
         "cyclonedx receipt must declare bomFormat"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -220,8 +226,8 @@ fn write_export_dispatches_cyclonedx_format_to_file() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn write_lang_json_to_file_emits_valid_receipt_json() {
-    let tmp = TempDir::new().unwrap();
+fn write_lang_json_to_file_emits_valid_receipt_json() -> anyhow::Result<()> {
+    let tmp = TempDir::new()?;
     let path = tmp.path().join("lang.json");
     let scan = scan_args_stub();
     let args_meta = LangArgsMeta {
@@ -232,15 +238,16 @@ fn write_lang_json_to_file_emits_valid_receipt_json() {
     };
 
     write_lang_json_to_file(&path, &sample_lang_report(), &scan, &args_meta)
-        .expect("lang json file write succeeds");
+        .context("lang json file write succeeds")?;
 
-    let raw = fs::read_to_string(&path).expect("lang json readable");
-    let v: serde_json::Value = serde_json::from_str(&raw).expect("valid json");
+    let raw = fs::read_to_string(&path).context("lang json readable")?;
+    let v: serde_json::Value = serde_json::from_str(&raw).context("valid json")?;
     assert_eq!(v["mode"], "lang");
     assert!(v["schema_version"].is_number());
     // `LangReport` is `#[serde(flatten)]` into `LangReceipt`, so its
     // fields appear at the top level.
     assert!(v["rows"].is_array());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -248,8 +255,8 @@ fn write_lang_json_to_file_emits_valid_receipt_json() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn write_module_json_to_file_with_redact_all_hashes_module_rows_and_roots() {
-    let tmp = TempDir::new().unwrap();
+fn write_module_json_to_file_with_redact_all_hashes_module_rows_and_roots() -> anyhow::Result<()> {
+    let tmp = TempDir::new()?;
     let path = tmp.path().join("module.json");
     let scan = scan_args_stub();
     let args_meta = ModuleArgsMeta {
@@ -267,18 +274,23 @@ fn write_module_json_to_file_with_redact_all_hashes_module_rows_and_roots() {
         &args_meta,
         RedactMode::All,
     )
-    .expect("module json file write succeeds");
+    .context("module json file write succeeds")?;
 
-    let raw = fs::read_to_string(&path).expect("module json readable");
-    let v: serde_json::Value = serde_json::from_str(&raw).expect("valid json");
+    let raw = fs::read_to_string(&path).context("module json readable")?;
+    let v: serde_json::Value = serde_json::from_str(&raw).context("valid json")?;
 
     // Module roots in the args metadata and report should be hashed.
-    let args_roots: Vec<String> = v["args"]["module_roots"]
-        .as_array()
-        .expect("args.module_roots is array")
+    let args_roots: Vec<String> = v
+        .pointer("/args/module_roots")
+        .and_then(serde_json::Value::as_array)
+        .context("args.module_roots is array")?
         .iter()
-        .map(|r| r.as_str().unwrap().to_string())
-        .collect();
+        .map(|r| {
+            r.as_str()
+                .map(str::to_owned)
+                .context("expected string module root")
+        })
+        .collect::<anyhow::Result<_>>()?;
     assert!(
         !args_roots.iter().any(|r| r.contains('/')),
         "redacted module roots must not contain '/': {args_roots:?}"
@@ -290,32 +302,45 @@ fn write_module_json_to_file_with_redact_all_hashes_module_rows_and_roots() {
 
     // `ModuleReport` is flattened into `ModuleReceipt` JSON, so
     // `module_roots` and `rows` sit at the top level.
-    let report_roots: Vec<String> = v["module_roots"]
-        .as_array()
-        .expect("module_roots is array")
+    let report_roots: Vec<String> = v
+        .get("module_roots")
+        .and_then(serde_json::Value::as_array)
+        .context("module_roots is array")?
         .iter()
-        .map(|r| r.as_str().unwrap().to_string())
-        .collect();
+        .map(|r| {
+            r.as_str()
+                .map(str::to_owned)
+                .context("expected string module root")
+        })
+        .collect::<anyhow::Result<_>>()?;
     assert_eq!(
         report_roots,
         vec![short_hash("crates/foo"), short_hash("crates/bar")]
     );
 
     // Each row's module name should be hashed and stable.
-    let rows = v["rows"].as_array().expect("rows is array");
+    let rows = v
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("rows is array")?;
     let row_modules: Vec<&str> = rows
         .iter()
-        .map(|r| r["module"].as_str().expect("row.module is string"))
-        .collect();
+        .map(|r| {
+            r.get("module")
+                .and_then(serde_json::Value::as_str)
+                .context("missing row.module")
+        })
+        .collect::<anyhow::Result<_>>()?;
     assert_eq!(
         row_modules,
         vec![short_hash("crates/foo"), short_hash("crates/bar")]
     );
+    Ok(())
 }
 
 #[test]
-fn write_module_json_to_file_without_redaction_preserves_module_names() {
-    let tmp = TempDir::new().unwrap();
+fn write_module_json_to_file_without_redaction_preserves_module_names() -> anyhow::Result<()> {
+    let tmp = TempDir::new()?;
     let path = tmp.path().join("module.json");
     let scan = scan_args_stub();
     let args_meta = ModuleArgsMeta {
@@ -333,26 +358,32 @@ fn write_module_json_to_file_without_redaction_preserves_module_names() {
         &args_meta,
         RedactMode::None,
     )
-    .expect("module json file write succeeds");
+    .context("module json file write succeeds")?;
 
-    let raw = fs::read_to_string(&path).expect("module json readable");
-    let v: serde_json::Value = serde_json::from_str(&raw).expect("valid json");
+    let raw = fs::read_to_string(&path).context("module json readable")?;
+    let v: serde_json::Value = serde_json::from_str(&raw).context("valid json")?;
 
-    let row_modules: Vec<&str> = v["rows"]
-        .as_array()
-        .expect("rows is array")
+    let row_modules: Vec<&str> = v
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("rows is array")?
         .iter()
-        .map(|r| r["module"].as_str().expect("row.module is string"))
-        .collect();
+        .map(|r| {
+            r.get("module")
+                .and_then(serde_json::Value::as_str)
+                .context("missing row.module")
+        })
+        .collect::<anyhow::Result<_>>()?;
     assert_eq!(row_modules, vec!["crates/foo", "crates/bar"]);
+    Ok(())
 }
 
 #[test]
-fn write_module_json_to_file_with_redact_paths_does_not_hash_module_names() {
+fn write_module_json_to_file_with_redact_paths_does_not_hash_module_names() -> anyhow::Result<()> {
     // `RedactMode::Paths` only redacts scan-input paths; module names must
     // remain unchanged in the module-receipt body. Only `RedactMode::All`
     // hashes module identifiers.
-    let tmp = TempDir::new().unwrap();
+    let tmp = TempDir::new()?;
     let path = tmp.path().join("module.json");
     let scan = scan_args_stub();
     let args_meta = ModuleArgsMeta {
@@ -370,21 +401,27 @@ fn write_module_json_to_file_with_redact_paths_does_not_hash_module_names() {
         &args_meta,
         RedactMode::Paths,
     )
-    .expect("module json file write succeeds");
+    .context("module json file write succeeds")?;
 
-    let raw = fs::read_to_string(&path).expect("module json readable");
-    let v: serde_json::Value = serde_json::from_str(&raw).expect("valid json");
+    let raw = fs::read_to_string(&path).context("module json readable")?;
+    let v: serde_json::Value = serde_json::from_str(&raw).context("valid json")?;
 
-    let row_modules: Vec<&str> = v["rows"]
-        .as_array()
-        .expect("rows is array")
+    let row_modules: Vec<&str> = v
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("rows is array")?
         .iter()
-        .map(|r| r["module"].as_str().expect("row.module is string"))
-        .collect();
+        .map(|r| {
+            r.get("module")
+                .and_then(serde_json::Value::as_str)
+                .context("missing row.module")
+        })
+        .collect::<anyhow::Result<_>>()?;
     assert!(
         row_modules.iter().any(|m| m.contains('/')),
         "RedactMode::Paths must not hash module identifiers: {row_modules:?}"
     );
+    Ok(())
 }
 
 #[cfg(unix)]

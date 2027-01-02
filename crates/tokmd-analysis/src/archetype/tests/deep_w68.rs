@@ -5,6 +5,7 @@
 //! deterministic detection, and negative cases.
 
 use crate::archetype::detect_archetype;
+use anyhow::Context as _;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
@@ -67,181 +68,196 @@ fn single_generic_file_returns_none() {
 // ── 3. Rust workspace library ───────────────────────────────────
 
 #[test]
-fn rust_workspace_library() {
+fn rust_workspace_library() -> anyhow::Result<()> {
     let export = export_with(vec![
         parent_row("Cargo.toml"),
         parent_row("crates/core/src/lib.rs"),
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Rust workspace");
     assert!(!a.kind.contains("CLI"));
+    Ok(())
 }
 
 // ── 4. Rust workspace CLI with main.rs ──────────────────────────
 
 #[test]
-fn rust_workspace_cli_main_rs() {
+fn rust_workspace_cli_main_rs() -> anyhow::Result<()> {
     let export = export_with(vec![
         parent_row("Cargo.toml"),
         parent_row("crates/core/src/lib.rs"),
         parent_row("src/main.rs"),
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Rust workspace (CLI)");
+    Ok(())
 }
 
 // ── 5. Rust workspace CLI with bin dir ──────────────────────────
 
 #[test]
-fn rust_workspace_cli_bin_dir() {
+fn rust_workspace_cli_bin_dir() -> anyhow::Result<()> {
     let export = export_with(vec![
         parent_row("Cargo.toml"),
         parent_row("crates/app/src/bin/run.rs"),
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert!(a.kind.contains("CLI"));
+    Ok(())
 }
 
 // ── 6. Rust workspace with packages/ dir ────────────────────────
 
 #[test]
-fn rust_workspace_packages_dir() {
+fn rust_workspace_packages_dir() -> anyhow::Result<()> {
     let export = export_with(vec![
         parent_row("Cargo.toml"),
         parent_row("packages/utils/src/lib.rs"),
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert!(a.kind.contains("Rust workspace"));
     assert!(a.evidence.iter().any(|e| e.starts_with("packages/")));
+    Ok(())
 }
 
 // ── 7. Rust workspace evidence includes Cargo.toml ──────────────
 
 #[test]
-fn rust_workspace_evidence_includes_cargo_toml() {
+fn rust_workspace_evidence_includes_cargo_toml() -> anyhow::Result<()> {
     let export = export_with(vec![
         parent_row("Cargo.toml"),
         parent_row("crates/foo/src/lib.rs"),
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert!(a.evidence.contains(&"Cargo.toml".to_string()));
+    Ok(())
 }
 
 // ── 8. Next.js app detected ─────────────────────────────────────
 
 #[test]
-fn nextjs_app_detected() {
+fn nextjs_app_detected() -> anyhow::Result<()> {
     let export = export_with(vec![
         parent_row("package.json"),
         parent_row("next.config.js"),
         parent_row("pages/index.tsx"),
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Next.js app");
+    Ok(())
 }
 
 // ── 9. Next.js with .mjs config ────────────────────────────────
 
 #[test]
-fn nextjs_mjs_config() {
+fn nextjs_mjs_config() -> anyhow::Result<()> {
     let export = export_with(vec![
         parent_row("package.json"),
         parent_row("next.config.mjs"),
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Next.js app");
+    Ok(())
 }
 
 // ── 10. Containerized service ───────────────────────────────────
 
 #[test]
-fn containerized_service_detected() {
+fn containerized_service_detected() -> anyhow::Result<()> {
     let export = export_with(vec![
         parent_row("Dockerfile"),
         parent_row("k8s/deployment.yaml"),
         parent_row("src/main.go"),
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Containerized service");
     assert!(a.evidence.contains(&"Dockerfile".to_string()));
+    Ok(())
 }
 
 // ── 11. Containerized service with kubernetes/ dir ──────────────
 
 #[test]
-fn containerized_service_kubernetes_dir() {
+fn containerized_service_kubernetes_dir() -> anyhow::Result<()> {
     let export = export_with(vec![
         parent_row("Dockerfile"),
         parent_row("kubernetes/service.yaml"),
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Containerized service");
+    Ok(())
 }
 
 // ── 12. IaC with .tf file ───────────────────────────────────────
 
 #[test]
-fn iac_with_tf_file() {
+fn iac_with_tf_file() -> anyhow::Result<()> {
     let export = export_with(vec![parent_row("main.tf"), parent_row("variables.tf")]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Infrastructure as code");
+    Ok(())
 }
 
 // ── 13. IaC with terraform/ dir ─────────────────────────────────
 
 #[test]
-fn iac_with_terraform_dir() {
+fn iac_with_terraform_dir() -> anyhow::Result<()> {
     let export = export_with(vec![parent_row("terraform/main.tf")]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Infrastructure as code");
+    Ok(())
 }
 
 // ── 14. Python package ──────────────────────────────────────────
 
 #[test]
-fn python_package_detected() {
+fn python_package_detected() -> anyhow::Result<()> {
     let export = export_with(vec![
         parent_row("pyproject.toml"),
         parent_row("src/mylib/__init__.py"),
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Python package");
     assert!(a.evidence.contains(&"pyproject.toml".to_string()));
+    Ok(())
 }
 
 // ── 15. Node package ────────────────────────────────────────────
 
 #[test]
-fn node_package_detected() {
+fn node_package_detected() -> anyhow::Result<()> {
     let export = export_with(vec![parent_row("package.json"), parent_row("src/index.js")]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Node package");
+    Ok(())
 }
 
 // ── 16. Priority: Rust workspace > Node ─────────────────────────
 
 #[test]
-fn rust_workspace_priority_over_node() {
+fn rust_workspace_priority_over_node() -> anyhow::Result<()> {
     let export = export_with(vec![
         parent_row("Cargo.toml"),
         parent_row("crates/lib/src/lib.rs"),
         parent_row("package.json"),
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert!(a.kind.contains("Rust workspace"));
+    Ok(())
 }
 
 // ── 17. Priority: Next.js > Node ────────────────────────────────
 
 #[test]
-fn nextjs_priority_over_node() {
+fn nextjs_priority_over_node() -> anyhow::Result<()> {
     let export = export_with(vec![
         parent_row("package.json"),
         parent_row("next.config.ts"),
         parent_row("src/index.ts"),
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Next.js app");
+    Ok(())
 }
 
 // ── 18. Child rows ignored in detection ─────────────────────────
@@ -275,11 +291,12 @@ fn detection_is_deterministic() {
 // ── 20. Backslash paths normalized in detection ─────────────────
 
 #[test]
-fn backslash_paths_normalized() {
+fn backslash_paths_normalized() -> anyhow::Result<()> {
     let export = export_with(vec![
         parent_row("Cargo.toml"),
         parent_row("crates\\core\\src\\lib.rs"),
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert!(a.kind.contains("Rust workspace"));
+    Ok(())
 }

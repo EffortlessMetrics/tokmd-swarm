@@ -22,6 +22,7 @@ pub(crate) fn detect_archetype(export: &ExportData) -> Option<Archetype> {
 #[cfg(test)]
 mod unit_tests {
     use super::*;
+    use anyhow::Context as _;
     use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
     fn export_with_paths(paths: &[&str]) -> ExportData {
@@ -49,7 +50,7 @@ mod unit_tests {
     }
 
     #[test]
-    fn detect_archetype_normalizes_parent_paths_and_ignores_child_rows() {
+    fn detect_archetype_normalizes_parent_paths_and_ignores_child_rows() -> anyhow::Result<()> {
         let mut export = export_with_paths(&["Cargo.toml", "packages\\foo\\src\\lib.rs"]);
         export.rows.push(FileRow {
             path: "src/main.rs".to_string(),
@@ -64,7 +65,7 @@ mod unit_tests {
             tokens: 2,
         });
 
-        let archetype = detect_archetype(&export).unwrap();
+        let archetype = detect_archetype(&export).context("expected an archetype")?;
         assert_eq!(archetype.kind, "Rust workspace");
         assert!(
             archetype
@@ -72,6 +73,7 @@ mod unit_tests {
                 .iter()
                 .any(|e| e == "packages/foo/src/lib.rs")
         );
+        Ok(())
     }
 }
 

@@ -3,6 +3,7 @@
 //! Captures Markdown, TSV, JSON, JSONL, and CSV renderings so that any
 //! accidental change to the output surface is caught at review time.
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_format::{
@@ -342,28 +343,28 @@ fn export_args(format: ExportFormat) -> ExportArgs {
 // Helper: render to String
 // ===========================================================================
 
-fn render_lang(report: &LangReport, format: TableFormat) -> String {
+fn render_lang(report: &LangReport, format: TableFormat) -> anyhow::Result<String> {
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, report, &default_scan(), &lang_args(format))
-        .expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+        .context("write_lang_report_to failed")?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
-fn render_module(report: &ModuleReport, format: TableFormat) -> String {
+fn render_module(report: &ModuleReport, format: TableFormat) -> anyhow::Result<String> {
     let mut buf = Vec::new();
     write_module_report_to(&mut buf, report, &default_scan(), &module_args(format))
-        .expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+        .context("write_module_report_to failed")?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
-fn render_export_csv(data: &ExportData) -> String {
+fn render_export_csv(data: &ExportData) -> anyhow::Result<String> {
     let mut buf = Vec::new();
     write_export_csv_to(&mut buf, data, &export_args(ExportFormat::Csv))
-        .expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+        .context("write_export_csv_to failed")?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
-fn render_export_jsonl(data: &ExportData) -> String {
+fn render_export_jsonl(data: &ExportData) -> anyhow::Result<String> {
     let mut buf = Vec::new();
     write_export_jsonl_to(
         &mut buf,
@@ -371,12 +372,13 @@ fn render_export_jsonl(data: &ExportData) -> String {
         &default_scan(),
         &export_args(ExportFormat::Jsonl),
     )
-    .expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+    .context("write_export_jsonl_to failed")?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
-fn normalize_json(raw: &str) -> String {
-    let mut v: serde_json::Value = serde_json::from_str(raw).expect("operation must succeed");
+fn normalize_json(raw: &str) -> anyhow::Result<String> {
+    let mut v: serde_json::Value =
+        serde_json::from_str(raw).context("serde_json::from_str failed")?;
     if let Some(obj) = v.as_object_mut() {
         obj.insert("generated_at_ms".into(), serde_json::json!(0));
         obj.insert(
@@ -385,7 +387,7 @@ fn normalize_json(raw: &str) -> String {
         );
         obj.remove("scan");
     }
-    serde_json::to_string_pretty(&v).expect("must serialize JSON")
+    serde_json::to_string_pretty(&v).context("must serialize JSON")
 }
 
 // ===========================================================================
@@ -393,45 +395,52 @@ fn normalize_json(raw: &str) -> String {
 // ===========================================================================
 
 #[test]
-fn w70_lang_md_two_langs_with_files() {
-    let out = render_lang(&two_lang_report(true), TableFormat::Md);
+fn w70_lang_md_two_langs_with_files() -> anyhow::Result<()> {
+    let out = render_lang(&two_lang_report(true), TableFormat::Md)?;
     insta::assert_snapshot!("w70_lang_md_two_langs_with_files", out);
+    Ok(())
 }
 
 #[test]
-fn w70_lang_md_two_langs_without_files() {
-    let out = render_lang(&two_lang_report(false), TableFormat::Md);
+fn w70_lang_md_two_langs_without_files() -> anyhow::Result<()> {
+    let out = render_lang(&two_lang_report(false), TableFormat::Md)?;
     insta::assert_snapshot!("w70_lang_md_two_langs_without_files", out);
+    Ok(())
 }
 
 #[test]
-fn w70_lang_md_single_lang() {
-    let out = render_lang(&single_lang_report(), TableFormat::Md);
+fn w70_lang_md_single_lang() -> anyhow::Result<()> {
+    let out = render_lang(&single_lang_report(), TableFormat::Md)?;
     insta::assert_snapshot!("w70_lang_md_single_lang", out);
+    Ok(())
 }
 
 #[test]
-fn w70_lang_md_four_langs() {
-    let out = render_lang(&four_lang_report(), TableFormat::Md);
+fn w70_lang_md_four_langs() -> anyhow::Result<()> {
+    let out = render_lang(&four_lang_report(), TableFormat::Md)?;
     insta::assert_snapshot!("w70_lang_md_four_langs", out);
+    Ok(())
 }
 
 #[test]
-fn w70_lang_md_empty() {
-    let out = render_lang(&empty_lang_report(), TableFormat::Md);
+fn w70_lang_md_empty() -> anyhow::Result<()> {
+    let out = render_lang(&empty_lang_report(), TableFormat::Md)?;
     insta::assert_snapshot!("w70_lang_md_empty", out);
+    Ok(())
 }
 
 #[test]
-fn w70_lang_md_embedded_separate() {
-    let out = render_lang(&embedded_lang_report_separate(), TableFormat::Md);
+fn w70_lang_md_embedded_separate() -> anyhow::Result<()> {
+    let out = render_lang(&embedded_lang_report_separate(), TableFormat::Md)?;
     insta::assert_snapshot!("w70_lang_md_embedded_separate", out);
+    Ok(())
 }
 
 #[test]
-fn w70_lang_md_top_limited() {
-    let out = render_lang(&top_limited_report(), TableFormat::Md);
+fn w70_lang_md_top_limited() -> anyhow::Result<()> {
+    let out = render_lang(&top_limited_report(), TableFormat::Md)?;
     insta::assert_snapshot!("w70_lang_md_top_limited", out);
+    Ok(())
 }
 
 // ===========================================================================
@@ -439,27 +448,31 @@ fn w70_lang_md_top_limited() {
 // ===========================================================================
 
 #[test]
-fn w70_lang_tsv_with_files() {
-    let out = render_lang(&two_lang_report(true), TableFormat::Tsv);
+fn w70_lang_tsv_with_files() -> anyhow::Result<()> {
+    let out = render_lang(&two_lang_report(true), TableFormat::Tsv)?;
     insta::assert_snapshot!("w70_lang_tsv_with_files", out);
+    Ok(())
 }
 
 #[test]
-fn w70_lang_tsv_without_files() {
-    let out = render_lang(&two_lang_report(false), TableFormat::Tsv);
+fn w70_lang_tsv_without_files() -> anyhow::Result<()> {
+    let out = render_lang(&two_lang_report(false), TableFormat::Tsv)?;
     insta::assert_snapshot!("w70_lang_tsv_without_files", out);
+    Ok(())
 }
 
 #[test]
-fn w70_lang_tsv_empty() {
-    let out = render_lang(&empty_lang_report(), TableFormat::Tsv);
+fn w70_lang_tsv_empty() -> anyhow::Result<()> {
+    let out = render_lang(&empty_lang_report(), TableFormat::Tsv)?;
     insta::assert_snapshot!("w70_lang_tsv_empty", out);
+    Ok(())
 }
 
 #[test]
-fn w70_lang_tsv_four_langs() {
-    let out = render_lang(&four_lang_report(), TableFormat::Tsv);
+fn w70_lang_tsv_four_langs() -> anyhow::Result<()> {
+    let out = render_lang(&four_lang_report(), TableFormat::Tsv)?;
     insta::assert_snapshot!("w70_lang_tsv_four_langs", out);
+    Ok(())
 }
 
 // ===========================================================================
@@ -467,21 +480,24 @@ fn w70_lang_tsv_four_langs() {
 // ===========================================================================
 
 #[test]
-fn w70_lang_json_two_langs() {
-    let out = render_lang(&two_lang_report(true), TableFormat::Json);
-    insta::assert_snapshot!("w70_lang_json_two_langs", normalize_json(&out));
+fn w70_lang_json_two_langs() -> anyhow::Result<()> {
+    let out = render_lang(&two_lang_report(true), TableFormat::Json)?;
+    insta::assert_snapshot!("w70_lang_json_two_langs", normalize_json(&out)?);
+    Ok(())
 }
 
 #[test]
-fn w70_lang_json_empty() {
-    let out = render_lang(&empty_lang_report(), TableFormat::Json);
-    insta::assert_snapshot!("w70_lang_json_empty", normalize_json(&out));
+fn w70_lang_json_empty() -> anyhow::Result<()> {
+    let out = render_lang(&empty_lang_report(), TableFormat::Json)?;
+    insta::assert_snapshot!("w70_lang_json_empty", normalize_json(&out)?);
+    Ok(())
 }
 
 #[test]
-fn w70_lang_json_single_lang() {
-    let out = render_lang(&single_lang_report(), TableFormat::Json);
-    insta::assert_snapshot!("w70_lang_json_single_lang", normalize_json(&out));
+fn w70_lang_json_single_lang() -> anyhow::Result<()> {
+    let out = render_lang(&single_lang_report(), TableFormat::Json)?;
+    insta::assert_snapshot!("w70_lang_json_single_lang", normalize_json(&out)?);
+    Ok(())
 }
 
 // ===========================================================================
@@ -489,15 +505,17 @@ fn w70_lang_json_single_lang() {
 // ===========================================================================
 
 #[test]
-fn w70_module_md_three_modules() {
-    let out = render_module(&three_module_report(), TableFormat::Md);
+fn w70_module_md_three_modules() -> anyhow::Result<()> {
+    let out = render_module(&three_module_report(), TableFormat::Md)?;
     insta::assert_snapshot!("w70_module_md_three_modules", out);
+    Ok(())
 }
 
 #[test]
-fn w70_module_md_empty() {
-    let out = render_module(&empty_module_report(), TableFormat::Md);
+fn w70_module_md_empty() -> anyhow::Result<()> {
+    let out = render_module(&empty_module_report(), TableFormat::Md)?;
     insta::assert_snapshot!("w70_module_md_empty", out);
+    Ok(())
 }
 
 // ===========================================================================
@@ -505,9 +523,10 @@ fn w70_module_md_empty() {
 // ===========================================================================
 
 #[test]
-fn w70_module_tsv_three_modules() {
-    let out = render_module(&three_module_report(), TableFormat::Tsv);
+fn w70_module_tsv_three_modules() -> anyhow::Result<()> {
+    let out = render_module(&three_module_report(), TableFormat::Tsv)?;
     insta::assert_snapshot!("w70_module_tsv_three_modules", out);
+    Ok(())
 }
 
 // ===========================================================================
@@ -515,9 +534,10 @@ fn w70_module_tsv_three_modules() {
 // ===========================================================================
 
 #[test]
-fn w70_module_json_three_modules() {
-    let out = render_module(&three_module_report(), TableFormat::Json);
-    insta::assert_snapshot!("w70_module_json_three_modules", normalize_json(&out));
+fn w70_module_json_three_modules() -> anyhow::Result<()> {
+    let out = render_module(&three_module_report(), TableFormat::Json)?;
+    insta::assert_snapshot!("w70_module_json_three_modules", normalize_json(&out)?);
+    Ok(())
 }
 
 // ===========================================================================
@@ -525,9 +545,10 @@ fn w70_module_json_three_modules() {
 // ===========================================================================
 
 #[test]
-fn w70_export_csv_with_children() {
-    let out = render_export_csv(&sample_export_data());
+fn w70_export_csv_with_children() -> anyhow::Result<()> {
+    let out = render_export_csv(&sample_export_data())?;
     insta::assert_snapshot!("w70_export_csv_with_children", out);
+    Ok(())
 }
 
 // ===========================================================================
@@ -535,7 +556,8 @@ fn w70_export_csv_with_children() {
 // ===========================================================================
 
 #[test]
-fn w70_export_jsonl_rows() {
-    let out = render_export_jsonl(&sample_export_data());
+fn w70_export_jsonl_rows() -> anyhow::Result<()> {
+    let out = render_export_jsonl(&sample_export_data())?;
     insta::assert_snapshot!("w70_export_jsonl_rows", out);
+    Ok(())
 }

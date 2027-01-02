@@ -7,6 +7,7 @@
 //! - Catalog–lookup round-trip consistency
 //! - Summary content quality constraints
 
+use super::required_lookup;
 use crate::analysis_explain::{catalog, lookup};
 use proptest::prelude::*;
 
@@ -17,11 +18,12 @@ use proptest::prelude::*;
 // ── Scenario: lookup returns consistent format for every entry ──────
 
 #[test]
-fn given_every_canonical_key_when_looked_up_then_format_is_key_colon_space_summary() {
+fn given_every_canonical_key_when_looked_up_then_format_is_key_colon_space_summary()
+-> anyhow::Result<()> {
     let cat = catalog();
     for line in cat.lines().skip(1) {
         if let Some(key) = line.strip_prefix("- ") {
-            let text = lookup(key).unwrap();
+            let text = required_lookup(key)?;
             let parts: Vec<&str> = text.splitn(2, ": ").collect();
             assert_eq!(
                 parts.len(),
@@ -40,56 +42,64 @@ fn given_every_canonical_key_when_looked_up_then_format_is_key_colon_space_summa
             );
         }
     }
+    Ok(())
 }
 
 // ── Scenario: alias variants all converge to same canonical output ──
 
 #[test]
-fn given_halstead_aliases_when_looked_up_then_all_match_canonical() {
-    let canonical = lookup("halstead").unwrap();
-    assert_eq!(lookup("halstead_volume").unwrap(), canonical);
-    assert_eq!(lookup("halstead_effort").unwrap(), canonical);
+fn given_halstead_aliases_when_looked_up_then_all_match_canonical() -> anyhow::Result<()> {
+    let canonical = required_lookup("halstead")?;
+    assert_eq!(required_lookup("halstead_volume")?, canonical);
+    assert_eq!(required_lookup("halstead_effort")?, canonical);
+    Ok(())
 }
 
 #[test]
-fn given_duplication_aliases_when_looked_up_then_all_match_canonical() {
-    let canonical = lookup("duplicate_waste").unwrap();
-    assert_eq!(lookup("dup").unwrap(), canonical);
-    assert_eq!(lookup("duplication").unwrap(), canonical);
+fn given_duplication_aliases_when_looked_up_then_all_match_canonical() -> anyhow::Result<()> {
+    let canonical = required_lookup("duplicate_waste")?;
+    assert_eq!(required_lookup("dup")?, canonical);
+    assert_eq!(required_lookup("duplication")?, canonical);
+    Ok(())
 }
 
 #[test]
-fn given_complexity_histogram_alias_when_looked_up_then_matches_canonical() {
-    let canonical = lookup("complexity_histogram").unwrap();
-    assert_eq!(lookup("histogram").unwrap(), canonical);
+fn given_complexity_histogram_alias_when_looked_up_then_matches_canonical() -> anyhow::Result<()> {
+    let canonical = required_lookup("complexity_histogram")?;
+    assert_eq!(required_lookup("histogram")?, canonical);
+    Ok(())
 }
 
 #[test]
-fn given_duplication_density_alias_when_looked_up_then_matches_canonical() {
-    let canonical = lookup("duplication_density").unwrap();
-    assert_eq!(lookup("dup_density").unwrap(), canonical);
+fn given_duplication_density_alias_when_looked_up_then_matches_canonical() -> anyhow::Result<()> {
+    let canonical = required_lookup("duplication_density")?;
+    assert_eq!(required_lookup("dup_density")?, canonical);
+    Ok(())
 }
 
 // ── Scenario: normalization collapses all separator types ───────────
 
 #[test]
-fn given_three_word_key_with_mixed_seps_when_looked_up_then_all_resolve_identically() {
-    let ref_val = lookup("max_nesting_depth").unwrap();
-    assert_eq!(lookup("max-nesting-depth").unwrap(), ref_val);
-    assert_eq!(lookup("max.nesting.depth").unwrap(), ref_val);
-    assert_eq!(lookup("max nesting depth").unwrap(), ref_val);
-    assert_eq!(lookup("MAX_NESTING_DEPTH").unwrap(), ref_val);
-    assert_eq!(lookup("Max-Nesting-Depth").unwrap(), ref_val);
-    assert_eq!(lookup("Max.Nesting.Depth").unwrap(), ref_val);
+fn given_three_word_key_with_mixed_seps_when_looked_up_then_all_resolve_identically()
+-> anyhow::Result<()> {
+    let ref_val = required_lookup("max_nesting_depth")?;
+    assert_eq!(required_lookup("max-nesting-depth")?, ref_val);
+    assert_eq!(required_lookup("max.nesting.depth")?, ref_val);
+    assert_eq!(required_lookup("max nesting depth")?, ref_val);
+    assert_eq!(required_lookup("MAX_NESTING_DEPTH")?, ref_val);
+    assert_eq!(required_lookup("Max-Nesting-Depth")?, ref_val);
+    assert_eq!(required_lookup("Max.Nesting.Depth")?, ref_val);
+    Ok(())
 }
 
 #[test]
-fn given_two_word_key_with_mixed_seps_when_looked_up_then_all_resolve() {
-    let ref_val = lookup("bus_factor").unwrap();
-    assert_eq!(lookup("bus-factor").unwrap(), ref_val);
-    assert_eq!(lookup("bus.factor").unwrap(), ref_val);
-    assert_eq!(lookup("bus factor").unwrap(), ref_val);
-    assert_eq!(lookup("BUS_FACTOR").unwrap(), ref_val);
+fn given_two_word_key_with_mixed_seps_when_looked_up_then_all_resolve() -> anyhow::Result<()> {
+    let ref_val = required_lookup("bus_factor")?;
+    assert_eq!(required_lookup("bus-factor")?, ref_val);
+    assert_eq!(required_lookup("bus.factor")?, ref_val);
+    assert_eq!(required_lookup("bus factor")?, ref_val);
+    assert_eq!(required_lookup("BUS_FACTOR")?, ref_val);
+    Ok(())
 }
 
 // ── Scenario: subtle key variations that must NOT resolve ───────────
@@ -233,13 +243,17 @@ fn catalog_keys_do_not_contain_consecutive_underscores() {
 }
 
 #[test]
-fn catalog_header_line_is_not_a_key_line() {
+fn catalog_header_line_is_not_a_key_line() -> anyhow::Result<()> {
     let text = catalog();
-    let first = text.lines().next().unwrap();
+    let first = text
+        .lines()
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("expected at least one line"))?;
     assert!(
         !first.starts_with("- "),
         "first line should be a header, not a key"
     );
+    Ok(())
 }
 
 // =============================================================================
@@ -247,12 +261,15 @@ fn catalog_header_line_is_not_a_key_line() {
 // =============================================================================
 
 #[test]
-fn all_summaries_are_non_trivially_long() {
+fn all_summaries_are_non_trivially_long() -> anyhow::Result<()> {
     let cat = catalog();
     for line in cat.lines().skip(1) {
         if let Some(key) = line.strip_prefix("- ") {
-            let text = lookup(key).unwrap();
-            let summary = text.split_once(": ").unwrap().1;
+            let text = required_lookup(key)?;
+            let summary = text
+                .split_once(": ")
+                .ok_or_else(|| anyhow::anyhow!("expected a canonical key and summary"))?
+                .1;
             assert!(
                 summary.len() >= 15,
                 "summary for '{key}' is too short ({} chars): {summary}",
@@ -260,15 +277,19 @@ fn all_summaries_are_non_trivially_long() {
             );
         }
     }
+    Ok(())
 }
 
 #[test]
-fn no_summary_exceeds_200_characters() {
+fn no_summary_exceeds_200_characters() -> anyhow::Result<()> {
     let cat = catalog();
     for line in cat.lines().skip(1) {
         if let Some(key) = line.strip_prefix("- ") {
-            let text = lookup(key).unwrap();
-            let summary = text.split_once(": ").unwrap().1;
+            let text = required_lookup(key)?;
+            let summary = text
+                .split_once(": ")
+                .ok_or_else(|| anyhow::anyhow!("expected a canonical key and summary"))?
+                .1;
             assert!(
                 summary.len() <= 200,
                 "summary for '{key}' exceeds 200 chars ({} chars)",
@@ -276,28 +297,30 @@ fn no_summary_exceeds_200_characters() {
             );
         }
     }
+    Ok(())
 }
 
 #[test]
-fn all_summaries_are_pure_ascii() {
+fn all_summaries_are_pure_ascii() -> anyhow::Result<()> {
     let cat = catalog();
     for line in cat.lines().skip(1) {
         if let Some(key) = line.strip_prefix("- ") {
-            let text = lookup(key).unwrap();
+            let text = required_lookup(key)?;
             assert!(
                 text.is_ascii(),
                 "explanation for '{key}' contains non-ASCII characters"
             );
         }
     }
+    Ok(())
 }
 
 #[test]
-fn all_summaries_are_single_line() {
+fn all_summaries_are_single_line() -> anyhow::Result<()> {
     let cat = catalog();
     for line in cat.lines().skip(1) {
         if let Some(key) = line.strip_prefix("- ") {
-            let text = lookup(key).unwrap();
+            let text = required_lookup(key)?;
             assert!(
                 !text.contains('\n'),
                 "explanation for '{key}' contains newline"
@@ -308,6 +331,7 @@ fn all_summaries_are_single_line() {
             );
         }
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -315,18 +339,22 @@ fn all_summaries_are_single_line() {
 // =============================================================================
 
 #[test]
-fn every_catalog_key_round_trips_through_lookup_back_to_same_key() {
+fn every_catalog_key_round_trips_through_lookup_back_to_same_key() -> anyhow::Result<()> {
     let cat = catalog();
     for line in cat.lines().skip(1) {
         if let Some(key) = line.strip_prefix("- ") {
-            let text = lookup(key).unwrap();
-            let resolved_key = text.split_once(": ").unwrap().0;
+            let text = required_lookup(key)?;
+            let resolved_key = text
+                .split_once(": ")
+                .ok_or_else(|| anyhow::anyhow!("expected a canonical key and summary"))?
+                .0;
             assert_eq!(
                 resolved_key, key,
                 "catalog key '{key}' resolved to different canonical '{resolved_key}'"
             );
         }
     }
+    Ok(())
 }
 
 #[test]
@@ -383,52 +411,56 @@ fn catalog_key_set_matches_lookup_resolvable_canonical_keys() {
 // =============================================================================
 
 #[test]
-fn complexity_family_summaries_mention_complexity() {
+fn complexity_family_summaries_mention_complexity() -> anyhow::Result<()> {
     for key in ["avg_cyclomatic", "max_cyclomatic", "avg_cognitive"] {
-        let text = lookup(key).unwrap().to_lowercase();
+        let text = required_lookup(key)?.to_lowercase();
         assert!(
             text.contains("complex"),
             "'{key}' summary should mention complexity"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn git_family_summaries_mention_relevant_concepts() {
-    let bus = lookup("bus_factor").unwrap().to_lowercase();
+fn git_family_summaries_mention_relevant_concepts() -> anyhow::Result<()> {
+    let bus = required_lookup("bus_factor")?.to_lowercase();
     assert!(bus.contains("author") || bus.contains("ownership"));
 
-    let hot = lookup("hotspots").unwrap().to_lowercase();
+    let hot = required_lookup("hotspots")?.to_lowercase();
     assert!(hot.contains("change") || hot.contains("frequency"));
 
-    let fresh = lookup("freshness").unwrap().to_lowercase();
+    let fresh = required_lookup("freshness")?.to_lowercase();
     assert!(fresh.contains("recen") || fresh.contains("stale"));
+    Ok(())
 }
 
 #[test]
-fn duplication_family_summaries_mention_duplicate_or_redundant() {
+fn duplication_family_summaries_mention_duplicate_or_redundant() -> anyhow::Result<()> {
     for key in ["duplicate_waste", "duplication_density"] {
-        let text = lookup(key).unwrap().to_lowercase();
+        let text = required_lookup(key)?.to_lowercase();
         assert!(
             text.contains("duplicate") || text.contains("redundant"),
             "'{key}' summary should mention duplication"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn size_metric_summaries_mention_relevant_terms() {
-    let gini = lookup("gini").unwrap().to_lowercase();
+fn size_metric_summaries_mention_relevant_terms() -> anyhow::Result<()> {
+    let gini = required_lookup("gini")?.to_lowercase();
     assert!(
         gini.contains("inequality") || gini.contains("concentration") || gini.contains("file"),
         "gini summary should mention inequality or files"
     );
 
-    let verb = lookup("verbosity").unwrap().to_lowercase();
+    let verb = required_lookup("verbosity")?.to_lowercase();
     assert!(
         verb.contains("byte") || verb.contains("line"),
         "verbosity summary should mention bytes or lines"
     );
+    Ok(())
 }
 
 // =============================================================================
@@ -534,7 +566,7 @@ proptest! {
     #[test]
     fn lookup_result_canonical_key_has_no_spaces(key in "[a-z_ .\\-]{1,30}") {
         if let Some(text) = lookup(&key) {
-            let canonical = text.split_once(": ").unwrap().0;
+            let (canonical, _) = text.split_once(": ").ok_or_else(|| TestCaseError::fail(format!("missing key separator in {text:?}")))?;
             prop_assert!(!canonical.contains(' '), "canonical key should not contain spaces: '{canonical}'");
             prop_assert!(!canonical.contains('-'), "canonical key should not contain hyphens: '{canonical}'");
             prop_assert!(!canonical.contains('.'), "canonical key should not contain dots: '{canonical}'");
@@ -555,7 +587,7 @@ fn given_max_cyclomatic_has_no_aliases_when_looked_up_then_only_canonical_works(
 }
 
 #[test]
-fn given_every_alias_when_looked_up_then_output_starts_with_its_canonical() {
+fn given_every_alias_when_looked_up_then_output_starts_with_its_canonical() -> anyhow::Result<()> {
     let alias_to_canonical = [
         ("documentation_density", "doc_density"),
         ("docs", "doc_density"),
@@ -594,12 +626,13 @@ fn given_every_alias_when_looked_up_then_output_starts_with_its_canonical() {
         ("context_fit", "context_window_fit"),
     ];
     for (alias, canonical) in alias_to_canonical {
-        let text = lookup(alias).unwrap_or_else(|| panic!("alias '{alias}' should resolve"));
+        let text = required_lookup(alias)?;
         assert!(
             text.starts_with(&format!("{canonical}:")),
             "alias '{alias}' should resolve to canonical '{canonical}', got: {text}"
         );
     }
+    Ok(())
 }
 
 #[test]

@@ -8,6 +8,7 @@
 
 mod common;
 
+use anyhow::Context;
 use assert_cmd::Command;
 use predicates::prelude::*;
 
@@ -268,21 +269,20 @@ fn root_help_mentions_subcommands() {
 // ===========================================================================
 
 #[test]
-fn version_flag_contains_tokmd_and_semver() {
-    let output = tokmd_cmd()
-        .arg("--version")
-        .output()
-        .expect("failed to run");
+fn version_flag_contains_tokmd_and_semver() -> anyhow::Result<()> {
+    let output = tokmd_cmd().arg("--version").output().context("run tokmd")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(stdout.contains("tokmd"), "should contain 'tokmd'");
     // Semver pattern: at least X.Y.Z
-    let re = regex::Regex::new(r"\d+\.\d+\.\d+").unwrap();
+    let re = regex::Regex::new(r"\d+\.\d+\.\d+")?;
     assert!(
         re.is_match(&stdout),
         "version output should contain semver: {stdout}"
     );
+
+    Ok(())
 }
 
 // ===========================================================================

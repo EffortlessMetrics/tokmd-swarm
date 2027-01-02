@@ -761,6 +761,1042 @@ fn affected_git_patch_sources_run_the_git_unit_suite() -> Result<()> {
 }
 
 #[test]
+fn format_receipt_changes_run_their_complete_test_targets() -> Result<()> {
+    for path in [
+        "crates/tokmd-format/tests/format_contract_w64.rs",
+        "crates/tokmd-format/tests/format_depth_w58.rs",
+        "crates/tokmd-format/tests/format_roundtrip_w52.rs",
+        "crates/tokmd-format/tests/format_snapshot_w58.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_table_tests",
+            "cargo test --locked -p tokmd-format --all-features --test format_contract_w64 --test format_depth_w58 --test format_roundtrip_w52 --test format_snapshot_w58 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-format/tests/fuzz_w73.rs",
+        "crates/tokmd-format/tests/mutation_coverage_w50.rs",
+        "crates/tokmd-format/tests/schema_output_w53.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_record_tests",
+            "cargo test --locked -p tokmd-format --all-features --test fuzz_w73 --test mutation_coverage_w50 --test schema_output_w53 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-format/tests/snapshot_deep.rs",
+        "crates/tokmd-format/tests/snapshot_format_w50.rs",
+        "crates/tokmd-format/tests/snapshot_w40.rs",
+        "crates/tokmd-format/tests/snapshot_w70.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_snapshot_tests",
+            "cargo test --locked -p tokmd-format --all-features --test snapshot_deep --test snapshot_format_w50 --test snapshot_w40 --test snapshot_w70 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn format_unit_and_analysis_changes_cover_both_fun_configurations() -> Result<()> {
+    for path in [
+        "crates/tokmd-format/src/analysis/html/mod.rs",
+        "crates/tokmd-format/src/analysis/tests.rs",
+        "crates/tokmd-format/src/summary.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_unit_tests",
+            "cargo test --locked -p tokmd-format --all-features --lib --verbose",
+        )?;
+    }
+    require_proof_once(
+        &["crates/tokmd-format/src/analysis/tests.rs"],
+        "format_disabled_renderers",
+        "cargo test --locked -p tokmd-format --no-default-features --lib no_fun --verbose",
+    )?;
+    for path in [
+        "crates/tokmd-format/tests/analysis_format.rs",
+        "crates/tokmd-format/tests/analysis_format/render_fun.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_analysis_fun_tests",
+            "cargo test --locked -p tokmd-format --features fun --test analysis_format render_fun:: --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn format_rendering_and_export_changes_run_each_integration_target() -> Result<()> {
+    for path in [
+        "crates/tokmd-format/tests/bdd.rs",
+        "crates/tokmd-format/tests/bdd_rendering.rs",
+        "crates/tokmd-format/tests/deep_w38.rs",
+        "crates/tokmd-format/tests/deep_w67.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_rendering_tests",
+            "cargo test --locked -p tokmd-format --all-features --test bdd --test bdd_rendering --test deep_w38 --test deep_w67 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-format/tests/determinism_w40.rs",
+        "crates/tokmd-format/tests/determinism_w42.rs",
+        "crates/tokmd-format/tests/determinism_w66.rs",
+        "crates/tokmd-format/tests/feature_stability_w53.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_stability_tests",
+            "cargo test --locked -p tokmd-format --all-features --test determinism_w40 --test determinism_w42 --test determinism_w66 --test feature_stability_w53 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-format/tests/diff_deep.rs",
+        "crates/tokmd-format/tests/edge_w76.rs",
+        "crates/tokmd-format/tests/error_cases.rs",
+        "crates/tokmd-format/tests/export_deep.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_export_tests",
+            "cargo test --locked -p tokmd-format --all-features --test diff_deep --test edge_w76 --test error_cases --test export_deep --verbose",
+        )?;
+    }
+    require_proof_once(
+        &["crates/tokmd-format/tests/feature_stability_w53.rs"],
+        "format_without_optional_features",
+        "cargo test --locked -p tokmd-format --no-default-features --test feature_stability_w53 --verbose",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn cli_receipt_changes_select_their_own_test_targets() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/cli_comprehensive.rs",
+        "crates/tokmd/tests/cli_e2e_w42.rs",
+        "crates/tokmd/tests/cli_e2e_w58.rs",
+        "crates/tokmd/tests/cli_e2e_w69.rs",
+        "crates/tokmd/tests/cli_pipeline_e2e_w54.rs",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/inventory.rs",
+        "crates/tokmd/tests/support/lang_exclusion.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_inventory_reports",
+            "cargo test --locked -p tokmd --all-features --test cli_comprehensive --test cli_e2e_w42 --test cli_e2e_w58 --test cli_e2e_w69 --test cli_pipeline_e2e_w54 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/cli_determinism_e2e_w54.rs",
+        "crates/tokmd/tests/cli_e2e_w65.rs",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/inventory.rs",
+        "crates/tokmd/tests/support/lang_exclusion.rs",
+        "crates/tokmd/tests/support/row_totals.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_inventory_ordering",
+            "cargo test --locked -p tokmd --all-features --test cli_determinism_e2e_w54 --test cli_e2e_w65 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/cli_output_formats.rs",
+        "crates/tokmd/tests/cli_output_formats_w66.rs",
+        "crates/tokmd/tests/cli_scan_options_w66.rs",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/inventory.rs",
+        "crates/tokmd/tests/support/lang_exclusion.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_inventory_formats",
+            "cargo test --locked -p tokmd --all-features --test cli_output_formats --test cli_output_formats_w66 --test cli_scan_options_w66 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/cli_error_paths_w51.rs",
+        "crates/tokmd/tests/cli_errors_w66.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_error_cases",
+            "cargo test --locked -p tokmd --all-features --test cli_error_paths_w51 --test cli_errors_w66 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn cli_fixture_changes_select_shared_consumers_and_disabled_features() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/inventory.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_shared_export_inputs",
+            "cargo test --locked -p tokmd --all-features --test cli_e2e --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_shared_data_inputs",
+            "cargo test --locked -p tokmd --all-features --test cli_badge_e2e --test cli_error_help_w73 --test cli_init_e2e --test cli_snapshot_golden --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/cli_init_e2e.rs",
+        "crates/tokmd/tests/cli_output_formats.rs",
+        "crates/tokmd/tests/cli_scan_options_w66.rs",
+        "crates/tokmd/tests/cli_snapshot_golden.rs",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/inventory.rs",
+        "crates/tokmd/tests/support/lang_exclusion.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/snapshots/cli_snapshot_golden__help.snap",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_without_defaults",
+            "cargo test --locked -p tokmd --no-default-features --test cli_init_e2e --test cli_output_formats --test cli_scan_options_w66 --test cli_snapshot_golden --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn cli_diff_and_report_changes_select_their_consumers() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/baseline_integration.rs",
+        "crates/tokmd/tests/baseline_w71.rs",
+        "crates/tokmd/tests/bdd_lang_scenarios_w50.rs",
+        "crates/tokmd/tests/bdd_module_scenarios_w50.rs",
+        "crates/tokmd/tests/json_output.rs",
+        "crates/tokmd/tests/markdown_output.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_baseline_and_reports",
+            "cargo test --locked -p tokmd --all-features --test baseline_integration --test baseline_w71 --test bdd_lang_scenarios_w50 --test bdd_module_scenarios_w50 --test json_output --test markdown_output --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/bdd_diff_scenarios_w50.rs",
+        "crates/tokmd/tests/bdd_scenarios_w71.rs",
+        "crates/tokmd/tests/bdd_scenarios_w75.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_scenario_receipts",
+            "cargo test --locked -p tokmd --all-features --test bdd_diff_scenarios_w50 --test bdd_scenarios_w71 --test bdd_scenarios_w75 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/bdd_export_scenarios_w50.rs",
+        "crates/tokmd/tests/deep_cli_formats_w49.rs",
+        "crates/tokmd/tests/regression_suite_w52.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_export_receipts",
+            "cargo test --locked -p tokmd --all-features --test bdd_export_scenarios_w50 --test deep_cli_formats_w49 --test regression_suite_w52 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_shared_receipt_commands",
+            "cargo test --locked -p tokmd --all-features --test deep_cli_complex_w48 --test run_diff --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn cli_stability_and_table_changes_select_their_consumers() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/determinism_hardening.rs",
+        "crates/tokmd/tests/determinism_w40.rs",
+        "crates/tokmd/tests/determinism_w70.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/inventory.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "crates/tokmd/tests/support/stability.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_determinism_receipts",
+            "cargo test --locked -p tokmd --all-features --test determinism_hardening --test determinism_w40 --test determinism_w70 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/inventory.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/stability.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_determinism_inputs",
+            "cargo test --locked -p tokmd --all-features --test determinism_regression --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/diff_deep_w77.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_live_diff",
+            "cargo test --locked -p tokmd --all-features --test diff_deep_w77 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/diff_w71.rs",
+        "crates/tokmd/tests/common/mod.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_file_diff",
+            "cargo test --locked -p tokmd --all-features --test diff_w71 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/output_formats_w76.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_output_tables",
+            "cargo test --locked -p tokmd --all-features --test output_formats_w76 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn cli_receipt_inputs_keep_independent_targets_without_defaults() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/bdd_export_scenarios_w50.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_export_without_defaults",
+            "cargo test --locked -p tokmd --no-default-features --test bdd_export_scenarios_w50 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/bdd_lang_scenarios_w50.rs",
+        "crates/tokmd/tests/bdd_module_scenarios_w50.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_reports_without_defaults",
+            "cargo test --locked -p tokmd --no-default-features --test bdd_lang_scenarios_w50 --test bdd_module_scenarios_w50 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/determinism_hardening.rs",
+        "crates/tokmd/tests/determinism_w40.rs",
+        "crates/tokmd/tests/determinism_w70.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/inventory.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "crates/tokmd/tests/support/stability.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_determinism_without_defaults",
+            "cargo test --locked -p tokmd --no-default-features --test determinism_hardening --test determinism_w40 --test determinism_w70 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn cli_command_and_handoff_inputs_select_receivers() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_cockpit_and_tools_inputs",
+            "cargo test --locked -p tokmd --all-features --test cockpit_cli_w71 --test cockpit_cli_w75 --test tools_integration --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_review_packet_inputs",
+            "cargo test --locked -p tokmd --all-features --test cockpit_integration --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/bundle_checks.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "crates/tokmd/tests/support/selection.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_context_command_inputs",
+            "cargo test --locked -p tokmd --all-features --test context_cli_w73 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/bundle_checks.rs",
+        "crates/tokmd/tests/support/handoff_map.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "crates/tokmd/tests/support/selection.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_handoff_bundle_inputs",
+            "cargo test --locked -p tokmd --all-features --test context_handoff_deep --test handoff_integration --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "crates/tokmd/tests/support/selection.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_context_selection_inputs",
+            "cargo test --locked -p tokmd --all-features --test context_w71 --test deep_context_handoff_w51 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn cli_packet_and_sensor_inputs_select_receivers() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_run_receipt_inputs",
+            "cargo test --locked -p tokmd --all-features --test deep_run_cockpit_w52 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/schemas/evidence-packet.schema.json",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_evidence_index_inputs",
+            "cargo test --locked -p tokmd --all-features --test evidence_packet_integration --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/schemas/tokmd-packets.schema.json",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "fixtures/tokmd-packets/minimal/cards.json",
+        "fixtures/tokmd-packets/minimal/manual-candidates.json",
+        "fixtures/tokmd-packets/minimal/tokmd-packets.json",
+        "fixtures/tokmd-packets/sibling-derived/cards.json",
+        "fixtures/tokmd-packets/sibling-derived/manual-candidates.json",
+        "fixtures/tokmd-packets/sibling-derived/tokmd-packets.json",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_render_packet_inputs",
+            "cargo test --locked -p tokmd --all-features --test render_packets_integration --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/sensor_bundle.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_sensor_receipt_inputs",
+            "cargo test --locked -p tokmd --all-features --test sensor_cli_w71 --test sensor_integration --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn cli_receiver_inputs_retain_reduced_feature_contracts() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/context_cli_w73.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/bundle_checks.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "crates/tokmd/tests/support/selection.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_context_without_defaults",
+            "cargo test --locked -p tokmd --no-default-features --test context_cli_w73 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/context_w71.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "crates/tokmd/tests/support/selection.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_context_ranking_without_defaults",
+            "cargo test --locked -p tokmd --no-default-features --test context_w71 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/schemas/evidence-packet.schema.json",
+        "crates/tokmd/tests/evidence_packet_integration.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_evidence_without_git",
+            "cargo test --locked -p tokmd --no-default-features --test evidence_packet_integration --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/schemas/tokmd-packets.schema.json",
+        "crates/tokmd/tests/render_packets_integration.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "fixtures/tokmd-packets/minimal/tokmd-packets.json",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_render_without_analysis",
+            "cargo test --locked -p tokmd --no-default-features --test render_packets_integration --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "crates/tokmd/tests/tools_integration.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_tools_without_defaults",
+            "cargo test --locked -p tokmd --no-default-features --test tools_integration --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/deep_run_cockpit_w52.rs",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_run_without_git",
+            "cargo test --locked -p tokmd --no-default-features --features analysis --test deep_run_cockpit_w52 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+// A single Git fixture covers every scope. Compare the actual file sets, since
+// checking only the union of commands can hide a broken individual route.
+#[test]
+fn cli_integration_inputs_select_their_suites_and_features() -> Result<()> {
+    struct Route {
+        name: &'static str,
+        paths: &'static [&'static str],
+        commands: &'static [&'static str],
+    }
+    let routes = [
+        Route {
+            name: "cli_dependency_boundaries",
+            paths: &["crates/tokmd/tests/boundary_verification.rs"],
+            commands: &[
+                "cargo test --locked -p tokmd --all-features --test boundary_verification --verbose",
+            ],
+        },
+        Route {
+            name: "cli_init_and_integration_inputs",
+            paths: &[
+                "crates/tokmd/tests/common/mod.rs",
+                "crates/tokmd/tests/data/mixed.md",
+                "crates/tokmd/tests/data/src/main.rs",
+            ],
+            commands: &[
+                "cargo test --locked -p tokmd --all-features --test cross_crate_integration_w50 --test init_cli_w76 --verbose",
+            ],
+        },
+        Route {
+            name: "cli_cross_crate_reports",
+            paths: &[
+                "crates/tokmd/tests/common/mod.rs",
+                "crates/tokmd/tests/cross_crate_w58.rs",
+                "crates/tokmd/tests/cross_crate_w66.rs",
+            ],
+            commands: &[
+                "cargo test --locked -p tokmd --all-features --test cross_crate_w58 --test cross_crate_w66 --verbose",
+                "cargo test --locked -p tokmd --no-default-features --test cross_crate_w58 --test cross_crate_w66 --verbose",
+            ],
+        },
+        Route {
+            name: "cli_export_feature_inputs",
+            paths: &[
+                "crates/tokmd/tests/common/mod.rs",
+                "crates/tokmd/tests/cyclonedx_integration.rs",
+                "crates/tokmd/tests/data/mixed.md",
+                "crates/tokmd/tests/data/src/main.rs",
+                "crates/tokmd/tests/feature_gate_cli_w53.rs",
+                "crates/tokmd/tests/support/fixture_export.rs",
+                "crates/tokmd/tests/support/no-overrides.toml",
+                "crates/tokmd/tests/support/receipt_cmd.rs",
+                "crates/tokmd/tests/support/scoped.rs",
+            ],
+            commands: &[
+                "cargo test --locked -p tokmd --all-features --test cyclonedx_integration --test feature_gate_cli_w53 --verbose",
+            ],
+        },
+        Route {
+            name: "cli_doc_recipes",
+            paths: &[
+                "crates/tokmd/tests/data/mixed.md",
+                "crates/tokmd/tests/data/src/main.rs",
+                "crates/tokmd/tests/support/no-overrides.toml",
+                "crates/tokmd/tests/support/receipt_cmd.rs",
+                "crates/tokmd/tests/support/scoped.rs",
+            ],
+            commands: &["cargo test --locked -p tokmd --all-features --test docs --verbose"],
+        },
+        Route {
+            name: "cli_errors_and_help",
+            paths: &[
+                "crates/tokmd/tests/common/mod.rs",
+                "crates/tokmd/tests/data/mixed.md",
+                "crates/tokmd/tests/data/src/main.rs",
+                "crates/tokmd/tests/docs_sync_w72.rs",
+                "crates/tokmd/tests/error_handling.rs",
+                "crates/tokmd/tests/error_handling_w70.rs",
+                "crates/tokmd/tests/feature_gates_w71.rs",
+                "crates/tokmd/tests/support/no-overrides.toml",
+                "crates/tokmd/tests/support/receipt_cmd.rs",
+                "crates/tokmd/tests/support/scoped.rs",
+            ],
+            commands: &[
+                "cargo test --locked -p tokmd --all-features --test docs_sync_w72 --test error_handling --test error_handling_w70 --test feature_gates_w71 --verbose",
+                "cargo test --locked -p tokmd --no-default-features --features analysis --test docs_sync_w72 --test error_handling --test error_handling_w70 --test feature_gates_w71 --verbose",
+            ],
+        },
+        Route {
+            name: "cli_extended_inventory",
+            paths: &[
+                "crates/tokmd/tests/common/mod.rs",
+                "crates/tokmd/tests/data/mixed.md",
+                "crates/tokmd/tests/data/src/main.rs",
+                "crates/tokmd/tests/e2e_extended.rs",
+                "crates/tokmd/tests/support/export_jsonl.rs",
+                "crates/tokmd/tests/support/fixture_export.rs",
+                "crates/tokmd/tests/support/inventory.rs",
+                "crates/tokmd/tests/support/no-overrides.toml",
+                "crates/tokmd/tests/support/receipt_cmd.rs",
+                "crates/tokmd/tests/support/row_totals.rs",
+                "crates/tokmd/tests/support/scoped.rs",
+                "crates/tokmd/tests/support/stability.rs",
+            ],
+            commands: &[
+                "cargo test --locked -p tokmd --all-features --test e2e_extended --verbose",
+                "cargo test --locked -p tokmd --no-default-features --features analysis --test e2e_extended --verbose",
+            ],
+        },
+        Route {
+            name: "cli_golden_receipts",
+            paths: &[
+                "crates/tokmd/tests/data/mixed.md",
+                "crates/tokmd/tests/data/src/main.rs",
+                "crates/tokmd/tests/snapshots/integration__golden_export_jsonl.snap",
+                "crates/tokmd/tests/snapshots/integration__golden_export_redacted.snap",
+                "crates/tokmd/tests/snapshots/integration__golden_lang_json.snap",
+                "crates/tokmd/tests/support/no-overrides.toml",
+                "crates/tokmd/tests/support/receipt_cmd.rs",
+            ],
+            commands: &["cargo test --locked -p tokmd --all-features --test integration --verbose"],
+        },
+        Route {
+            name: "cli_integration_w40_inputs",
+            paths: &[
+                "crates/tokmd/tests/support/export_jsonl.rs",
+                "crates/tokmd/tests/support/fixture_export.rs",
+                "crates/tokmd/tests/support/no-overrides.toml",
+                "crates/tokmd/tests/support/receipt_cmd.rs",
+                "crates/tokmd/tests/support/scoped.rs",
+            ],
+            commands: &[
+                "cargo test --locked -p tokmd --all-features --test integration_w40 --verbose",
+            ],
+        },
+        Route {
+            name: "cli_integration_w70_inputs",
+            paths: &[
+                "crates/tokmd/tests/common/mod.rs",
+                "crates/tokmd/tests/integration_w70.rs",
+                "crates/tokmd/tests/support/export_jsonl.rs",
+                "crates/tokmd/tests/support/fixture_export.rs",
+                "crates/tokmd/tests/support/inventory.rs",
+                "crates/tokmd/tests/support/lang_exclusion.rs",
+                "crates/tokmd/tests/support/no-overrides.toml",
+                "crates/tokmd/tests/support/receipt_cmd.rs",
+                "crates/tokmd/tests/support/row_totals.rs",
+                "crates/tokmd/tests/support/scoped.rs",
+                "crates/tokmd/tests/support/stability.rs",
+            ],
+            commands: &[
+                "cargo test --locked -p tokmd --all-features --test integration_w70 --verbose",
+                "cargo test --locked -p tokmd --no-default-features --features analysis --test integration_w70 --verbose",
+            ],
+        },
+        Route {
+            name: "cli_schema_fixture",
+            paths: &[
+                "crates/tokmd/tests/common/mod.rs",
+                "crates/tokmd/tests/data/mixed.md",
+                "crates/tokmd/tests/data/src/main.rs",
+                "crates/tokmd/tests/support/no-overrides.toml",
+                "crates/tokmd/tests/support/receipt_cmd.rs",
+                "crates/tokmd/tests/support/scoped.rs",
+            ],
+            commands: &["cargo test --locked -p tokmd --all-features --test schema_sync --verbose"],
+        },
+        Route {
+            name: "cli_smoke_inputs",
+            paths: &[
+                "crates/tokmd/tests/common/mod.rs",
+                "crates/tokmd/tests/data/mixed.md",
+                "crates/tokmd/tests/data/src/main.rs",
+                "crates/tokmd/tests/smoke_e2e.rs",
+                "crates/tokmd/tests/support/lang_exclusion.rs",
+                "crates/tokmd/tests/support/no-overrides.toml",
+                "crates/tokmd/tests/support/receipt_cmd.rs",
+                "crates/tokmd/tests/support/row_totals.rs",
+                "crates/tokmd/tests/support/scoped.rs",
+            ],
+            commands: &[
+                "cargo test --locked -p tokmd --all-features --test smoke_e2e --verbose",
+                "cargo test --locked -p tokmd --no-default-features --features analysis --test smoke_e2e --verbose",
+            ],
+        },
+        Route {
+            name: "cli_schema_and_boundaries_without_defaults",
+            paths: &[
+                "crates/tokmd/tests/boundary_verification.rs",
+                "crates/tokmd/tests/schema_doc_sync.rs",
+            ],
+            commands: &[
+                "cargo test --locked -p tokmd --no-default-features --test boundary_verification --test schema_doc_sync --verbose",
+            ],
+        },
+        Route {
+            name: "cli_init_and_integration_without_defaults",
+            paths: &[
+                "crates/tokmd/tests/common/mod.rs",
+                "crates/tokmd/tests/cross_crate_integration_w50.rs",
+                "crates/tokmd/tests/data/mixed.md",
+                "crates/tokmd/tests/data/src/main.rs",
+                "crates/tokmd/tests/init_cli_w76.rs",
+            ],
+            commands: &[
+                "cargo test --locked -p tokmd --no-default-features --test cross_crate_integration_w50 --test init_cli_w76 --verbose",
+            ],
+        },
+        Route {
+            name: "cli_cyclonedx_without_defaults",
+            paths: &[
+                "crates/tokmd/tests/common/mod.rs",
+                "crates/tokmd/tests/cyclonedx_integration.rs",
+                "crates/tokmd/tests/data/mixed.md",
+                "crates/tokmd/tests/data/src/main.rs",
+                "crates/tokmd/tests/support/fixture_export.rs",
+                "crates/tokmd/tests/support/no-overrides.toml",
+                "crates/tokmd/tests/support/receipt_cmd.rs",
+                "crates/tokmd/tests/support/scoped.rs",
+            ],
+            commands: &[
+                "cargo test --locked -p tokmd --no-default-features --test cyclonedx_integration --verbose",
+            ],
+        },
+        Route {
+            name: "cli_schema_sync_without_defaults",
+            paths: &[
+                "crates/tokmd/schemas/schema.json",
+                "crates/tokmd/tests/common/mod.rs",
+                "crates/tokmd/tests/data/mixed.md",
+                "crates/tokmd/tests/data/src/main.rs",
+                "crates/tokmd/tests/schema_sync.rs",
+                "crates/tokmd/tests/support/no-overrides.toml",
+                "crates/tokmd/tests/support/receipt_cmd.rs",
+                "crates/tokmd/tests/support/scoped.rs",
+            ],
+            commands: &[
+                "cargo test --locked -p tokmd --no-default-features --test schema_sync --verbose",
+            ],
+        },
+        Route {
+            name: "cli_doc_recipes_without_git",
+            paths: &[
+                "crates/tokmd/tests/common/mod.rs",
+                "crates/tokmd/tests/data/mixed.md",
+                "crates/tokmd/tests/data/src/main.rs",
+                "crates/tokmd/tests/docs.rs",
+                "crates/tokmd/tests/support/no-overrides.toml",
+            ],
+            commands: &[
+                "cargo test --locked -p tokmd --no-default-features --features analysis --test docs --verbose",
+            ],
+        },
+        Route {
+            name: "cli_feature_contracts_without_git",
+            paths: &[
+                "crates/tokmd/tests/common/mod.rs",
+                "crates/tokmd/tests/data/mixed.md",
+                "crates/tokmd/tests/data/src/main.rs",
+                "crates/tokmd/tests/feature_gate_cli_w53.rs",
+                "crates/tokmd/tests/support/fixture_export.rs",
+                "crates/tokmd/tests/support/no-overrides.toml",
+                "crates/tokmd/tests/support/receipt_cmd.rs",
+                "crates/tokmd/tests/support/scoped.rs",
+            ],
+            commands: &[
+                "cargo test --locked -p tokmd --no-default-features --features analysis --test feature_gate_cli_w53 --verbose",
+            ],
+        },
+        Route {
+            name: "cli_gate_without_git",
+            paths: &["crates/tokmd/tests/gate_integration.rs"],
+            commands: &[
+                "cargo test --locked -p tokmd --no-default-features --features analysis --test gate_integration --verbose",
+            ],
+        },
+        Route {
+            name: "cli_golden_receipts_without_git",
+            paths: &[
+                "crates/tokmd/tests/common/mod.rs",
+                "crates/tokmd/tests/data/mixed.md",
+                "crates/tokmd/tests/data/src/main.rs",
+                "crates/tokmd/tests/integration.rs",
+                "crates/tokmd/tests/snapshots/integration__golden_export_jsonl.snap",
+                "crates/tokmd/tests/snapshots/integration__golden_export_redacted.snap",
+                "crates/tokmd/tests/snapshots/integration__golden_lang_json.snap",
+                "crates/tokmd/tests/snapshots/integration__golden_module_json.snap",
+                "crates/tokmd/tests/support/no-overrides.toml",
+                "crates/tokmd/tests/support/receipt_cmd.rs",
+                "crates/tokmd/tests/support/scoped.rs",
+            ],
+            commands: &[
+                "cargo test --locked -p tokmd --no-default-features --features analysis --test integration --verbose",
+            ],
+        },
+        Route {
+            name: "cli_integration_w40_without_git",
+            paths: &[
+                "crates/tokmd/tests/common/mod.rs",
+                "crates/tokmd/tests/data/mixed.md",
+                "crates/tokmd/tests/data/src/main.rs",
+                "crates/tokmd/tests/integration_w40.rs",
+                "crates/tokmd/tests/support/export_jsonl.rs",
+                "crates/tokmd/tests/support/fixture_export.rs",
+                "crates/tokmd/tests/support/no-overrides.toml",
+                "crates/tokmd/tests/support/receipt_cmd.rs",
+                "crates/tokmd/tests/support/scoped.rs",
+            ],
+            commands: &[
+                "cargo test --locked -p tokmd --no-default-features --features analysis --test integration_w40 --verbose",
+            ],
+        },
+    ];
+    let mut paths: Vec<_> = routes
+        .iter()
+        .flat_map(|route| route.paths.iter().copied())
+        .collect();
+    paths.sort_unstable();
+    paths.dedup();
+    let report = affected_fixture(&paths, &workspace_root()?.join("ci/proof.toml"))?;
+    ensure!(array_len(&report, "unknown_files")? == 0);
+    for route in routes {
+        let selected = scope(&report, route.name)?;
+        ensure!(
+            selected.get("matched_files") == Some(&serde_json::json!(route.paths)),
+            "wrong integration inputs for {}: {selected}",
+            route.name
+        );
+        let commands = selected
+            .get("proof")
+            .and_then(serde_json::Value::as_array)
+            .context("integration proof commands")?;
+        for &command in route.commands {
+            ensure!(
+                commands
+                    .iter()
+                    .filter(|value| value.as_str() == Some(command))
+                    .count()
+                    == 1,
+                "{} must select {command} once",
+                route.name
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn format_fun_changes_keep_the_feature_enabled_glob() -> Result<()> {
+    for path in [
+        "crates/tokmd-format/tests/common/midi_events.rs",
+        "crates/tokmd-format/tests/fun_midi_edge_w59.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_fun_outputs",
+            "cargo test --locked -p tokmd-format --features fun --test fun_* --verbose",
+        )?;
+        let report = affected_fixture(&[path], &workspace_root()?.join("ci/proof.toml"))?;
+        let scopes = report
+            .get("scopes")
+            .and_then(serde_json::Value::as_array)
+            .context("missing proof scopes")?;
+        for scope in scopes {
+            let name = scope
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .context("missing scope name")?;
+            ensure!(
+                !matches!(
+                    name,
+                    "format_table_tests" | "format_snapshot_tests" | "format_record_tests"
+                ),
+                "fun input should not select {name}"
+            );
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
 fn affected_cyclonedx_snapshots_run_their_format_tests() -> Result<()> {
     require_proof_once(
         &[
@@ -943,6 +1979,91 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
         "proof_control_plane",
         "cargo test --locked -p xtask --test affected_w91 --test ci_actuals_w96 --test cli_recovery_routing_w905 --test proof_plan_w92 --test proof_policy_w90 --verbose",
     )?;
+    Ok(())
+}
+
+#[test]
+fn analysis_report_inputs_run_full_suites_and_disabled_features() -> Result<()> {
+    let paths = [
+        "crates/tokmd-analysis/tests/capability_reporting_w53.rs",
+        "crates/tokmd-analysis/tests/determinism.rs",
+        "crates/tokmd-analysis/tests/enricher_pipeline.rs",
+        "crates/tokmd-analysis/tests/orchestration.rs",
+        "crates/tokmd-analysis/tests/synthetic_private_key_security_pipeline.rs",
+    ];
+    let command = "cargo test --locked -p tokmd-analysis --all-features --test capability_reporting_w53 --test determinism --test enricher_pipeline --test orchestration --test synthetic_private_key_security_pipeline --verbose";
+    for path in paths {
+        require_proof_once(&[path], "analysis_report_contracts", command)?;
+    }
+    require_proof_once(&paths, "analysis_report_contracts", command)?;
+    require_proof_once(
+        &["crates/tokmd-analysis/tests/feature_matrix.rs"],
+        "analysis_disabled_features",
+        "cargo test --locked -p tokmd-analysis --no-default-features --test feature_matrix --verbose",
+    )
+}
+
+#[test]
+fn cli_unit_inputs_run_the_full_library() -> Result<()> {
+    let paths = [
+        "crates/tokmd/src/cli/parser.rs",
+        "crates/tokmd/src/cli/parser/analysis.rs",
+        "crates/tokmd/src/cli/parser/commands.rs",
+        "crates/tokmd/src/cli/parser/diff.rs",
+        "crates/tokmd/src/cli/parser/evidence_packet.rs",
+        "crates/tokmd/src/cli/parser/packet.rs",
+        "crates/tokmd/src/cli/parser/render.rs",
+        "crates/tokmd/src/cli/parser/syntax.rs",
+        "crates/tokmd/src/commands/check_ignore.rs",
+        "crates/tokmd/src/commands/gate/policy.rs",
+        "crates/tokmd/src/commands/render.rs",
+        "crates/tokmd/src/commands/sensor/findings.rs",
+        "crates/tokmd/src/commands/sensor/gates.rs",
+        "crates/tokmd/src/interactive/wizard.rs",
+    ];
+    let command = "cargo test --locked -p tokmd --all-features --lib --verbose";
+    for path in paths {
+        require_proof_once(&[path], "cli_unit_contracts", command)?;
+    }
+    require_proof_once(&paths, "cli_unit_contracts", command)?;
+
+    // Keep one coverage job and one mutation command per input in the existing scope.
+    let report = affected_fixture(&paths, &workspace_root()?.join("ci/proof.toml"))?;
+    for (owner, enabled) in [("tokmd_cli", true), ("cli_unit_contracts", false)] {
+        let selected = scope(&report, owner)?;
+        ensure!(array_len(selected, "matched_files")? == paths.len());
+        ensure!(selected.get("packages") == Some(&serde_json::json!(["tokmd"])));
+        for flag in ["coverage", "mutation"] {
+            ensure!(
+                selected.get(flag).and_then(serde_json::Value::as_bool) == Some(enabled),
+                "{owner} must set {flag} to {enabled} for CLI unit inputs"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn analysis_file_scopes_run_the_library_with_walk() -> Result<()> {
+    let paths = ["crates/tokmd-analysis/src/analysis/files.rs"];
+    require_proof_once(
+        &paths,
+        "analysis_file_scopes",
+        "cargo test --locked -p tokmd-analysis --all-features --lib analysis::files:: --verbose",
+    )?;
+    let report = affected_fixture(&paths, &workspace_root()?.join("ci/proof.toml"))?;
+    for (name, measured) in [
+        ("analysis_orchestration", true),
+        ("analysis_file_scopes", false),
+    ] {
+        let selected = scope(&report, name)?;
+        for flag in ["coverage", "mutation"] {
+            ensure!(
+                selected.get(flag).and_then(serde_json::Value::as_bool) == Some(measured),
+                "{name} must set {flag} to {measured} for file inventory"
+            );
+        }
+    }
     Ok(())
 }
 
@@ -1677,6 +2798,405 @@ fn runner_scratch_modules_select_their_exact_unit_suites() -> Result<()> {
         "trim_target_unit_tests",
         "cargo test --locked -p xtask --bin xtask tasks::trim_target::tests --verbose",
     )?;
+    Ok(())
+}
+
+#[test]
+fn scan_changes_select_complete_unit_and_integration_targets() -> Result<()> {
+    require_proof_once(
+        &["crates/tokmd-scan/tests/support/inventory.rs"],
+        "scan_inventory_fixtures",
+        "cargo test --locked -p tokmd-scan --all-features --test scan_contract_w64 --test walk_contract_w64 --test walk_deep --test walk_deep_w38 --test walk_deep_w48 --test walk_deep_w69 --test walk_depth_w63 --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-scan/src/ignore_patterns.rs",
+            "crates/tokmd-scan/src/lib.rs",
+            "crates/tokmd-scan/src/path/bounded_path.rs",
+            "crates/tokmd-scan/src/path/mod.rs",
+            "crates/tokmd-scan/src/path/tests.rs",
+            "crates/tokmd-scan/src/path/validated_root.rs",
+            "crates/tokmd-scan/src/tokeignore/mod.rs",
+            "crates/tokmd-scan/src/walk/git.rs",
+            "crates/tokmd-scan/src/walk/mod.rs",
+        ],
+        "scan_unit_tests",
+        "cargo test --locked -p tokmd-scan --all-features --lib --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-scan/tests/bdd_expanded.rs",
+            "crates/tokmd-scan/tests/deep_scan_w49.rs",
+            "crates/tokmd-scan/tests/deep_w39.rs",
+            "crates/tokmd-scan/tests/deep_w67.rs",
+            "crates/tokmd-scan/tests/edge_cases_w50.rs",
+            "crates/tokmd-scan/tests/integration_w73.rs",
+            "crates/tokmd-scan/tests/mutation_coverage_w50.rs",
+            "crates/tokmd-scan/tests/scan_depth_w58.rs",
+            "crates/tokmd-scan/tests/scan_error_handling_w54.rs",
+        ],
+        "scan_integration_tests",
+        "cargo test --locked -p tokmd-scan --all-features --test bdd_expanded --test deep_scan_w49 --test deep_w39 --test deep_w67 --test edge_cases_w50 --test integration_w73 --test mutation_coverage_w50 --test scan_depth_w58 --test scan_error_handling_w54 --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-scan/tests/walk_boundary_w53.rs",
+            "crates/tokmd-scan/tests/walk_contract_w64.rs",
+            "crates/tokmd-scan/tests/walk_deep.rs",
+            "crates/tokmd-scan/tests/walk_deep_w38.rs",
+            "crates/tokmd-scan/tests/walk_deep_w69.rs",
+            "crates/tokmd-scan/tests/walk_depth_w58.rs",
+            "crates/tokmd-scan/tests/walk_memfs_api_w79.rs",
+        ],
+        "walk_integration_tests",
+        "cargo test --locked -p tokmd-scan --all-features --test walk_boundary_w53 --test walk_contract_w64 --test walk_deep --test walk_deep_w38 --test walk_deep_w69 --test walk_depth_w58 --test walk_memfs_api_w79 --verbose",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn similarly_named_model_tests_do_not_select_scan_test_targets() -> Result<()> {
+    let report = affected_fixture(
+        &[
+            "crates/tokmd-model/tests/bdd_expanded.rs",
+            "crates/tokmd-model/tests/deep_w67.rs",
+        ],
+        &workspace_root()?.join("ci/proof.toml"),
+    )?;
+    ensure!(array_len(&report, "unknown_files")? == 0);
+    let targets = scope(&report, "model_scan_path_normalization")?
+        .get("proof")
+        .and_then(serde_json::Value::as_array)
+        .context("model test commands")?;
+    for target in ["bdd_expanded", "deep_w67"] {
+        let flag = format!("--test {target} ");
+        ensure!(
+            targets
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .any(|command| {
+                    command.contains("-p tokmd-model ") && command.contains(flag.as_str())
+                }),
+            "missing model target {target}"
+        );
+    }
+    let selected = report
+        .get("scopes")
+        .and_then(serde_json::Value::as_array)
+        .context("model test scopes")?;
+    for owner in [
+        "scan_inventory_fixtures",
+        "scan_unit_tests",
+        "scan_integration_tests",
+        "walk_integration_tests",
+    ] {
+        ensure!(
+            !selected
+                .iter()
+                .any(|entry| entry.get("name").and_then(serde_json::Value::as_str) == Some(owner)),
+            "model-only change selected {owner}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn type_contract_changes_run_the_complete_affected_targets() -> Result<()> {
+    require_proof_once(
+        &[
+            "crates/tokmd-types/src/evidence_packet.rs",
+            "crates/tokmd-types/src/inventory.rs",
+            "crates/tokmd-types/src/lib.rs",
+        ],
+        "types_unit_tests",
+        "cargo test --locked -p tokmd-types --all-features --lib --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-types/tests/bdd.rs",
+            "crates/tokmd-types/tests/bdd_deep.rs",
+            "crates/tokmd-types/tests/contract_expansion.rs",
+            "crates/tokmd-types/tests/deep_types_w49.rs",
+            "crates/tokmd-types/tests/deep_w38.rs",
+            "crates/tokmd-types/tests/edge_cases_w50.rs",
+            "crates/tokmd-types/tests/exhaustive_w72.rs",
+            "crates/tokmd-types/tests/mutation_coverage_w50.rs",
+            "crates/tokmd-types/tests/types_contract_w64.rs",
+        ],
+        "types_receipt_tests",
+        "cargo test --locked -p tokmd-types --all-features --test bdd --test bdd_deep --test contract_expansion --test deep_types_w49 --test deep_w38 --test edge_cases_w50 --test exhaustive_w72 --test mutation_coverage_w50 --test types_contract_w64 --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-types/tests/bdd_context_handoff.rs",
+            "crates/tokmd-types/tests/cockpit_tests.rs",
+            "crates/tokmd-types/tests/context_handoff_deep.rs",
+            "crates/tokmd-types/tests/context_types_w73.rs",
+            "crates/tokmd-types/tests/context_w42.rs",
+            "crates/tokmd-types/tests/deep_context_types_w47.rs",
+            "crates/tokmd-types/tests/handoff_context_deep.rs",
+            "crates/tokmd-types/tests/handoff_tests.rs",
+        ],
+        "types_context_tests",
+        "cargo test --locked -p tokmd-types --all-features --test bdd_context_handoff --test cockpit_tests --test context_handoff_deep --test context_types_w73 --test context_w42 --test deep_context_types_w47 --test handoff_context_deep --test handoff_tests --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-types/tests/determinism_props.rs",
+            "crates/tokmd-types/tests/determinism_w66.rs",
+            "crates/tokmd-types/tests/properties.rs",
+            "crates/tokmd-types/tests/serde_compat.rs",
+            "crates/tokmd-types/tests/serde_compat_v2.rs",
+        ],
+        "types_serialization_tests",
+        "cargo test --locked -p tokmd-types --all-features --test determinism_props --test determinism_w66 --test properties --test serde_compat --test serde_compat_v2 --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-types/tests/schema_compliance_w53.rs",
+            "crates/tokmd-types/tests/schema_contract.rs",
+            "crates/tokmd-types/tests/schema_contract_w66.rs",
+            "crates/tokmd-types/tests/schema_validation.rs",
+        ],
+        "types_schema_tests",
+        "cargo test --locked -p tokmd-types --all-features --test schema_compliance_w53 --test schema_contract --test schema_contract_w66 --test schema_validation --verbose",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn schema_document_inputs_run_the_exact_types_guard() -> Result<()> {
+    require_proof_once(
+        &[
+            "crates/tokmd-types/tests/schema_doc_sync.rs",
+            "CLAUDE.md",
+            "docs/SCHEMA.md",
+        ],
+        "types_schema_documentation",
+        "cargo test --locked -p tokmd-types --all-features --test schema_doc_sync --verbose",
+    )?;
+    let report = affected_fixture(
+        &["AGENTS.md", "crates/tokmd/tests/schema_validation.rs"],
+        &workspace_root()?.join("ci/proof.toml"),
+    )?;
+    ensure!(array_len(&report, "unknown_files")? == 0);
+    let scopes = report
+        .get("scopes")
+        .and_then(serde_json::Value::as_array)
+        .context("selected scopes")?;
+    for name in ["types_schema_tests", "types_schema_documentation"] {
+        ensure!(
+            !scopes.iter().any(|entry| {
+                entry.get("name").and_then(serde_json::Value::as_str) == Some(name)
+            }),
+            "unrelated CLI or agent input selected {name}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn inventory_inputs_select_cli_and_diff_receipt_tests() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/integration_w40.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/.gitignore",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/data/src/main.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_inventory_tests",
+            "cargo test --locked -p tokmd --test integration_w40 --verbose",
+        )?;
+    }
+    require_proof_once(
+        &["crates/tokmd-types/src/diff.rs"],
+        "diff_receipt_tests",
+        "cargo test --locked -p tokmd-types --lib diff::tests --verbose",
+    )
+}
+
+#[test]
+fn core_test_changes_select_the_complete_affected_targets() -> Result<()> {
+    for path in [
+        "crates/tokmd-core/src/error.rs",
+        "crates/tokmd-core/src/ffi/parse.rs",
+        "crates/tokmd-core/src/mutation_tests.rs",
+        "crates/tokmd-core/src/tests.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "core_unit_tests",
+            "cargo test --locked -p tokmd-core --all-features --lib --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-core/tests/bindings_parity.rs",
+        "crates/tokmd-core/tests/cockpit_workflow.rs",
+        "crates/tokmd-core/tests/core_determinism_w53.rs",
+        "crates/tokmd-core/tests/facade_properties.rs",
+        "crates/tokmd-core/tests/workflow_robustness_w53.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "core_binding_tests",
+            "cargo test --locked -p tokmd-core --all-features --test bindings_parity --test cockpit_workflow --test core_determinism_w53 --test facade_properties --test workflow_robustness_w53 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-core/tests/core_deep_w64.rs",
+        "crates/tokmd-core/tests/core_depth_w57.rs",
+        "crates/tokmd-core/tests/deep_w38.rs",
+        "crates/tokmd-core/tests/deep_w67.rs",
+        "crates/tokmd-core/tests/error_boundary.rs",
+        "crates/tokmd-core/tests/error_types.rs",
+        "crates/tokmd-core/tests/error_w70.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "core_error_tests",
+            "cargo test --locked -p tokmd-core --all-features --test core_deep_w64 --test core_depth_w57 --test deep_w38 --test deep_w67 --test error_boundary --test error_types --test error_w70 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-core/tests/ffi_boundaries.rs",
+        "crates/tokmd-core/tests/ffi_contract.rs",
+        "crates/tokmd-core/tests/ffi_deep.rs",
+        "crates/tokmd-core/tests/ffi_deep_w77.rs",
+        "crates/tokmd-core/tests/ffi_fixture_deep.rs",
+        "crates/tokmd-core/tests/ffi_in_memory_w81.rs",
+        "crates/tokmd-core/tests/ffi_w43.rs",
+        "crates/tokmd-core/tests/json_api.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "core_json_tests",
+            "cargo test --locked -p tokmd-core --all-features --test ffi_boundaries --test ffi_contract --test ffi_deep --test ffi_deep_w77 --test ffi_fixture_deep --test ffi_in_memory_w81 --test ffi_w43 --test json_api --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-core/tests/integration_pipeline.rs",
+        "crates/tokmd-core/tests/integration_w73.rs",
+        "crates/tokmd-core/tests/pipeline_w40.rs",
+        "crates/tokmd-core/tests/workflow_deep.rs",
+        "crates/tokmd-core/tests/workflows.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "core_pipeline_tests",
+            "cargo test --locked -p tokmd-core --all-features --test integration_pipeline --test integration_w73 --test pipeline_w40 --test workflow_deep --test workflows --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn core_disabled_feature_errors_get_a_no_default_features_run() -> Result<()> {
+    for path in [
+        "crates/tokmd-core/tests/bindings_parity.rs",
+        "crates/tokmd-core/tests/ffi_deep.rs",
+        "crates/tokmd-core/tests/ffi_w43.rs",
+        "crates/tokmd-core/tests/json_api.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "core_disabled_feature_tests",
+            "cargo test --locked -p tokmd-core --no-default-features --test bindings_parity --test ffi_deep --test ffi_w43 --test json_api --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn archive_input_keeps_its_own_core_proof() -> Result<()> {
+    let report = affected_fixture(
+        &["crates/tokmd-core/tests/archive_zip_ffi_bytemode.rs"],
+        &workspace_root()?.join("ci/proof.toml"),
+    )?;
+    ensure!(array_len(&report, "unknown_files")? == 0);
+    let scopes = report
+        .get("scopes")
+        .and_then(serde_json::Value::as_array)
+        .context("missing proof scopes")?;
+    let names: Vec<_> = scopes
+        .iter()
+        .filter_map(|entry| entry.get("name").and_then(serde_json::Value::as_str))
+        .collect();
+    ensure!(names.contains(&"tokmd_core_ffi"));
+    for unrelated in [
+        "core_unit_tests",
+        "core_binding_tests",
+        "core_error_tests",
+        "core_json_tests",
+        "core_pipeline_tests",
+        "core_disabled_feature_tests",
+    ] {
+        ensure!(
+            !names.contains(&unrelated),
+            "archive input also selected {unrelated}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn core_receipt_tests_select_their_all_features_targets() -> Result<()> {
+    for path in [
+        "crates/tokmd-core/tests/cross_crate_pipeline.rs",
+        "crates/tokmd-core/tests/deep_core_round2_w51.rs",
+        "crates/tokmd-core/tests/ffi_expansion.rs",
+        "crates/tokmd-core/tests/pipeline_integration.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "core_receipt_tests",
+            "cargo test --locked -p tokmd-core --all-features --test cross_crate_pipeline --test deep_core_round2_w51 --test ffi_expansion --test pipeline_integration --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn policy_inputs_select_validation_tests() -> Result<()> {
+    for path in ["xtask/src/proof/validate.rs", "ci/proof.toml"] {
+        require_proof_once(
+            &[path],
+            "proof_validation_tests",
+            "cargo test --locked -p xtask --bin xtask proof::validate::tests --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn parity_inputs_select_manifest_tests() -> Result<()> {
+    for path in [
+        "xtask/src/tasks/bindings_parity.rs",
+        "fixtures/bindings-parity/manifest.json",
+    ] {
+        require_proof_once(
+            &[path],
+            "bindings_parity_tests",
+            "cargo test --locked -p xtask --bin xtask tasks::bindings_parity::tests --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn nix_check_inputs_select_source_closure_tests() -> Result<()> {
+    for path in [
+        "xtask/tests/release_source_closure_w101.rs",
+        "flake.nix",
+        "fixtures/syntax/typescript/native_boundary.ts",
+    ] {
+        require_proof_once(
+            &[path],
+            "nix_source_tests",
+            "cargo test --locked -p xtask --test release_source_closure_w101 --verbose",
+        )?;
+    }
     Ok(())
 }
 
