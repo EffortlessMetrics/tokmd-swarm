@@ -1010,25 +1010,6 @@ line = 123
 column = 12
 
 [[allow]]
-id = "panic-11405"
-path = "crates/tokmd-cockpit/src/proof_evidence/fixtures.rs"
-family = "expect"
-classification = "fixture"
-owner = "tokmd-cockpit"
-explanation = "test-only proof-evidence fixture; parses JSON literals built in the same module"
-expires = "2027-03-31"
-
-[allow.selector]
-kind = "method_call"
-container = "parse_value"
-callee = "expect"
-receiver_fingerprint = "parse_proof_evidence_json (& value . to_string ())"
-
-[allow.last_seen]
-line = 10
-column = 4
-
-[[allow]]
 id = "panic-11406"
 path = "crates/tokmd-cockpit/src/proof_evidence/normalize.rs"
 family = "expect"
