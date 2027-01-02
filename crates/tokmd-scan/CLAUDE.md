@@ -50,7 +50,7 @@ Tokei logs errors to stderr but doesn't return them. The scan function:
 
 ## Dependencies
 
-- `tokei` (14.0.0, no default features)
+- `tokei` (15.0.0, no default features)
 - `anyhow` (error handling)
 - `tokmd-settings` (ScanOptions)
 
