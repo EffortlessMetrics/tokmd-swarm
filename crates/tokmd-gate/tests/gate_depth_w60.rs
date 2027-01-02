@@ -780,7 +780,8 @@ fn ratchet_gate_result_from_empty_is_pass() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn given_valid_policy_toml_when_parsed_then_all_fields_set() {
+fn given_valid_policy_toml_when_parsed_then_all_fields_set()
+-> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 fail_fast = true
 allow_missing = true
@@ -799,7 +800,7 @@ pointer = "/license"
 op = "exists"
 level = "warn"
 "#;
-    let config = PolicyConfig::from_toml(toml).unwrap();
+    let config = PolicyConfig::from_toml(toml)?;
     assert!(config.fail_fast);
     assert!(config.allow_missing);
     assert_eq!(config.rules.len(), 2);
@@ -807,14 +808,16 @@ level = "warn"
     assert_eq!(config.rules[0].op, RuleOperator::Lte);
     assert_eq!(config.rules[1].op, RuleOperator::Exists);
     assert_eq!(config.rules[1].level, RuleLevel::Warn);
+    Ok(())
 }
 
 #[test]
-fn given_empty_toml_when_parsed_then_defaults_applied() {
-    let config = PolicyConfig::from_toml("").unwrap();
+fn given_empty_toml_when_parsed_then_defaults_applied() -> Result<(), Box<dyn std::error::Error>> {
+    let config = PolicyConfig::from_toml("")?;
     assert!(config.rules.is_empty());
     assert!(!config.fail_fast);
     assert!(!config.allow_missing);
+    Ok(())
 }
 
 #[test]
@@ -824,7 +827,7 @@ fn given_invalid_toml_when_parsed_then_error() {
 }
 
 #[test]
-fn given_ratchet_toml_when_parsed_then_all_fields_set() {
+fn given_ratchet_toml_when_parsed_then_all_fields_set() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 fail_fast = true
 allow_missing_baseline = true
@@ -837,7 +840,7 @@ max_value = 25.0
 level = "error"
 description = "Complexity must not regress"
 "#;
-    let config = RatchetConfig::from_toml(toml).unwrap();
+    let config = RatchetConfig::from_toml(toml)?;
     assert!(config.fail_fast);
     assert!(config.allow_missing_baseline);
     assert!(!config.allow_missing_current);
@@ -845,6 +848,7 @@ description = "Complexity must not regress"
     assert_eq!(config.rules[0].pointer, "/complexity/avg");
     assert_eq!(config.rules[0].max_increase_pct, Some(5.0));
     assert_eq!(config.rules[0].max_value, Some(25.0));
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -852,7 +856,7 @@ description = "Complexity must not regress"
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn rule_operator_serde_roundtrip_all_variants() {
+fn rule_operator_serde_roundtrip_all_variants() -> Result<(), Box<dyn std::error::Error>> {
     let variants = [
         RuleOperator::Gt,
         RuleOperator::Gte,
@@ -865,23 +869,25 @@ fn rule_operator_serde_roundtrip_all_variants() {
         RuleOperator::Exists,
     ];
     for variant in variants {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: RuleOperator = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: RuleOperator = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn rule_level_serde_roundtrip() {
+fn rule_level_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     for variant in [RuleLevel::Warn, RuleLevel::Error] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: RuleLevel = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: RuleLevel = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn gate_result_json_roundtrip() {
+fn gate_result_json_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let gate = GateResult::from_results(vec![RuleResult {
         name: "r1".into(),
         passed: true,
@@ -890,11 +896,12 @@ fn gate_result_json_roundtrip() {
         expected: "lte 100".into(),
         message: None,
     }]);
-    let json = serde_json::to_string(&gate).unwrap();
-    let back: GateResult = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&gate)?;
+    let back: GateResult = serde_json::from_str(&json)?;
     assert_eq!(back.passed, gate.passed);
     assert_eq!(back.errors, gate.errors);
     assert_eq!(back.rule_results.len(), 1);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════

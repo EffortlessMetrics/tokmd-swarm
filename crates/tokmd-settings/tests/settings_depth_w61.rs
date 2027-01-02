@@ -30,7 +30,7 @@ fn scan_options_default_all_false_or_empty() {
 }
 
 #[test]
-fn scan_options_all_true_roundtrip() {
+fn scan_options_all_true_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let opts = ScanOptions {
         excluded: vec!["target".into(), "dist".into()],
         config: ConfigMode::None,
@@ -41,13 +41,14 @@ fn scan_options_all_true_roundtrip() {
         no_ignore_vcs: true,
         treat_doc_strings_as_comments: true,
     };
-    let json = serde_json::to_string(&opts).unwrap();
-    let back: ScanOptions = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&opts)?;
+    let back: ScanOptions = serde_json::from_str(&json)?;
     assert_eq!(back.excluded.len(), 2);
     assert_eq!(back.config, ConfigMode::None);
     assert!(back.hidden);
     assert!(back.no_ignore);
     assert!(back.treat_doc_strings_as_comments);
+    Ok(())
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -68,7 +69,7 @@ fn scan_settings_for_paths_preserves_all() {
 }
 
 #[test]
-fn scan_settings_flatten_serializes_options_inline() {
+fn scan_settings_flatten_serializes_options_inline() -> Result<(), Box<dyn std::error::Error>> {
     let s = ScanSettings {
         paths: vec![".".into()],
         options: ScanOptions {
@@ -76,11 +77,12 @@ fn scan_settings_flatten_serializes_options_inline() {
             ..Default::default()
         },
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let val: Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let val: Value = serde_json::from_str(&json)?;
     // `hidden` appears at top level due to #[serde(flatten)]
     assert_eq!(val["hidden"], true);
     assert!(val.get("options").is_none());
+    Ok(())
 }
 
 #[test]
@@ -103,19 +105,20 @@ fn lang_settings_defaults_collapse() {
 }
 
 #[test]
-fn lang_settings_custom_roundtrip() {
+fn lang_settings_custom_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let ls = LangSettings {
         top: 5,
         files: true,
         children: ChildrenMode::Separate,
         redact: Some(RedactMode::All),
     };
-    let json = serde_json::to_string(&ls).unwrap();
-    let back: LangSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&ls)?;
+    let back: LangSettings = serde_json::from_str(&json)?;
     assert_eq!(back.top, 5);
     assert!(back.files);
     assert_eq!(back.children, ChildrenMode::Separate);
     assert_eq!(back.redact, Some(RedactMode::All));
+    Ok(())
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -133,7 +136,7 @@ fn module_settings_defaults() {
 }
 
 #[test]
-fn module_settings_custom_roundtrip() {
+fn module_settings_custom_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let ms = ModuleSettings {
         top: 10,
         module_roots: vec!["src".into()],
@@ -141,10 +144,11 @@ fn module_settings_custom_roundtrip() {
         children: ChildIncludeMode::ParentsOnly,
         redact: Some(RedactMode::Paths),
     };
-    let json = serde_json::to_string(&ms).unwrap();
-    let back: ModuleSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&ms)?;
+    let back: ModuleSettings = serde_json::from_str(&json)?;
     assert_eq!(back.module_depth, 3);
     assert_eq!(back.children, ChildIncludeMode::ParentsOnly);
+    Ok(())
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -166,7 +170,7 @@ fn export_settings_defaults() {
 }
 
 #[test]
-fn export_settings_all_formats_roundtrip() {
+fn export_settings_all_formats_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     for fmt in [
         ExportFormat::Csv,
         ExportFormat::Jsonl,
@@ -177,21 +181,23 @@ fn export_settings_all_formats_roundtrip() {
             format: fmt,
             ..Default::default()
         };
-        let json = serde_json::to_string(&es).unwrap();
-        let back: ExportSettings = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&es)?;
+        let back: ExportSettings = serde_json::from_str(&json)?;
         assert_eq!(back.format, fmt);
     }
+    Ok(())
 }
 
 #[test]
-fn export_settings_strip_prefix_roundtrip() {
+fn export_settings_strip_prefix_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let es = ExportSettings {
         strip_prefix: Some("/home/user/project".into()),
         ..Default::default()
     };
-    let json = serde_json::to_string(&es).unwrap();
-    let back: ExportSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&es)?;
+    let back: ExportSettings = serde_json::from_str(&json)?;
     assert_eq!(back.strip_prefix.as_deref(), Some("/home/user/project"));
+    Ok(())
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -213,7 +219,7 @@ fn analyze_settings_defaults() {
 }
 
 #[test]
-fn analyze_settings_full_roundtrip() {
+fn analyze_settings_full_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let a = AnalyzeSettings {
         preset: "deep".into(),
         window: Some(128_000),
@@ -226,11 +232,12 @@ fn analyze_settings_full_roundtrip() {
         granularity: "file".into(),
         ..Default::default()
     };
-    let json = serde_json::to_string(&a).unwrap();
-    let back: AnalyzeSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&a)?;
+    let back: AnalyzeSettings = serde_json::from_str(&json)?;
     assert_eq!(back.preset, "deep");
     assert_eq!(back.window, Some(128_000));
     assert_eq!(back.max_bytes, Some(50_000_000));
+    Ok(())
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -247,17 +254,18 @@ fn cockpit_settings_defaults() {
 }
 
 #[test]
-fn cockpit_settings_custom_roundtrip() {
+fn cockpit_settings_custom_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let c = CockpitSettings {
         base: "v1.0.0".into(),
         head: "feature/x".into(),
         range_mode: "three-dot".into(),
         baseline: Some("baseline.json".into()),
     };
-    let json = serde_json::to_string(&c).unwrap();
-    let back: CockpitSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&c)?;
+    let back: CockpitSettings = serde_json::from_str(&json)?;
     assert_eq!(back.base, "v1.0.0");
     assert_eq!(back.baseline, Some("baseline.json".into()));
+    Ok(())
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -272,15 +280,16 @@ fn diff_settings_default_empty() {
 }
 
 #[test]
-fn diff_settings_roundtrip() {
+fn diff_settings_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let d = DiffSettings {
         from: "v1.0".into(),
         to: "v2.0".into(),
     };
-    let json = serde_json::to_string(&d).unwrap();
-    let back: DiffSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&d)?;
+    let back: DiffSettings = serde_json::from_str(&json)?;
     assert_eq!(back.from, "v1.0");
     assert_eq!(back.to, "v2.0");
+    Ok(())
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -288,53 +297,58 @@ fn diff_settings_roundtrip() {
 // ══════════════════════════════════════════════════════════════════════
 
 #[test]
-fn config_mode_all_variants() {
+fn config_mode_all_variants() -> Result<(), Box<dyn std::error::Error>> {
     for v in [ConfigMode::Auto, ConfigMode::None] {
-        let json = serde_json::to_string(&v).unwrap();
-        let back: ConfigMode = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&v)?;
+        let back: ConfigMode = serde_json::from_str(&json)?;
         assert_eq!(back, v);
     }
+    Ok(())
 }
 
 #[test]
-fn children_mode_all_variants() {
+fn children_mode_all_variants() -> Result<(), Box<dyn std::error::Error>> {
     for v in [ChildrenMode::Collapse, ChildrenMode::Separate] {
-        let json = serde_json::to_string(&v).unwrap();
-        let back: ChildrenMode = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&v)?;
+        let back: ChildrenMode = serde_json::from_str(&json)?;
         assert_eq!(back, v);
     }
+    Ok(())
 }
 
 #[test]
-fn child_include_mode_all_variants() {
+fn child_include_mode_all_variants() -> Result<(), Box<dyn std::error::Error>> {
     for v in [ChildIncludeMode::Separate, ChildIncludeMode::ParentsOnly] {
-        let json = serde_json::to_string(&v).unwrap();
-        let back: ChildIncludeMode = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&v)?;
+        let back: ChildIncludeMode = serde_json::from_str(&json)?;
         assert_eq!(back, v);
     }
+    Ok(())
 }
 
 #[test]
-fn redact_mode_all_variants() {
+fn redact_mode_all_variants() -> Result<(), Box<dyn std::error::Error>> {
     for v in [RedactMode::None, RedactMode::Paths, RedactMode::All] {
-        let json = serde_json::to_string(&v).unwrap();
-        let back: RedactMode = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&v)?;
+        let back: RedactMode = serde_json::from_str(&json)?;
         assert_eq!(back, v);
     }
+    Ok(())
 }
 
 #[test]
-fn export_format_all_variants() {
+fn export_format_all_variants() -> Result<(), Box<dyn std::error::Error>> {
     for v in [
         ExportFormat::Csv,
         ExportFormat::Jsonl,
         ExportFormat::Json,
         ExportFormat::Cyclonedx,
     ] {
-        let json = serde_json::to_string(&v).unwrap();
-        let back: ExportFormat = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&v)?;
+        let back: ExportFormat = serde_json::from_str(&json)?;
         assert_eq!(back, v);
     }
+    Ok(())
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -342,15 +356,16 @@ fn export_format_all_variants() {
 // ══════════════════════════════════════════════════════════════════════
 
 #[test]
-fn toml_parse_empty_string() {
-    let config = TomlConfig::parse("").unwrap();
+fn toml_parse_empty_string() -> Result<(), Box<dyn std::error::Error>> {
+    let config = TomlConfig::parse("")?;
     assert!(config.scan.hidden.is_none());
     assert!(config.module.depth.is_none());
     assert!(config.view.is_empty());
+    Ok(())
 }
 
 #[test]
-fn toml_parse_scan_section() {
+fn toml_parse_scan_section() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [scan]
 hidden = true
@@ -359,7 +374,7 @@ paths = ["src", "lib"]
 exclude = ["target", "*.bak"]
 config = "none"
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.scan.hidden, Some(true));
     assert_eq!(config.scan.no_ignore, Some(false));
     assert_eq!(config.scan.paths, Some(vec!["src".into(), "lib".into()]));
@@ -367,24 +382,26 @@ config = "none"
         config.scan.exclude,
         Some(vec!["target".into(), "*.bak".into()])
     );
+    Ok(())
 }
 
 #[test]
-fn toml_parse_module_section() {
+fn toml_parse_module_section() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [module]
 roots = ["packages"]
 depth = 3
 children = "collapse"
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.module.roots, Some(vec!["packages".into()]));
     assert_eq!(config.module.depth, Some(3));
     assert_eq!(config.module.children.as_deref(), Some("collapse"));
+    Ok(())
 }
 
 #[test]
-fn toml_parse_export_section() {
+fn toml_parse_export_section() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [export]
 format = "csv"
@@ -393,14 +410,15 @@ max_rows = 500
 redact = "paths"
 children = "separate"
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.export.format.as_deref(), Some("csv"));
     assert_eq!(config.export.min_code, Some(10));
     assert_eq!(config.export.max_rows, Some(500));
+    Ok(())
 }
 
 #[test]
-fn toml_parse_analyze_section() {
+fn toml_parse_analyze_section() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [analyze]
 preset = "risk"
@@ -411,15 +429,16 @@ max_bytes = 100000000
 max_commits = 1000
 granularity = "file"
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.analyze.preset.as_deref(), Some("risk"));
     assert_eq!(config.analyze.window, Some(128000));
     assert_eq!(config.analyze.git, Some(true));
     assert_eq!(config.analyze.granularity.as_deref(), Some("file"));
+    Ok(())
 }
 
 #[test]
-fn toml_parse_context_section() {
+fn toml_parse_context_section() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [context]
 budget = "128k"
@@ -428,20 +447,22 @@ rank_by = "churn"
 output = "bundle"
 compress = true
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.context.budget.as_deref(), Some("128k"));
     assert_eq!(config.context.strategy.as_deref(), Some("spread"));
     assert_eq!(config.context.compress, Some(true));
+    Ok(())
 }
 
 #[test]
-fn toml_parse_badge_section() {
+fn toml_parse_badge_section() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [badge]
 metric = "complexity"
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.badge.metric.as_deref(), Some("complexity"));
+    Ok(())
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -449,7 +470,7 @@ metric = "complexity"
 // ══════════════════════════════════════════════════════════════════════
 
 #[test]
-fn toml_parse_gate_with_inline_rules() {
+fn toml_parse_gate_with_inline_rules() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [gate]
 policy = "policy.json"
@@ -470,20 +491,21 @@ negate = false
 level = "error"
 message = "No high-entropy files allowed"
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.gate.policy.as_deref(), Some("policy.json"));
     assert_eq!(config.gate.fail_fast, Some(true));
 
-    let rules = config.gate.rules.as_ref().unwrap();
+    let rules = config.gate.rules.as_ref().ok_or("expected value")?;
     assert_eq!(rules.len(), 2);
     assert_eq!(rules[0].name, "max_complexity");
     assert_eq!(rules[0].pointer, "/complexity/max_cyclomatic");
     assert_eq!(rules[0].op, "<=");
     assert_eq!(rules[1].level.as_deref(), Some("error"));
+    Ok(())
 }
 
 #[test]
-fn toml_parse_gate_with_ratchet_rules() {
+fn toml_parse_gate_with_ratchet_rules() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [gate]
 baseline = "baseline.json"
@@ -499,13 +521,14 @@ pointer = "/complexity/max_cyclomatic"
 max_value = 30.0
 level = "warn"
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.gate.baseline.as_deref(), Some("baseline.json"));
 
-    let ratchets = config.gate.ratchet.as_ref().unwrap();
+    let ratchets = config.gate.ratchet.as_ref().ok_or("expected value")?;
     assert_eq!(ratchets.len(), 2);
     assert_eq!(ratchets[0].max_increase_pct, Some(5.0));
     assert_eq!(ratchets[1].max_value, Some(30.0));
+    Ok(())
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -513,7 +536,7 @@ level = "warn"
 // ══════════════════════════════════════════════════════════════════════
 
 #[test]
-fn toml_parse_multiple_view_profiles() {
+fn toml_parse_multiple_view_profiles() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [view.llm]
 format = "json"
@@ -526,18 +549,19 @@ format = "tsv"
 preset = "health"
 redact = "paths"
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.view.len(), 2);
 
-    let llm = config.view.get("llm").unwrap();
+    let llm = config.view.get("llm").ok_or("expected value")?;
     assert_eq!(llm.format.as_deref(), Some("json"));
     assert_eq!(llm.top, Some(20));
     assert_eq!(llm.budget.as_deref(), Some("128k"));
     assert_eq!(llm.compress, Some(true));
 
-    let ci = config.view.get("ci").unwrap();
+    let ci = config.view.get("ci").ok_or("expected value")?;
     assert_eq!(ci.preset.as_deref(), Some("health"));
     assert_eq!(ci.redact.as_deref(), Some("paths"));
+    Ok(())
 }
 
 #[test]
@@ -568,7 +592,7 @@ fn view_profile_default_all_none() {
 // ══════════════════════════════════════════════════════════════════════
 
 #[test]
-fn gate_rule_serde_roundtrip() {
+fn gate_rule_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let rule = GateRule {
         name: "test_rule".into(),
         pointer: "/derived/totals/code".into(),
@@ -579,15 +603,16 @@ fn gate_rule_serde_roundtrip() {
         level: Some("error".into()),
         message: Some("Must have at least 100 lines of code".into()),
     };
-    let json = serde_json::to_string(&rule).unwrap();
-    let back: GateRule = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&rule)?;
+    let back: GateRule = serde_json::from_str(&json)?;
     assert_eq!(back.name, "test_rule");
     assert_eq!(back.pointer, "/derived/totals/code");
     assert!(!back.negate);
+    Ok(())
 }
 
 #[test]
-fn gate_rule_with_values_list() {
+fn gate_rule_with_values_list() -> Result<(), Box<dyn std::error::Error>> {
     let rule = GateRule {
         name: "allowed_licenses".into(),
         pointer: "/license/effective".into(),
@@ -601,13 +626,14 @@ fn gate_rule_with_values_list() {
         level: None,
         message: None,
     };
-    let json = serde_json::to_string(&rule).unwrap();
-    let back: GateRule = serde_json::from_str(&json).unwrap();
-    assert_eq!(back.values.as_ref().unwrap().len(), 2);
+    let json = serde_json::to_string(&rule)?;
+    let back: GateRule = serde_json::from_str(&json)?;
+    assert_eq!(back.values.as_ref().ok_or("expected value")?.len(), 2);
+    Ok(())
 }
 
 #[test]
-fn gate_rule_negated() {
+fn gate_rule_negated() -> Result<(), Box<dyn std::error::Error>> {
     let rule = GateRule {
         name: "no_critical".into(),
         pointer: "/complexity/high_risk_files".into(),
@@ -618,9 +644,10 @@ fn gate_rule_negated() {
         level: Some("error".into()),
         message: None,
     };
-    let json = serde_json::to_string(&rule).unwrap();
-    let back: GateRule = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&rule)?;
+    let back: GateRule = serde_json::from_str(&json)?;
     assert!(back.negate);
+    Ok(())
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -628,7 +655,7 @@ fn gate_rule_negated() {
 // ══════════════════════════════════════════════════════════════════════
 
 #[test]
-fn ratchet_rule_config_full_roundtrip() {
+fn ratchet_rule_config_full_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let rule = RatchetRuleConfig {
         pointer: "/complexity/avg_cyclomatic".into(),
         max_increase_pct: Some(5.0),
@@ -636,15 +663,16 @@ fn ratchet_rule_config_full_roundtrip() {
         level: Some("error".into()),
         description: Some("Complexity guard".into()),
     };
-    let json = serde_json::to_string(&rule).unwrap();
-    let back: RatchetRuleConfig = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&rule)?;
+    let back: RatchetRuleConfig = serde_json::from_str(&json)?;
     assert_eq!(back.pointer, "/complexity/avg_cyclomatic");
     assert_eq!(back.max_increase_pct, Some(5.0));
     assert_eq!(back.max_value, Some(20.0));
+    Ok(())
 }
 
 #[test]
-fn ratchet_rule_config_minimal() {
+fn ratchet_rule_config_minimal() -> Result<(), Box<dyn std::error::Error>> {
     let rule = RatchetRuleConfig {
         pointer: "/derived/totals/code".into(),
         max_increase_pct: None,
@@ -652,10 +680,11 @@ fn ratchet_rule_config_minimal() {
         level: None,
         description: None,
     };
-    let json = serde_json::to_string(&rule).unwrap();
-    let back: RatchetRuleConfig = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&rule)?;
+    let back: RatchetRuleConfig = serde_json::from_str(&json)?;
     assert_eq!(back.pointer, "/derived/totals/code");
     assert!(back.level.is_none());
+    Ok(())
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -684,15 +713,16 @@ fn toml_config_default_all_sections_none_or_empty() {
 // ══════════════════════════════════════════════════════════════════════
 
 #[test]
-fn gate_config_allow_missing_flags() {
+fn gate_config_allow_missing_flags() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [gate]
 allow_missing_baseline = true
 allow_missing_current = false
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.gate.allow_missing_baseline, Some(true));
     assert_eq!(config.gate.allow_missing_current, Some(false));
+    Ok(())
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -700,7 +730,7 @@ allow_missing_current = false
 // ══════════════════════════════════════════════════════════════════════
 
 #[test]
-fn toml_full_config_roundtrip() {
+fn toml_full_config_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [scan]
 hidden = true
@@ -733,7 +763,7 @@ fail_fast = false
 [view.default]
 format = "markdown"
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.scan.hidden, Some(true));
     assert_eq!(config.module.roots, Some(vec!["crates".into()]));
     assert_eq!(config.export.min_code, Some(5));
@@ -742,9 +772,15 @@ format = "markdown"
     assert_eq!(config.badge.metric.as_deref(), Some("lines"));
     assert_eq!(config.gate.fail_fast, Some(false));
     assert_eq!(
-        config.view.get("default").unwrap().format.as_deref(),
+        config
+            .view
+            .get("default")
+            .ok_or("expected value")?
+            .format
+            .as_deref(),
         Some("markdown")
     );
+    Ok(())
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -752,37 +788,41 @@ format = "markdown"
 // ══════════════════════════════════════════════════════════════════════
 
 #[test]
-fn lang_settings_from_minimal_json() {
+fn lang_settings_from_minimal_json() -> Result<(), Box<dyn std::error::Error>> {
     let json = r#"{}"#;
-    let ls: LangSettings = serde_json::from_str(json).unwrap();
+    let ls: LangSettings = serde_json::from_str(json)?;
     assert_eq!(ls.top, 0);
     assert_eq!(ls.children, ChildrenMode::Collapse);
+    Ok(())
 }
 
 #[test]
-fn module_settings_from_minimal_json() {
+fn module_settings_from_minimal_json() -> Result<(), Box<dyn std::error::Error>> {
     let json = r#"{}"#;
-    let ms: ModuleSettings = serde_json::from_str(json).unwrap();
+    let ms: ModuleSettings = serde_json::from_str(json)?;
     assert_eq!(ms.module_roots, vec!["crates", "packages"]);
     assert_eq!(ms.module_depth, 2);
     assert_eq!(ms.children, ChildIncludeMode::Separate);
+    Ok(())
 }
 
 #[test]
-fn export_settings_from_minimal_json() {
+fn export_settings_from_minimal_json() -> Result<(), Box<dyn std::error::Error>> {
     let json = r#"{}"#;
-    let es: ExportSettings = serde_json::from_str(json).unwrap();
+    let es: ExportSettings = serde_json::from_str(json)?;
     assert_eq!(es.format, ExportFormat::Jsonl);
     assert!(es.meta);
     assert_eq!(es.redact, RedactMode::None);
+    Ok(())
 }
 
 #[test]
-fn analyze_settings_from_minimal_json() {
+fn analyze_settings_from_minimal_json() -> Result<(), Box<dyn std::error::Error>> {
     let json = r#"{}"#;
-    let a: AnalyzeSettings = serde_json::from_str(json).unwrap();
+    let a: AnalyzeSettings = serde_json::from_str(json)?;
     assert_eq!(a.preset, "receipt");
     assert_eq!(a.granularity, "module");
+    Ok(())
 }
 
 // ══════════════════════════════════════════════════════════════════════

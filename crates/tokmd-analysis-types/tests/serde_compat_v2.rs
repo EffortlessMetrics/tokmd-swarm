@@ -17,7 +17,7 @@ use tokmd_envelope::{
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn entropy_class_all_variants_snake_case() {
+fn entropy_class_all_variants_snake_case() -> Result<(), Box<dyn std::error::Error>> {
     let variants = [
         (EntropyClass::Low, "low"),
         (EntropyClass::Normal, "normal"),
@@ -25,52 +25,55 @@ fn entropy_class_all_variants_snake_case() {
         (EntropyClass::High, "high"),
     ];
     for (variant, expected) in variants {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(
             json,
             format!("\"{}\"", expected),
             "EntropyClass::{variant:?}"
         );
-        let back: EntropyClass = serde_json::from_str(&json).unwrap();
+        let back: EntropyClass = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn trend_class_all_variants_snake_case() {
+fn trend_class_all_variants_snake_case() -> Result<(), Box<dyn std::error::Error>> {
     let variants = [
         (TrendClass::Rising, "rising"),
         (TrendClass::Flat, "flat"),
         (TrendClass::Falling, "falling"),
     ];
     for (variant, expected) in variants {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(json, format!("\"{}\"", expected), "TrendClass::{variant:?}");
-        let back: TrendClass = serde_json::from_str(&json).unwrap();
+        let back: TrendClass = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn license_source_kind_all_variants_snake_case() {
+fn license_source_kind_all_variants_snake_case() -> Result<(), Box<dyn std::error::Error>> {
     let variants = [
         (LicenseSourceKind::Metadata, "metadata"),
         (LicenseSourceKind::Text, "text"),
     ];
     for (variant, expected) in variants {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(
             json,
             format!("\"{}\"", expected),
             "LicenseSourceKind::{variant:?}"
         );
-        let back: LicenseSourceKind = serde_json::from_str(&json).unwrap();
+        let back: LicenseSourceKind = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn complexity_risk_all_variants_snake_case() {
+fn complexity_risk_all_variants_snake_case() -> Result<(), Box<dyn std::error::Error>> {
     let variants = [
         (ComplexityRisk::Low, "low"),
         (ComplexityRisk::Moderate, "moderate"),
@@ -78,19 +81,20 @@ fn complexity_risk_all_variants_snake_case() {
         (ComplexityRisk::Critical, "critical"),
     ];
     for (variant, expected) in variants {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(
             json,
             format!("\"{}\"", expected),
             "ComplexityRisk::{variant:?}"
         );
-        let back: ComplexityRisk = serde_json::from_str(&json).unwrap();
+        let back: ComplexityRisk = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn technical_debt_level_all_variants_snake_case() {
+fn technical_debt_level_all_variants_snake_case() -> Result<(), Box<dyn std::error::Error>> {
     let variants = [
         (TechnicalDebtLevel::Low, "low"),
         (TechnicalDebtLevel::Moderate, "moderate"),
@@ -98,15 +102,16 @@ fn technical_debt_level_all_variants_snake_case() {
         (TechnicalDebtLevel::Critical, "critical"),
     ];
     for (variant, expected) in variants {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(
             json,
             format!("\"{}\"", expected),
             "TechnicalDebtLevel::{variant:?}"
         );
-        let back: TechnicalDebtLevel = serde_json::from_str(&json).unwrap();
+        let back: TechnicalDebtLevel = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -114,29 +119,31 @@ fn technical_debt_level_all_variants_snake_case() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn near_dup_scope_all_variants_kebab_case() {
+fn near_dup_scope_all_variants_kebab_case() -> Result<(), Box<dyn std::error::Error>> {
     let variants = [
         (NearDupScope::Module, "module"),
         (NearDupScope::Lang, "lang"),
         (NearDupScope::Global, "global"),
     ];
     for (variant, expected) in variants {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(
             json,
             format!("\"{}\"", expected),
             "NearDupScope::{variant:?}"
         );
-        let back: NearDupScope = serde_json::from_str(&json).unwrap();
+        let back: NearDupScope = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn near_dup_scope_default_is_module() {
+fn near_dup_scope_default_is_module() -> Result<(), Box<dyn std::error::Error>> {
     let scope = NearDupScope::default();
     assert_eq!(scope, NearDupScope::Module);
-    assert_eq!(serde_json::to_string(&scope).unwrap(), "\"module\"");
+    assert_eq!(serde_json::to_string(&scope)?, "\"module\"");
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -144,7 +151,7 @@ fn near_dup_scope_default_is_module() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn entropy_finding_roundtrip() {
+fn entropy_finding_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let finding = EntropyFinding {
         path: "secrets.env".into(),
         module: "root".into(),
@@ -152,29 +159,31 @@ fn entropy_finding_roundtrip() {
         sample_bytes: 1024,
         class: EntropyClass::High,
     };
-    let json = serde_json::to_value(finding).unwrap();
+    let json = serde_json::to_value(finding)?;
     assert_eq!(json["class"], "high");
-    let back: EntropyFinding = serde_json::from_value(json).unwrap();
+    let back: EntropyFinding = serde_json::from_value(json)?;
     assert_eq!(back.class, EntropyClass::High);
     assert_eq!(back.path, "secrets.env");
+    Ok(())
 }
 
 #[test]
-fn churn_trend_roundtrip_with_classification() {
+fn churn_trend_roundtrip_with_classification() -> Result<(), Box<dyn std::error::Error>> {
     let trend = ChurnTrend {
         slope: 1.5,
         r2: 0.85,
         recent_change: 42,
         classification: TrendClass::Rising,
     };
-    let json = serde_json::to_value(trend).unwrap();
+    let json = serde_json::to_value(trend)?;
     assert_eq!(json["classification"], "rising");
-    let back: ChurnTrend = serde_json::from_value(json).unwrap();
+    let back: ChurnTrend = serde_json::from_value(json)?;
     assert_eq!(back.classification, TrendClass::Rising);
+    Ok(())
 }
 
 #[test]
-fn file_complexity_roundtrip_with_risk_level() {
+fn file_complexity_roundtrip_with_risk_level() -> Result<(), Box<dyn std::error::Error>> {
     let fc = FileComplexity {
         path: "src/parser.rs".into(),
         module: "src".into(),
@@ -186,29 +195,31 @@ fn file_complexity_roundtrip_with_risk_level() {
         risk_level: ComplexityRisk::High,
         functions: None,
     };
-    let json = serde_json::to_value(fc).unwrap();
+    let json = serde_json::to_value(fc)?;
     assert_eq!(json["risk_level"], "high");
-    let back: FileComplexity = serde_json::from_value(json).unwrap();
+    let back: FileComplexity = serde_json::from_value(json)?;
     assert_eq!(back.risk_level, ComplexityRisk::High);
     assert_eq!(back.cognitive_complexity, Some(30));
+    Ok(())
 }
 
 #[test]
-fn technical_debt_ratio_roundtrip() {
+fn technical_debt_ratio_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let td = TechnicalDebtRatio {
         ratio: 12.5,
         complexity_points: 250,
         code_kloc: 20.0,
         level: TechnicalDebtLevel::Moderate,
     };
-    let json = serde_json::to_value(td).unwrap();
+    let json = serde_json::to_value(td)?;
     assert_eq!(json["level"], "moderate");
-    let back: TechnicalDebtRatio = serde_json::from_value(json).unwrap();
+    let back: TechnicalDebtRatio = serde_json::from_value(json)?;
     assert_eq!(back.level, TechnicalDebtLevel::Moderate);
+    Ok(())
 }
 
 #[test]
-fn near_dup_params_roundtrip_with_scope() {
+fn near_dup_params_roundtrip_with_scope() -> Result<(), Box<dyn std::error::Error>> {
     let params = NearDupParams {
         scope: NearDupScope::Global,
         threshold: 0.8,
@@ -223,15 +234,16 @@ fn near_dup_params_roundtrip_with_scope() {
         }),
         exclude_patterns: vec!["*.lock".into()],
     };
-    let json = serde_json::to_value(params).unwrap();
+    let json = serde_json::to_value(params)?;
     assert_eq!(json["scope"], "global");
-    let back: NearDupParams = serde_json::from_value(json).unwrap();
+    let back: NearDupParams = serde_json::from_value(json)?;
     assert_eq!(back.scope, NearDupScope::Global);
     assert_eq!(back.max_pairs, Some(5000));
+    Ok(())
 }
 
 #[test]
-fn code_age_distribution_uses_trend_class() {
+fn code_age_distribution_uses_trend_class() -> Result<(), Box<dyn std::error::Error>> {
     let dist = CodeAgeDistributionReport {
         buckets: vec![CodeAgeBucket {
             label: "0-30 days".into(),
@@ -244,10 +256,11 @@ fn code_age_distribution_uses_trend_class() {
         prior_refreshes: 3,
         refresh_trend: TrendClass::Falling,
     };
-    let json = serde_json::to_value(dist).unwrap();
+    let json = serde_json::to_value(dist)?;
     assert_eq!(json["refresh_trend"], "falling");
-    let back: CodeAgeDistributionReport = serde_json::from_value(json).unwrap();
+    let back: CodeAgeDistributionReport = serde_json::from_value(json)?;
     assert_eq!(back.refresh_trend, TrendClass::Falling);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -255,7 +268,7 @@ fn code_age_distribution_uses_trend_class() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn verdict_all_variants_lowercase() {
+fn verdict_all_variants_lowercase() -> Result<(), Box<dyn std::error::Error>> {
     let variants = [
         (Verdict::Pass, "pass"),
         (Verdict::Fail, "fail"),
@@ -264,56 +277,60 @@ fn verdict_all_variants_lowercase() {
         (Verdict::Pending, "pending"),
     ];
     for (variant, expected) in variants {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(json, format!("\"{}\"", expected), "Verdict::{variant:?}");
-        let back: Verdict = serde_json::from_str(&json).unwrap();
+        let back: Verdict = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn verdict_default_is_pass() {
+fn verdict_default_is_pass() -> Result<(), Box<dyn std::error::Error>> {
     let v = Verdict::default();
     assert_eq!(v, Verdict::Pass);
-    assert_eq!(serde_json::to_string(&v).unwrap(), "\"pass\"");
+    assert_eq!(serde_json::to_string(&v)?, "\"pass\"");
+    Ok(())
 }
 
 #[test]
-fn finding_severity_all_variants_lowercase() {
+fn finding_severity_all_variants_lowercase() -> Result<(), Box<dyn std::error::Error>> {
     let variants = [
         (FindingSeverity::Error, "error"),
         (FindingSeverity::Warn, "warn"),
         (FindingSeverity::Info, "info"),
     ];
     for (variant, expected) in variants {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(
             json,
             format!("\"{}\"", expected),
             "FindingSeverity::{variant:?}"
         );
-        let back: FindingSeverity = serde_json::from_str(&json).unwrap();
+        let back: FindingSeverity = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn envelope_capability_state_all_variants_lowercase() {
+fn envelope_capability_state_all_variants_lowercase() -> Result<(), Box<dyn std::error::Error>> {
     let variants = [
         (EnvCapState::Available, "available"),
         (EnvCapState::Unavailable, "unavailable"),
         (EnvCapState::Skipped, "skipped"),
     ];
     for (variant, expected) in variants {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(
             json,
             format!("\"{}\"", expected),
             "CapabilityState::{variant:?}"
         );
-        let back: EnvCapState = serde_json::from_str(&json).unwrap();
+        let back: EnvCapState = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -321,14 +338,14 @@ fn envelope_capability_state_all_variants_lowercase() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn artifact_type_field_serializes_as_type() {
+fn artifact_type_field_serializes_as_type() -> Result<(), Box<dyn std::error::Error>> {
     let artifact = Artifact {
         id: Some("analysis".into()),
         artifact_type: "receipt".into(),
         path: "output/receipt.json".into(),
         mime: Some("application/json".into()),
     };
-    let json = serde_json::to_value(artifact).unwrap();
+    let json = serde_json::to_value(artifact)?;
     // Field must be serialized as "type", not "artifact_type"
     assert!(json.get("type").is_some(), "must serialize as 'type'");
     assert!(
@@ -336,34 +353,37 @@ fn artifact_type_field_serializes_as_type() {
         "must NOT serialize as 'artifact_type'"
     );
     assert_eq!(json["type"], "receipt");
+    Ok(())
 }
 
 #[test]
-fn artifact_type_field_deserializes_from_type_key() {
+fn artifact_type_field_deserializes_from_type_key() -> Result<(), Box<dyn std::error::Error>> {
     let json = json!({
         "id": "badge",
         "type": "badge",
         "path": "output/badge.svg",
         "mime": "image/svg+xml"
     });
-    let artifact: Artifact = serde_json::from_value(json).unwrap();
+    let artifact: Artifact = serde_json::from_value(json)?;
     assert_eq!(artifact.artifact_type, "badge");
     assert_eq!(artifact.path, "output/badge.svg");
+    Ok(())
 }
 
 #[test]
-fn artifact_roundtrip_preserves_type_rename() {
+fn artifact_roundtrip_preserves_type_rename() -> Result<(), Box<dyn std::error::Error>> {
     let original = Artifact {
         id: None,
         artifact_type: "comment".into(),
         path: "pr-comment.md".into(),
         mime: None,
     };
-    let json = serde_json::to_value(original).unwrap();
-    let back: Artifact = serde_json::from_value(json.clone()).unwrap();
+    let json = serde_json::to_value(original)?;
+    let back: Artifact = serde_json::from_value(json.clone())?;
     assert_eq!(back.artifact_type, "comment");
     // Verify the JSON key is "type"
     assert_eq!(json["type"], "comment");
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -371,7 +391,7 @@ fn artifact_roundtrip_preserves_type_rename() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn sensor_report_roundtrip_with_verdict_and_severity() {
+fn sensor_report_roundtrip_with_verdict_and_severity() -> Result<(), Box<dyn std::error::Error>> {
     let json = json!({
         "schema": "sensor.report.v1",
         "tool": {
@@ -394,19 +414,20 @@ fn sensor_report_roundtrip_with_verdict_and_severity() {
             "path": "output/receipt.json"
         }]
     });
-    let report: SensorReport = serde_json::from_value(json).unwrap();
+    let report: SensorReport = serde_json::from_value(json)?;
     assert_eq!(report.verdict, Verdict::Warn);
     assert_eq!(report.findings.len(), 1);
     assert_eq!(report.findings[0].severity, FindingSeverity::Warn);
-    let arts = report.artifacts.as_ref().unwrap();
+    let arts = report.artifacts.as_ref().ok_or("expected artifacts")?;
     assert_eq!(arts[0].artifact_type, "receipt");
 
     // Re-serialize and verify keys
-    let reserialized: Value = serde_json::to_value(report).unwrap();
+    let reserialized: Value = serde_json::to_value(report)?;
     assert_eq!(reserialized["verdict"], "warn");
     assert_eq!(reserialized["findings"][0]["severity"], "warn");
     // Artifact uses "type" not "artifact_type"
     assert!(reserialized["artifacts"][0].get("type").is_some());
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -414,7 +435,7 @@ fn sensor_report_roundtrip_with_verdict_and_severity() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn envelope_re_export_aliases_are_same_type() {
+fn envelope_re_export_aliases_are_same_type() -> Result<(), Box<dyn std::error::Error>> {
     // Verify that the re-exported type aliases resolve correctly
     let report = Envelope {
         schema: ENVELOPE_SCHEMA.to_string(),
@@ -431,11 +452,12 @@ fn envelope_re_export_aliases_are_same_type() {
         capabilities: None,
         data: None,
     };
-    let json = serde_json::to_value(report).unwrap();
+    let json = serde_json::to_value(report)?;
     assert_eq!(json["verdict"], "pass");
     assert_eq!(json["schema"], "sensor.report.v1");
 
     // Deserialize as canonical name
-    let back: SensorReport = serde_json::from_value(json).unwrap();
+    let back: SensorReport = serde_json::from_value(json)?;
     assert_eq!(back.verdict, Verdict::Pass);
+    Ok(())
 }

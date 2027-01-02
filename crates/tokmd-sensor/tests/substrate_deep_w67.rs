@@ -194,11 +194,14 @@ fn diff_range_fields_accessible() {
 }
 
 #[test]
-fn substrate_with_diff_range_preserves_it() {
+fn substrate_with_diff_range_preserves_it() -> anyhow::Result<()> {
     let sub = make_substrate(vec![], Some(sample_diff()));
     assert!(sub.diff_range.is_some());
-    let dr = sub.diff_range.unwrap();
+    let dr = sub
+        .diff_range
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(dr.base, "main");
+    Ok(())
 }
 
 #[test]
@@ -212,50 +215,59 @@ fn substrate_without_diff_range_is_none() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn substrate_serde_roundtrip_without_diff() {
+fn substrate_serde_roundtrip_without_diff() -> anyhow::Result<()> {
     let sub = make_substrate(vec![make_file("a.rs", "Rust", 100, false)], None);
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert_eq!(back.files.len(), 1);
     assert_eq!(back.total_code_lines, 100);
     assert!(back.diff_range.is_none());
+    Ok(())
 }
 
 #[test]
-fn substrate_serde_roundtrip_with_diff() {
+fn substrate_serde_roundtrip_with_diff() -> anyhow::Result<()> {
     let sub = make_substrate(
         vec![make_file("a.rs", "Rust", 100, true)],
         Some(sample_diff()),
     );
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert!(back.diff_range.is_some());
-    assert_eq!(back.diff_range.unwrap().commit_count, 5);
+    assert_eq!(
+        back.diff_range
+            .ok_or_else(|| anyhow::anyhow!("expected Some"))?
+            .commit_count,
+        5
+    );
+    Ok(())
 }
 
 #[test]
-fn diff_range_omitted_from_json_when_none() {
+fn diff_range_omitted_from_json_when_none() -> anyhow::Result<()> {
     let sub = make_substrate(vec![], None);
-    let json = serde_json::to_string(&sub).unwrap();
+    let json = serde_json::to_string(&sub)?;
     assert!(
         !json.contains("diff_range"),
         "None diff_range should be omitted"
     );
+    Ok(())
 }
 
 #[test]
-fn substrate_file_serde_roundtrip() {
+fn substrate_file_serde_roundtrip() -> anyhow::Result<()> {
     let f = make_file("src/main.rs", "Rust", 50, true);
-    let json = serde_json::to_string(&f).unwrap();
-    let back: SubstrateFile = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&f)?;
+    let back: SubstrateFile = serde_json::from_str(&json)?;
     assert_eq!(back.path, "src/main.rs");
     assert_eq!(back.lang, "Rust");
     assert_eq!(back.code, 50);
     assert!(back.in_diff);
+    Ok(())
 }
 
 #[test]
-fn lang_summary_serde_roundtrip() {
+fn lang_summary_serde_roundtrip() -> anyhow::Result<()> {
     let ls = LangSummary {
         files: 3,
         code: 200,
@@ -263,10 +275,11 @@ fn lang_summary_serde_roundtrip() {
         bytes: 9000,
         tokens: 1600,
     };
-    let json = serde_json::to_string(&ls).unwrap();
-    let back: LangSummary = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&ls)?;
+    let back: LangSummary = serde_json::from_str(&json)?;
     assert_eq!(back.files, 3);
     assert_eq!(back.code, 200);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -288,7 +301,7 @@ fn lang_summary_keys_sorted_alphabetically() {
 }
 
 #[test]
-fn substrate_json_deterministic_across_builds() {
+fn substrate_json_deterministic_across_builds() -> anyhow::Result<()> {
     let sub1 = make_substrate(
         vec![
             make_file("a.rs", "Rust", 10, false),
@@ -303,9 +316,10 @@ fn substrate_json_deterministic_across_builds() {
         ],
         Some(sample_diff()),
     );
-    let j1 = serde_json::to_string(&sub1).unwrap();
-    let j2 = serde_json::to_string(&sub2).unwrap();
+    let j1 = serde_json::to_string(&sub1)?;
+    let j2 = serde_json::to_string(&sub2)?;
     assert_eq!(j1, j2, "identical inputs must produce identical JSON");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -321,7 +335,7 @@ fn substrate_is_cloneable_for_multi_sensor_sharing() {
 }
 
 #[test]
-fn cloned_substrate_json_matches_original() {
+fn cloned_substrate_json_matches_original() -> anyhow::Result<()> {
     let sub = make_substrate(
         vec![
             make_file("a.rs", "Rust", 10, true),
@@ -330,7 +344,8 @@ fn cloned_substrate_json_matches_original() {
         Some(sample_diff()),
     );
     let clone = sub.clone();
-    let j1 = serde_json::to_string(&sub).unwrap();
-    let j2 = serde_json::to_string(&clone).unwrap();
+    let j1 = serde_json::to_string(&sub)?;
+    let j2 = serde_json::to_string(&clone)?;
     assert_eq!(j1, j2);
+    Ok(())
 }

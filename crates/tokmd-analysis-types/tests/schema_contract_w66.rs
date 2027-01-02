@@ -98,24 +98,27 @@ fn baseline_version_is_positive() {
 // ===========================================================================
 
 #[test]
-fn analysis_receipt_json_roundtrip() {
+fn analysis_receipt_json_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = make_analysis_receipt();
-    let json = serde_json::to_string_pretty(&receipt).unwrap();
-    let back: AnalysisReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&receipt)?;
+    let back: AnalysisReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, ANALYSIS_SCHEMA_VERSION);
     assert_eq!(back.mode, "analyze");
+    Ok(())
 }
 
 #[test]
-fn analysis_receipt_envelope_has_schema_version() {
+fn analysis_receipt_envelope_has_schema_version() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = make_analysis_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let val: Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let val: Value = serde_json::from_str(&json)?;
     assert_eq!(val["schema_version"], ANALYSIS_SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn analysis_receipt_with_all_optional_sections_roundtrip() {
+fn analysis_receipt_with_all_optional_sections_roundtrip() -> Result<(), Box<dyn std::error::Error>>
+{
     let mut receipt = make_analysis_receipt();
     receipt.archetype = Some(Archetype {
         kind: "library".into(),
@@ -138,11 +141,12 @@ fn analysis_receipt_with_all_optional_sections_roundtrip() {
             notes: "Eco-friendly".into(),
         }),
     });
-    let json = serde_json::to_string_pretty(&receipt).unwrap();
-    let back: AnalysisReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&receipt)?;
+    let back: AnalysisReceipt = serde_json::from_str(&json)?;
     assert!(back.archetype.is_some());
     assert!(back.entropy.is_some());
     assert!(back.fun.is_some());
+    Ok(())
 }
 
 // ===========================================================================
@@ -150,27 +154,30 @@ fn analysis_receipt_with_all_optional_sections_roundtrip() {
 // ===========================================================================
 
 #[test]
-fn analysis_receipt_ignores_extra_fields() {
+fn analysis_receipt_ignores_extra_fields() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = make_analysis_receipt();
-    let mut json: Value = serde_json::to_value(&receipt).unwrap();
-    json["future_enricher"] = Value::String("new_data".into());
-    json["v9_section"] = serde_json::json!({"score": 42});
-    let back: AnalysisReceipt = serde_json::from_value(json).unwrap();
+    let mut json: Value = serde_json::to_value(&receipt)?;
+    let obj = json.as_object_mut().ok_or("expected JSON object")?;
+    obj.insert("future_enricher".into(), Value::String("new_data".into()));
+    obj.insert("v9_section".into(), serde_json::json!({"score": 42}));
+    let back: AnalysisReceipt = serde_json::from_value(json)?;
     assert_eq!(back.schema_version, ANALYSIS_SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn analysis_receipt_missing_optional_sections_ok() {
+fn analysis_receipt_missing_optional_sections_ok() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = make_analysis_receipt();
-    let mut json: Value = serde_json::to_value(&receipt).unwrap();
-    let obj = json.as_object_mut().unwrap();
+    let mut json: Value = serde_json::to_value(&receipt)?;
+    let obj = json.as_object_mut().ok_or("expected JSON object")?;
     obj.remove("api_surface");
     obj.remove("fun");
     obj.remove("complexity");
-    let back: AnalysisReceipt = serde_json::from_value(json).unwrap();
+    let back: AnalysisReceipt = serde_json::from_value(json)?;
     assert!(back.api_surface.is_none());
     assert!(back.fun.is_none());
     assert!(back.complexity.is_none());
+    Ok(())
 }
 
 // ===========================================================================
@@ -178,103 +185,73 @@ fn analysis_receipt_missing_optional_sections_ok() {
 // ===========================================================================
 
 #[test]
-fn entropy_class_serializes_snake_case() {
+fn entropy_class_serializes_snake_case() -> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(serde_json::to_string(&EntropyClass::Low)?, "\"low\"");
+    assert_eq!(serde_json::to_string(&EntropyClass::Normal)?, "\"normal\"");
     assert_eq!(
-        serde_json::to_string(&EntropyClass::Low).unwrap(),
-        "\"low\""
-    );
-    assert_eq!(
-        serde_json::to_string(&EntropyClass::Normal).unwrap(),
-        "\"normal\""
-    );
-    assert_eq!(
-        serde_json::to_string(&EntropyClass::Suspicious).unwrap(),
+        serde_json::to_string(&EntropyClass::Suspicious)?,
         "\"suspicious\""
     );
-    assert_eq!(
-        serde_json::to_string(&EntropyClass::High).unwrap(),
-        "\"high\""
-    );
+    assert_eq!(serde_json::to_string(&EntropyClass::High)?, "\"high\"");
+    Ok(())
 }
 
 #[test]
-fn trend_class_serializes_snake_case() {
-    assert_eq!(
-        serde_json::to_string(&TrendClass::Rising).unwrap(),
-        "\"rising\""
-    );
-    assert_eq!(
-        serde_json::to_string(&TrendClass::Flat).unwrap(),
-        "\"flat\""
-    );
-    assert_eq!(
-        serde_json::to_string(&TrendClass::Falling).unwrap(),
-        "\"falling\""
-    );
+fn trend_class_serializes_snake_case() -> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(serde_json::to_string(&TrendClass::Rising)?, "\"rising\"");
+    assert_eq!(serde_json::to_string(&TrendClass::Flat)?, "\"flat\"");
+    assert_eq!(serde_json::to_string(&TrendClass::Falling)?, "\"falling\"");
+    Ok(())
 }
 
 #[test]
-fn license_source_kind_serializes_snake_case() {
+fn license_source_kind_serializes_snake_case() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(
-        serde_json::to_string(&LicenseSourceKind::Metadata).unwrap(),
+        serde_json::to_string(&LicenseSourceKind::Metadata)?,
         "\"metadata\""
     );
-    assert_eq!(
-        serde_json::to_string(&LicenseSourceKind::Text).unwrap(),
-        "\"text\""
-    );
+    assert_eq!(serde_json::to_string(&LicenseSourceKind::Text)?, "\"text\"");
+    Ok(())
 }
 
 #[test]
-fn complexity_risk_serializes_snake_case() {
+fn complexity_risk_serializes_snake_case() -> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(serde_json::to_string(&ComplexityRisk::Low)?, "\"low\"");
     assert_eq!(
-        serde_json::to_string(&ComplexityRisk::Low).unwrap(),
-        "\"low\""
-    );
-    assert_eq!(
-        serde_json::to_string(&ComplexityRisk::Moderate).unwrap(),
+        serde_json::to_string(&ComplexityRisk::Moderate)?,
         "\"moderate\""
     );
     assert_eq!(
-        serde_json::to_string(&ComplexityRisk::Critical).unwrap(),
+        serde_json::to_string(&ComplexityRisk::Critical)?,
         "\"critical\""
     );
+    Ok(())
 }
 
 #[test]
-fn technical_debt_level_serializes_snake_case() {
+fn technical_debt_level_serializes_snake_case() -> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(serde_json::to_string(&TechnicalDebtLevel::Low)?, "\"low\"");
     assert_eq!(
-        serde_json::to_string(&TechnicalDebtLevel::Low).unwrap(),
-        "\"low\""
-    );
-    assert_eq!(
-        serde_json::to_string(&TechnicalDebtLevel::Moderate).unwrap(),
+        serde_json::to_string(&TechnicalDebtLevel::Moderate)?,
         "\"moderate\""
     );
     assert_eq!(
-        serde_json::to_string(&TechnicalDebtLevel::High).unwrap(),
+        serde_json::to_string(&TechnicalDebtLevel::High)?,
         "\"high\""
     );
     assert_eq!(
-        serde_json::to_string(&TechnicalDebtLevel::Critical).unwrap(),
+        serde_json::to_string(&TechnicalDebtLevel::Critical)?,
         "\"critical\""
     );
+    Ok(())
 }
 
 #[test]
-fn near_dup_scope_serializes_kebab_case() {
-    assert_eq!(
-        serde_json::to_string(&NearDupScope::Module).unwrap(),
-        "\"module\""
-    );
-    assert_eq!(
-        serde_json::to_string(&NearDupScope::Lang).unwrap(),
-        "\"lang\""
-    );
-    assert_eq!(
-        serde_json::to_string(&NearDupScope::Global).unwrap(),
-        "\"global\""
-    );
+fn near_dup_scope_serializes_kebab_case() -> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(serde_json::to_string(&NearDupScope::Module)?, "\"module\"");
+    assert_eq!(serde_json::to_string(&NearDupScope::Lang)?, "\"lang\"");
+    assert_eq!(serde_json::to_string(&NearDupScope::Global)?, "\"global\"");
+    Ok(())
 }
 
 // ===========================================================================
@@ -282,15 +259,16 @@ fn near_dup_scope_serializes_kebab_case() {
 // ===========================================================================
 
 #[test]
-fn complexity_baseline_json_roundtrip() {
+fn complexity_baseline_json_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let baseline = ComplexityBaseline::new();
-    let json = serde_json::to_string_pretty(&baseline).unwrap();
-    let back: ComplexityBaseline = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&baseline)?;
+    let back: ComplexityBaseline = serde_json::from_str(&json)?;
     assert_eq!(back.baseline_version, BASELINE_VERSION);
+    Ok(())
 }
 
 #[test]
-fn topic_clouds_json_roundtrip() {
+fn topic_clouds_json_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let clouds = TopicClouds {
         per_module: {
             let mut m = BTreeMap::new();
@@ -312,14 +290,15 @@ fn topic_clouds_json_roundtrip() {
             df: 5,
         }],
     };
-    let json = serde_json::to_string_pretty(&clouds).unwrap();
-    let back: TopicClouds = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&clouds)?;
+    let back: TopicClouds = serde_json::from_str(&json)?;
     assert_eq!(back.overall.len(), 1);
     assert_eq!(back.per_module.len(), 1);
+    Ok(())
 }
 
 #[test]
-fn near_duplicate_report_json_roundtrip() {
+fn near_duplicate_report_json_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let report = NearDuplicateReport {
         params: NearDupParams {
             scope: NearDupScope::Module,
@@ -347,10 +326,11 @@ fn near_duplicate_report_json_roundtrip() {
         excluded_by_pattern: None,
         stats: None,
     };
-    let json = serde_json::to_string_pretty(&report).unwrap();
-    let back: NearDuplicateReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&report)?;
+    let back: NearDuplicateReport = serde_json::from_str(&json)?;
     assert_eq!(back.pairs.len(), 1);
     assert!(!back.truncated);
+    Ok(())
 }
 
 // ===========================================================================
@@ -358,11 +338,11 @@ fn near_duplicate_report_json_roundtrip() {
 // ===========================================================================
 
 #[test]
-fn analysis_receipt_required_fields_present() {
+fn analysis_receipt_required_fields_present() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = make_analysis_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let val: Value = serde_json::from_str(&json).unwrap();
-    let obj = val.as_object().unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let val: Value = serde_json::from_str(&json)?;
+    let obj = val.as_object().ok_or("expected JSON object")?;
     let expected_keys = [
         "schema_version",
         "generated_at_ms",
@@ -376,10 +356,11 @@ fn analysis_receipt_required_fields_present() {
     for key in &expected_keys {
         assert!(obj.contains_key(*key), "Missing expected key: {key}");
     }
+    Ok(())
 }
 
 #[test]
-fn analysis_args_meta_field_names_stable() {
+fn analysis_args_meta_field_names_stable() -> Result<(), Box<dyn std::error::Error>> {
     let args = AnalysisArgsMeta {
         preset: "receipt".into(),
         format: "json".into(),
@@ -392,16 +373,17 @@ fn analysis_args_meta_field_names_stable() {
         max_file_bytes: None,
         import_granularity: "module".into(),
     };
-    let json = serde_json::to_string(&args).unwrap();
-    let val: Value = serde_json::from_str(&json).unwrap();
-    let obj = val.as_object().unwrap();
+    let json = serde_json::to_string(&args)?;
+    let val: Value = serde_json::from_str(&json)?;
+    let obj = val.as_object().ok_or("expected JSON object")?;
     assert!(obj.contains_key("preset"));
     assert!(obj.contains_key("format"));
     assert!(obj.contains_key("import_granularity"));
+    Ok(())
 }
 
 #[test]
-fn commit_intent_kind_all_variants_roundtrip() {
+fn commit_intent_kind_all_variants_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let variants = [
         CommitIntentKind::Feat,
         CommitIntentKind::Fix,
@@ -417,8 +399,9 @@ fn commit_intent_kind_all_variants_roundtrip() {
         CommitIntentKind::Other,
     ];
     for variant in variants {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: CommitIntentKind = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: CommitIntentKind = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }

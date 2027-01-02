@@ -35,7 +35,7 @@ fn sensor_report_new_has_correct_defaults() {
 }
 
 #[test]
-fn sensor_report_full_roundtrip() {
+fn sensor_report_full_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let mut r = SensorReport::new(
         ToolMeta::tokmd("1.5.0", "cockpit"),
         "2024-06-01T12:00:00Z".into(),
@@ -53,16 +53,17 @@ fn sensor_report_full_roundtrip() {
         .with_artifacts(vec![Artifact::receipt("out/receipt.json")])
         .with_data(serde_json::json!({"key": "value"}));
 
-    let json = serde_json::to_string(&r).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&r)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.schema, SENSOR_REPORT_SCHEMA);
     assert_eq!(back.findings.len(), 1);
     assert!(back.artifacts.is_some());
     assert!(back.data.is_some());
+    Ok(())
 }
 
 #[test]
-fn sensor_report_with_capabilities() {
+fn sensor_report_with_capabilities() -> Result<(), Box<dyn std::error::Error>> {
     let mut caps = BTreeMap::new();
     caps.insert("mutation".into(), CapabilityStatus::available());
     caps.insert(
@@ -79,13 +80,14 @@ fn sensor_report_with_capabilities() {
     )
     .with_capabilities(caps);
 
-    let json = serde_json::to_string(&r).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
-    let caps = back.capabilities.unwrap();
+    let json = serde_json::to_string(&r)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
+    let caps = back.capabilities.ok_or("expected Some value")?;
     assert_eq!(caps.len(), 3);
     assert_eq!(caps["mutation"].status, CapabilityState::Available);
     assert_eq!(caps["coverage"].status, CapabilityState::Unavailable);
     assert_eq!(caps["semver"].status, CapabilityState::Skipped);
+    Ok(())
 }
 
 #[test]
@@ -120,13 +122,14 @@ fn tool_meta_new_and_tokmd() {
 }
 
 #[test]
-fn tool_meta_serde_roundtrip() {
+fn tool_meta_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let tm = ToolMeta::new("test", "1.0.0", "scan");
-    let json = serde_json::to_string(&tm).unwrap();
-    let back: ToolMeta = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&tm)?;
+    let back: ToolMeta = serde_json::from_str(&json)?;
     assert_eq!(back.name, "test");
     assert_eq!(back.version, "1.0.0");
     assert_eq!(back.mode, "scan");
+    Ok(())
 }
 
 // =============================================================================
@@ -134,7 +137,7 @@ fn tool_meta_serde_roundtrip() {
 // =============================================================================
 
 #[test]
-fn verdict_all_variants_serde() {
+fn verdict_all_variants_serde() -> Result<(), Box<dyn std::error::Error>> {
     for (v, expected) in [
         (Verdict::Pass, "pass"),
         (Verdict::Fail, "fail"),
@@ -142,11 +145,12 @@ fn verdict_all_variants_serde() {
         (Verdict::Skip, "skip"),
         (Verdict::Pending, "pending"),
     ] {
-        let json = serde_json::to_string(&v).unwrap();
+        let json = serde_json::to_string(&v)?;
         assert_eq!(json, format!("\"{}\"", expected));
-        let back: Verdict = serde_json::from_str(&json).unwrap();
+        let back: Verdict = serde_json::from_str(&json)?;
         assert_eq!(back, v);
     }
+    Ok(())
 }
 
 #[test]
@@ -155,7 +159,7 @@ fn verdict_default_is_pass() {
 }
 
 #[test]
-fn verdict_display_matches_serde() {
+fn verdict_display_matches_serde() -> Result<(), Box<dyn std::error::Error>> {
     for v in [
         Verdict::Pass,
         Verdict::Fail,
@@ -164,9 +168,10 @@ fn verdict_display_matches_serde() {
         Verdict::Pending,
     ] {
         let display = v.to_string();
-        let serde_str = serde_json::to_value(v).unwrap();
-        assert_eq!(display, serde_str.as_str().unwrap());
+        let serde_str = serde_json::to_value(v)?;
+        assert_eq!(display, serde_str.as_str().ok_or("expected JSON string")?);
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -194,7 +199,7 @@ fn finding_new_and_builders() {
 }
 
 #[test]
-fn finding_serde_roundtrip() {
+fn finding_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let f = Finding::new(
         "gate",
         "mutation",
@@ -203,26 +208,28 @@ fn finding_serde_roundtrip() {
         "below threshold",
     )
     .with_location(FindingLocation::path("src/main.rs"));
-    let json = serde_json::to_string(&f).unwrap();
-    let back: Finding = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&f)?;
+    let back: Finding = serde_json::from_str(&json)?;
     assert_eq!(back.check_id, "gate");
     assert_eq!(back.code, "mutation");
     assert_eq!(back.severity, FindingSeverity::Error);
+    Ok(())
 }
 
 #[test]
-fn finding_severity_all_variants() {
+fn finding_severity_all_variants() -> Result<(), Box<dyn std::error::Error>> {
     for (v, expected) in [
         (FindingSeverity::Error, "error"),
         (FindingSeverity::Warn, "warn"),
         (FindingSeverity::Info, "info"),
     ] {
-        let json = serde_json::to_string(&v).unwrap();
+        let json = serde_json::to_string(&v)?;
         assert_eq!(json, format!("\"{}\"", expected));
-        let back: FindingSeverity = serde_json::from_str(&json).unwrap();
+        let back: FindingSeverity = serde_json::from_str(&json)?;
         assert_eq!(back, v);
         assert_eq!(v.to_string(), expected);
     }
+    Ok(())
 }
 
 #[test]
@@ -275,7 +282,7 @@ fn finding_location_constructors() {
 // =============================================================================
 
 #[test]
-fn gate_results_serde_roundtrip() {
+fn gate_results_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let gr = GateResults::new(
         Verdict::Fail,
         vec![
@@ -287,14 +294,15 @@ fn gate_results_serde_roundtrip() {
             GateItem::new("coverage", Verdict::Pass),
         ],
     );
-    let json = serde_json::to_string(&gr).unwrap();
-    let back: GateResults = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&gr)?;
+    let back: GateResults = serde_json::from_str(&json)?;
     assert_eq!(back.status, Verdict::Fail);
     assert_eq!(back.items.len(), 2);
     assert_eq!(back.items[0].threshold, Some(80.0));
     assert_eq!(back.items[0].actual, Some(70.0));
     assert_eq!(back.items[0].reason.as_deref(), Some("below threshold"));
     assert_eq!(back.items[0].source.as_deref(), Some("ci_artifact"));
+    Ok(())
 }
 
 // =============================================================================
@@ -314,15 +322,16 @@ fn artifact_factory_methods() {
 }
 
 #[test]
-fn artifact_builders_roundtrip() {
+fn artifact_builders_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let a = Artifact::receipt("out/r.json")
         .with_id("analysis")
         .with_mime("application/json");
-    let json = serde_json::to_string(&a).unwrap();
-    let back: Artifact = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&a)?;
+    let back: Artifact = serde_json::from_str(&json)?;
     assert_eq!(back.id.as_deref(), Some("analysis"));
     assert_eq!(back.mime.as_deref(), Some("application/json"));
     assert_eq!(back.artifact_type, "receipt");
+    Ok(())
 }
 
 // =============================================================================
@@ -330,17 +339,18 @@ fn artifact_builders_roundtrip() {
 // =============================================================================
 
 #[test]
-fn capability_state_all_variants() {
+fn capability_state_all_variants() -> Result<(), Box<dyn std::error::Error>> {
     for (v, expected) in [
         (CapabilityState::Available, "available"),
         (CapabilityState::Unavailable, "unavailable"),
         (CapabilityState::Skipped, "skipped"),
     ] {
-        let json = serde_json::to_string(&v).unwrap();
+        let json = serde_json::to_string(&v)?;
         assert_eq!(json, format!("\"{}\"", expected));
-        let back: CapabilityState = serde_json::from_str(&json).unwrap();
+        let back: CapabilityState = serde_json::from_str(&json)?;
         assert_eq!(back, v);
     }
+    Ok(())
 }
 
 #[test]
@@ -420,7 +430,7 @@ fn finding_id_composition() {
 // =============================================================================
 
 #[test]
-fn sensor_report_ignores_unknown_fields() {
+fn sensor_report_ignores_unknown_fields() -> Result<(), Box<dyn std::error::Error>> {
     let json = r#"{
         "schema": "sensor.report.v1",
         "tool": {"name": "x", "version": "1", "mode": "m"},
@@ -430,13 +440,15 @@ fn sensor_report_ignores_unknown_fields() {
         "findings": [],
         "unknown_future_field": 42
     }"#;
-    let r: SensorReport = serde_json::from_str(json).unwrap();
+    let r: SensorReport = serde_json::from_str(json)?;
     assert_eq!(r.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn tool_meta_ignores_unknown_fields() {
+fn tool_meta_ignores_unknown_fields() -> Result<(), Box<dyn std::error::Error>> {
     let json = r#"{"name":"x","version":"1","mode":"m","extra":true}"#;
-    let tm: ToolMeta = serde_json::from_str(json).unwrap();
+    let tm: ToolMeta = serde_json::from_str(json)?;
     assert_eq!(tm.name, "x");
+    Ok(())
 }

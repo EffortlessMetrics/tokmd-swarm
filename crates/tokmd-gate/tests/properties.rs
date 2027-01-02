@@ -653,7 +653,19 @@ fn evaluate_single_rule(receipt: &Value, rule: &PolicyRule) -> tokmd_gate::RuleR
         allow_missing: false,
     };
     let result = evaluate_policy(receipt, &policy);
-    result.rule_results.into_iter().next().unwrap()
+    assert_eq!(result.rule_results.len(), 1);
+    result
+        .rule_results
+        .into_iter()
+        .next()
+        .unwrap_or(tokmd_gate::RuleResult {
+            name: rule.name.clone(),
+            passed: false,
+            level: rule.level,
+            actual: None,
+            expected: String::new(),
+            message: Some("missing rule result".into()),
+        })
 }
 
 proptest! {

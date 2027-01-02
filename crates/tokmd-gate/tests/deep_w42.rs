@@ -388,7 +388,7 @@ fn multiple_rules_mixed_levels() {
 // =========================================================================
 
 #[test]
-fn toml_complex_policy_with_all_options() {
+fn toml_complex_policy_with_all_options() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 fail_fast = true
 allow_missing = true
@@ -414,7 +414,7 @@ op = "in"
 values = ["Rust", "Go", "Python"]
 level = "error"
 "#;
-    let policy = PolicyConfig::from_toml(toml).unwrap();
+    let policy = PolicyConfig::from_toml(toml)?;
     assert!(policy.fail_fast);
     assert!(policy.allow_missing);
     assert_eq!(policy.rules.len(), 3);
@@ -423,10 +423,11 @@ level = "error"
     assert_eq!(policy.rules[2].op, RuleOperator::In);
     assert!(policy.rules[2].values.is_some());
     assert_eq!(policy.rules[2].values.as_ref().unwrap().len(), 3);
+    Ok(())
 }
 
 #[test]
-fn toml_minimal_policy() {
+fn toml_minimal_policy() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 [[rules]]
 name = "check"
@@ -434,11 +435,12 @@ pointer = "/x"
 op = "eq"
 value = 1
 "#;
-    let policy = PolicyConfig::from_toml(toml).unwrap();
+    let policy = PolicyConfig::from_toml(toml)?;
     assert!(!policy.fail_fast);
     assert!(!policy.allow_missing);
     assert_eq!(policy.rules.len(), 1);
     assert_eq!(policy.rules[0].level, RuleLevel::Error); // default
+    Ok(())
 }
 
 #[test]
@@ -669,7 +671,7 @@ fn ratchet_zero_to_zero_is_zero_pct() {
 }
 
 #[test]
-fn ratchet_config_from_toml_roundtrip() {
+fn ratchet_config_from_toml_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let toml = r#"
 fail_fast = true
 allow_missing_baseline = true
@@ -681,7 +683,7 @@ max_increase_pct = 5.0
 level = "warn"
 description = "Keep complexity low"
 "#;
-    let config = RatchetConfig::from_toml(toml).unwrap();
+    let config = RatchetConfig::from_toml(toml)?;
     assert!(config.fail_fast);
     assert!(config.allow_missing_baseline);
     assert!(!config.allow_missing_current);
@@ -691,6 +693,7 @@ description = "Keep complexity low"
         config.rules[0].description.as_deref(),
         Some("Keep complexity low")
     );
+    Ok(())
 }
 
 #[test]
@@ -776,7 +779,7 @@ fn no_message_on_pass() {
 // =========================================================================
 
 #[test]
-fn toml_all_operators() {
+fn toml_all_operators() -> Result<(), Box<dyn std::error::Error>> {
     for (op_str, expected_op) in [
         ("gt", RuleOperator::Gt),
         ("gte", RuleOperator::Gte),
@@ -795,12 +798,13 @@ pointer = "/x"
 op = "{op_str}"
 "#
         );
-        let policy = PolicyConfig::from_toml(&toml).unwrap();
+        let policy = PolicyConfig::from_toml(&toml)?;
         assert_eq!(
             policy.rules[0].op, expected_op,
             "operator mismatch for {op_str}"
         );
     }
+    Ok(())
 }
 
 // =========================================================================

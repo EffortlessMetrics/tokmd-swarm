@@ -55,7 +55,7 @@ fn base_receipt() -> AnalysisReceipt {
 }
 
 #[test]
-fn complexity_baseline_from_analysis_fallback_totals() {
+fn complexity_baseline_from_analysis_fallback_totals() -> Result<(), Box<dyn std::error::Error>> {
     let mut receipt = base_receipt();
 
     // Instead of instantiating DerivedReport manually, we can parse it from json
@@ -90,7 +90,7 @@ fn complexity_baseline_from_analysis_fallback_totals() {
         "integrity": { "algo": "", "hash": "", "entries": 0 }
     }"#;
 
-    let derived: DerivedReport = serde_json::from_str(derived_json).unwrap();
+    let derived: DerivedReport = serde_json::from_str(derived_json)?;
     receipt.derived = Some(derived);
 
     // Explicitly set complexity to None to trigger fallback logic
@@ -109,4 +109,5 @@ fn complexity_baseline_from_analysis_fallback_totals() {
     // Other metrics should be zero/default
     assert_eq!(baseline.metrics.function_count, 0);
     assert_eq!(baseline.metrics.max_cyclomatic, 0);
+    Ok(())
 }

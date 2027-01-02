@@ -20,14 +20,18 @@ const KNOWN_MODES: &[&str] = &[
 fn assert_envelope_shape(mode: &str, args_json: &str) {
     let result = run_json(mode, args_json);
 
-    let envelope: Value =
-        serde_json::from_str(&result).expect("run_json must always return valid JSON");
-
+    let parsed: Result<Value, _> = serde_json::from_str(&result);
     assert!(
-        envelope.get("ok").and_then(Value::as_bool).is_some(),
-        "envelope must have boolean 'ok' field, got: {}",
-        result
+        parsed.is_ok(),
+        "run_json must always return valid JSON, got: {result}"
     );
+    if let Ok(envelope) = parsed {
+        assert!(
+            envelope.get("ok").and_then(Value::as_bool).is_some(),
+            "envelope must have boolean 'ok' field, got: {}",
+            result
+        );
+    }
 }
 
 fuzz_target!(|data: &[u8]| {

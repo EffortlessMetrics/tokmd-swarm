@@ -160,13 +160,14 @@ mod tests {
     }
 
     #[test]
-    fn serde_roundtrip() {
+    fn serde_roundtrip() -> anyhow::Result<()> {
         let sub = sample_substrate();
-        let json = serde_json::to_string(&sub).unwrap();
-        let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&sub)?;
+        let back: RepoSubstrate = serde_json::from_str(&json)?;
         assert_eq!(back.files.len(), 2);
         assert_eq!(back.total_code_lines, 150);
         assert!(back.diff_range.is_some());
+        Ok(())
     }
 
     #[test]

@@ -174,12 +174,16 @@ fn substrate_totals_are_consistent() {
 }
 
 #[test]
-fn substrate_lang_summary_aggregates_correctly() {
+fn substrate_lang_summary_aggregates_correctly() -> anyhow::Result<()> {
     let sub = single_lang_substrate();
-    let rust = &sub.lang_summary["Rust"];
+    let rust = sub
+        .lang_summary
+        .get("Rust")
+        .ok_or_else(|| anyhow::anyhow!("expected Rust lang_summary"))?;
     assert_eq!(rust.files, 2);
     assert_eq!(rust.code, 200);
     assert_eq!(rust.lines, 260);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -202,15 +206,19 @@ fn diff_files_empty_when_no_changes() {
 }
 
 #[test]
-fn diff_range_fields_populated() {
+fn diff_range_fields_populated() -> anyhow::Result<()> {
     let sub = single_lang_substrate();
-    let dr = sub.diff_range.as_ref().unwrap();
+    let dr = sub
+        .diff_range
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(dr.base, "v1.0.0");
     assert_eq!(dr.head, "v1.1.0");
     assert_eq!(dr.commit_count, 5);
     assert_eq!(dr.insertions, 20);
     assert_eq!(dr.deletions, 8);
     assert_eq!(dr.changed_files.len(), 1);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -260,43 +268,54 @@ fn empty_substrate_diff_range_is_none() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn serde_roundtrip_single_lang() {
+fn serde_roundtrip_single_lang() -> anyhow::Result<()> {
     let sub = single_lang_substrate();
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert_eq!(back.files.len(), sub.files.len());
     assert_eq!(back.total_code_lines, sub.total_code_lines);
     assert_eq!(back.repo_root, sub.repo_root);
     assert!(back.diff_range.is_some());
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_multi_lang() {
+fn serde_roundtrip_multi_lang() -> anyhow::Result<()> {
     let sub = multi_lang_substrate();
-    let json = serde_json::to_string_pretty(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert_eq!(back.lang_summary.len(), 3);
     assert_eq!(back.files.len(), 3);
     assert!(back.diff_range.is_none());
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_empty() {
+fn serde_roundtrip_empty() -> anyhow::Result<()> {
     let sub = empty_substrate();
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     assert!(back.files.is_empty());
     assert_eq!(back.total_code_lines, 0);
     // diff_range should be omitted from JSON (skip_serializing_if)
     assert!(!json.contains("diff_range"));
+    Ok(())
 }
 
 #[test]
-fn substrate_file_in_diff_preserved_through_serde() {
+fn substrate_file_in_diff_preserved_through_serde() -> anyhow::Result<()> {
     let sub = single_lang_substrate();
-    let json = serde_json::to_string(&sub).unwrap();
-    let back: RepoSubstrate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sub)?;
+    let back: RepoSubstrate = serde_json::from_str(&json)?;
     let in_diff_count = back.files.iter().filter(|f| f.in_diff).count();
     assert_eq!(in_diff_count, 1);
-    assert!(back.files.iter().find(|f| f.in_diff).unwrap().path == "src/lib.rs");
+    assert!(
+        back.files
+            .iter()
+            .find(|f| f.in_diff)
+            .ok_or_else(|| anyhow::anyhow!("expected Some"))?
+            .path
+            == "src/lib.rs"
+    );
+    Ok(())
 }

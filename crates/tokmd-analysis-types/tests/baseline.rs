@@ -55,7 +55,7 @@ fn base_receipt() -> AnalysisReceipt {
 }
 
 #[test]
-fn complexity_histogram_to_ascii_formats_lines() {
+fn complexity_histogram_to_ascii_formats_lines() -> Result<(), Box<dyn std::error::Error>> {
     let histogram = ComplexityHistogram {
         buckets: vec![0, 5, 10],
         counts: vec![2, 0, 4],
@@ -70,15 +70,16 @@ fn complexity_histogram_to_ascii_formats_lines() {
 
     let counts: Vec<u32> = lines
         .iter()
-        .map(|line| {
-            line.split_whitespace()
+        .map(|line| -> Result<u32, Box<dyn std::error::Error>> {
+            let last = line
+                .split_whitespace()
                 .last()
-                .unwrap()
-                .parse::<u32>()
-                .unwrap()
+                .ok_or("expected count token on histogram line")?;
+            Ok(last.parse::<u32>()?)
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
     assert_eq!(counts, vec![2, 0, 4]);
+    Ok(())
 }
 
 #[test]

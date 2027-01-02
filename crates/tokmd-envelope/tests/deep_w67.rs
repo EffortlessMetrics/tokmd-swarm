@@ -65,18 +65,19 @@ fn new_report_has_no_data() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn minimal_report_serde_roundtrip() {
+fn minimal_report_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let r = base_report();
-    let json = serde_json::to_string(&r).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&r)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.schema, r.schema);
     assert_eq!(back.verdict, r.verdict);
     assert_eq!(back.summary, r.summary);
     assert_eq!(back.tool.name, r.tool.name);
+    Ok(())
 }
 
 #[test]
-fn full_report_serde_roundtrip() {
+fn full_report_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let mut r = SensorReport::new(
         ToolMeta::new("custom-tool", "2.0.0", "analyze"),
         "2025-06-01T12:00:00Z".to_string(),
@@ -93,22 +94,36 @@ fn full_report_serde_roundtrip() {
         ])
         .with_data(serde_json::json!({"extra": 42}));
 
-    let json = serde_json::to_string_pretty(&r).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&r)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.findings.len(), 1);
     assert_eq!(back.findings[0].fingerprint.as_ref().unwrap().len(), 32);
-    assert_eq!(back.artifacts.as_ref().unwrap().len(), 2);
-    assert_eq!(back.capabilities.as_ref().unwrap().len(), 2);
-    assert_eq!(back.data.as_ref().unwrap()["extra"], 42);
+    assert_eq!(
+        back.artifacts.as_ref().ok_or("expected Some value")?.len(),
+        2
+    );
+    assert_eq!(
+        back.capabilities
+            .as_ref()
+            .ok_or("expected Some value")?
+            .len(),
+        2
+    );
+    assert_eq!(
+        back.data.as_ref().ok_or("expected Some value")?["extra"],
+        42
+    );
+    Ok(())
 }
 
 #[test]
-fn none_fields_omitted_from_json() {
+fn none_fields_omitted_from_json() -> Result<(), Box<dyn std::error::Error>> {
     let r = base_report();
-    let json = serde_json::to_string(&r).unwrap();
+    let json = serde_json::to_string(&r)?;
     assert!(!json.contains("\"artifacts\""));
     assert!(!json.contains("\"capabilities\""));
     assert!(!json.contains("\"data\""));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -219,7 +234,7 @@ fn gate_results_fail() {
 }
 
 #[test]
-fn gate_results_serde_roundtrip() {
+fn gate_results_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let g = GateResults::new(
         Verdict::Warn,
         vec![
@@ -229,10 +244,11 @@ fn gate_results_serde_roundtrip() {
                 .with_source("ci"),
         ],
     );
-    let json = serde_json::to_string(&g).unwrap();
-    let back: GateResults = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&g)?;
+    let back: GateResults = serde_json::from_str(&json)?;
     assert_eq!(back.items.len(), 2);
     assert_eq!(back.items[1].source.as_deref(), Some("ci"));
+    Ok(())
 }
 
 #[test]
@@ -274,16 +290,17 @@ fn artifact_builders() {
 }
 
 #[test]
-fn artifacts_serde_roundtrip() {
+fn artifacts_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let arts = vec![
         Artifact::comment("out/comment.md").with_id("pr-comment"),
         Artifact::badge("out/badge.svg"),
     ];
-    let json = serde_json::to_string(&arts).unwrap();
-    let back: Vec<Artifact> = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&arts)?;
+    let back: Vec<Artifact> = serde_json::from_str(&json)?;
     assert_eq!(back.len(), 2);
     assert_eq!(back[0].id.as_deref(), Some("pr-comment"));
     assert!(back[1].id.is_none());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -307,12 +324,13 @@ fn tool_meta_custom() {
 }
 
 #[test]
-fn tool_meta_serde_roundtrip() {
+fn tool_meta_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let t = ToolMeta::new("test", "3.0.0", "mode");
-    let json = serde_json::to_string(&t).unwrap();
-    let back: ToolMeta = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&t)?;
+    let back: ToolMeta = serde_json::from_str(&json)?;
     assert_eq!(back.name, "test");
     assert_eq!(back.version, "3.0.0");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -351,7 +369,7 @@ fn verdict_serde_lowercase() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn envelope_json_deterministic() {
+fn envelope_json_deterministic() -> Result<(), Box<dyn std::error::Error>> {
     let build = || {
         let mut r = SensorReport::new(
             ToolMeta::tokmd("1.5.0", "cockpit"),
@@ -367,24 +385,26 @@ fn envelope_json_deterministic() {
         r.with_capabilities(caps)
             .with_artifacts(vec![Artifact::receipt("out/r.json")])
     };
-    let j1 = serde_json::to_string(&build()).unwrap();
-    let j2 = serde_json::to_string(&build()).unwrap();
+    let j1 = serde_json::to_string(&build())?;
+    let j2 = serde_json::to_string(&build())?;
     assert_eq!(j1, j2, "identical builds must produce identical JSON");
+    Ok(())
 }
 
 #[test]
-fn capabilities_sorted_by_key_in_json() {
+fn capabilities_sorted_by_key_in_json() -> Result<(), Box<dyn std::error::Error>> {
     let mut caps = BTreeMap::new();
     caps.insert("z-last".to_string(), CapabilityStatus::available());
     caps.insert("a-first".to_string(), CapabilityStatus::skipped("n/a"));
     caps.insert("m-middle".to_string(), CapabilityStatus::unavailable("x"));
     let r = base_report().with_capabilities(caps);
-    let json = serde_json::to_string(&r).unwrap();
-    let a_pos = json.find("a-first").unwrap();
-    let m_pos = json.find("m-middle").unwrap();
-    let z_pos = json.find("z-last").unwrap();
+    let json = serde_json::to_string(&r)?;
+    let a_pos = json.find("a-first").ok_or("expected substring")?;
+    let m_pos = json.find("m-middle").ok_or("expected substring")?;
+    let z_pos = json.find("z-last").ok_or("expected substring")?;
     assert!(
         a_pos < m_pos && m_pos < z_pos,
         "capabilities must be sorted"
     );
+    Ok(())
 }

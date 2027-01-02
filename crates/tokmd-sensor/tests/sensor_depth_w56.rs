@@ -255,27 +255,30 @@ fn sensor_version_returns_semver() {
 }
 
 #[test]
-fn sensor_run_pass_when_under_threshold() {
+fn sensor_run_pass_when_under_threshold() -> anyhow::Result<()> {
     let s = SimpleSensor;
     let settings = SimpleSettings { threshold: 500 };
-    let report = s.run(&settings, &single_file_substrate()).unwrap();
+    let report = s.run(&settings, &single_file_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn sensor_run_warn_when_over_threshold() {
+fn sensor_run_warn_when_over_threshold() -> anyhow::Result<()> {
     let s = SimpleSensor;
     let settings = SimpleSettings { threshold: 50 };
-    let report = s.run(&settings, &single_file_substrate()).unwrap();
+    let report = s.run(&settings, &single_file_substrate())?;
     assert_eq!(report.verdict, Verdict::Warn);
+    Ok(())
 }
 
 #[test]
-fn sensor_run_pass_at_exact_threshold() {
+fn sensor_run_pass_at_exact_threshold() -> anyhow::Result<()> {
     let s = SimpleSensor;
     let settings = SimpleSettings { threshold: 100 };
-    let report = s.run(&settings, &single_file_substrate()).unwrap();
+    let report = s.run(&settings, &single_file_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
@@ -302,65 +305,59 @@ fn multiple_sensor_impls_coexist() {
 // ──────────────────────────────────────────────────────────────────────
 
 #[test]
-fn report_schema_is_sensor_report_v1() {
+fn report_schema_is_sensor_report_v1() -> anyhow::Result<()> {
     let s = SimpleSensor;
-    let report = s
-        .run(&SimpleSettings { threshold: 999 }, &single_file_substrate())
-        .unwrap();
+    let report = s.run(&SimpleSettings { threshold: 999 }, &single_file_substrate())?;
     assert_eq!(report.schema, "sensor.report.v1");
+    Ok(())
 }
 
 #[test]
-fn report_tool_meta_matches_sensor() {
+fn report_tool_meta_matches_sensor() -> anyhow::Result<()> {
     let s = SimpleSensor;
-    let report = s
-        .run(&SimpleSettings { threshold: 999 }, &single_file_substrate())
-        .unwrap();
+    let report = s.run(&SimpleSettings { threshold: 999 }, &single_file_substrate())?;
     assert_eq!(report.tool.name, "simple");
     assert_eq!(report.tool.version, "1.0.0");
     assert_eq!(report.tool.mode, "check");
+    Ok(())
 }
 
 #[test]
-fn report_summary_contains_line_count() {
+fn report_summary_contains_line_count() -> anyhow::Result<()> {
     let s = SimpleSensor;
-    let report = s
-        .run(&SimpleSettings { threshold: 999 }, &single_file_substrate())
-        .unwrap();
+    let report = s.run(&SimpleSettings { threshold: 999 }, &single_file_substrate())?;
     assert!(
         report.summary.contains("100"),
         "summary should mention line count"
     );
+    Ok(())
 }
 
 #[test]
-fn report_generated_at_is_populated() {
+fn report_generated_at_is_populated() -> anyhow::Result<()> {
     let s = SimpleSensor;
-    let report = s
-        .run(&SimpleSettings { threshold: 999 }, &single_file_substrate())
-        .unwrap();
+    let report = s.run(&SimpleSettings { threshold: 999 }, &single_file_substrate())?;
     assert!(!report.generated_at.is_empty());
+    Ok(())
 }
 
 #[test]
-fn report_json_roundtrip() {
+fn report_json_roundtrip() -> anyhow::Result<()> {
     let s = SimpleSensor;
-    let report = s
-        .run(&SimpleSettings { threshold: 999 }, &single_file_substrate())
-        .unwrap();
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let report = s.run(&SimpleSettings { threshold: 999 }, &single_file_substrate())?;
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.verdict, report.verdict);
     assert_eq!(back.summary, report.summary);
     assert_eq!(back.schema, report.schema);
+    Ok(())
 }
 
 #[test]
-fn report_with_artifacts() {
+fn report_with_artifacts() -> anyhow::Result<()> {
     let s = SimpleSensor;
     let report = s
-        .run(&SimpleSettings { threshold: 999 }, &single_file_substrate())
-        .unwrap()
+        .run(&SimpleSettings { threshold: 999 }, &single_file_substrate())?
         .with_artifacts(vec![Artifact {
             id: None,
             artifact_type: "receipt".to_string(),
@@ -368,18 +365,26 @@ fn report_with_artifacts() {
             mime: Some("application/json".to_string()),
         }]);
     assert!(report.artifacts.is_some());
-    assert_eq!(report.artifacts.as_ref().unwrap().len(), 1);
+    assert_eq!(
+        report
+            .artifacts
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("expected Some"))?
+            .len(),
+        1
+    );
+    Ok(())
 }
 
 #[test]
-fn report_with_data_payload() {
+fn report_with_data_payload() -> anyhow::Result<()> {
     let s = SimpleSensor;
     let data = serde_json::json!({"key": "value", "count": 42});
     let report = s
-        .run(&SimpleSettings { threshold: 999 }, &single_file_substrate())
-        .unwrap()
+        .run(&SimpleSettings { threshold: 999 }, &single_file_substrate())?
         .with_data(data.clone());
     assert_eq!(report.data, Some(data));
+    Ok(())
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -387,32 +392,34 @@ fn report_with_data_payload() {
 // ──────────────────────────────────────────────────────────────────────
 
 #[test]
-fn finding_sensor_no_findings_when_all_small() {
+fn finding_sensor_no_findings_when_all_small() -> anyhow::Result<()> {
     let s = FindingSensor;
     let settings = FindingSettings {
         max_lines_per_file: 500,
     };
-    let report = s.run(&settings, &single_file_substrate()).unwrap();
+    let report = s.run(&settings, &single_file_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 #[test]
-fn finding_sensor_warns_on_large_file() {
+fn finding_sensor_warns_on_large_file() -> anyhow::Result<()> {
     let substrate = make_substrate(vec![file("big.rs", "Rust", 1000, 1200)], None);
     let s = FindingSensor;
     let settings = FindingSettings {
         max_lines_per_file: 500,
     };
-    let report = s.run(&settings, &substrate).unwrap();
+    let report = s.run(&settings, &substrate)?;
     assert_eq!(report.verdict, Verdict::Warn);
     assert_eq!(report.findings.len(), 1);
     assert_eq!(report.findings[0].code, "large-file");
     assert!(report.findings[0].message.contains("big.rs"));
+    Ok(())
 }
 
 #[test]
-fn finding_sensor_multiple_findings() {
+fn finding_sensor_multiple_findings() -> anyhow::Result<()> {
     let substrate = make_substrate(
         vec![
             file("a.rs", "Rust", 600, 700),
@@ -425,9 +432,10 @@ fn finding_sensor_multiple_findings() {
     let settings = FindingSettings {
         max_lines_per_file: 100,
     };
-    let report = s.run(&settings, &substrate).unwrap();
+    let report = s.run(&settings, &substrate)?;
     assert_eq!(report.verdict, Verdict::Warn);
     assert_eq!(report.findings.len(), 2);
+    Ok(())
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -435,24 +443,32 @@ fn finding_sensor_multiple_findings() {
 // ──────────────────────────────────────────────────────────────────────
 
 #[test]
-fn capability_sensor_rust_available() {
+fn capability_sensor_rust_available() -> anyhow::Result<()> {
     let s = CapabilitySensor;
-    let report = s.run(&EmptySettings, &single_file_substrate()).unwrap();
-    let caps = report.capabilities.as_ref().unwrap();
+    let report = s.run(&EmptySettings, &single_file_substrate())?;
+    let caps = report
+        .capabilities
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(caps["rust-analysis"].status, CapabilityState::Available);
+    Ok(())
 }
 
 #[test]
-fn capability_sensor_git_skipped_without_diff() {
+fn capability_sensor_git_skipped_without_diff() -> anyhow::Result<()> {
     let s = CapabilitySensor;
-    let report = s.run(&EmptySettings, &single_file_substrate()).unwrap();
-    let caps = report.capabilities.as_ref().unwrap();
+    let report = s.run(&EmptySettings, &single_file_substrate())?;
+    let caps = report
+        .capabilities
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(caps["git-history"].status, CapabilityState::Skipped);
     assert!(caps["git-history"].reason.is_some());
+    Ok(())
 }
 
 #[test]
-fn capability_sensor_git_available_with_diff() {
+fn capability_sensor_git_available_with_diff() -> anyhow::Result<()> {
     let diff = DiffRange {
         base: "main".to_string(),
         head: "HEAD".to_string(),
@@ -463,18 +479,26 @@ fn capability_sensor_git_available_with_diff() {
     };
     let substrate = make_substrate(vec![file("src/lib.rs", "Rust", 100, 120)], Some(diff));
     let s = CapabilitySensor;
-    let report = s.run(&EmptySettings, &substrate).unwrap();
-    let caps = report.capabilities.as_ref().unwrap();
+    let report = s.run(&EmptySettings, &substrate)?;
+    let caps = report
+        .capabilities
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(caps["git-history"].status, CapabilityState::Available);
+    Ok(())
 }
 
 #[test]
-fn capability_sensor_rust_unavailable_for_python_only() {
+fn capability_sensor_rust_unavailable_for_python_only() -> anyhow::Result<()> {
     let substrate = make_substrate(vec![file("main.py", "Python", 50, 60)], None);
     let s = CapabilitySensor;
-    let report = s.run(&EmptySettings, &substrate).unwrap();
-    let caps = report.capabilities.as_ref().unwrap();
+    let report = s.run(&EmptySettings, &substrate)?;
+    let caps = report
+        .capabilities
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("expected Some"))?;
     assert_eq!(caps["rust-analysis"].status, CapabilityState::Unavailable);
+    Ok(())
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -482,41 +506,45 @@ fn capability_sensor_rust_unavailable_for_python_only() {
 // ──────────────────────────────────────────────────────────────────────
 
 #[test]
-fn sensor_on_empty_substrate() {
+fn sensor_on_empty_substrate() -> anyhow::Result<()> {
     let s = SimpleSensor;
     let settings = SimpleSettings { threshold: 0 };
-    let report = s.run(&settings, &empty_substrate()).unwrap();
+    let report = s.run(&settings, &empty_substrate())?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn sensor_deterministic_across_runs() {
+fn sensor_deterministic_across_runs() -> anyhow::Result<()> {
     let s = SimpleSensor;
     let settings = SimpleSettings { threshold: 999 };
     let sub = single_file_substrate();
-    let r1 = s.run(&settings, &sub).unwrap();
-    let r2 = s.run(&settings, &sub).unwrap();
+    let r1 = s.run(&settings, &sub)?;
+    let r2 = s.run(&settings, &sub)?;
     assert_eq!(r1.verdict, r2.verdict);
     assert_eq!(r1.summary, r2.summary);
     assert_eq!(r1.schema, r2.schema);
+    Ok(())
 }
 
 #[test]
-fn sensor_json_deterministic() {
+fn sensor_json_deterministic() -> anyhow::Result<()> {
     let s = SimpleSensor;
     let settings = SimpleSettings { threshold: 999 };
     let sub = single_file_substrate();
-    let j1 = serde_json::to_string(&s.run(&settings, &sub).unwrap()).unwrap();
-    let j2 = serde_json::to_string(&s.run(&settings, &sub).unwrap()).unwrap();
+    let j1 = serde_json::to_string(&s.run(&settings, &sub)?)?;
+    let j2 = serde_json::to_string(&s.run(&settings, &sub)?)?;
     assert_eq!(j1, j2);
+    Ok(())
 }
 
 #[test]
-fn settings_json_roundtrip() {
+fn settings_json_roundtrip() -> anyhow::Result<()> {
     let settings = SimpleSettings { threshold: 42 };
-    let json = serde_json::to_string(&settings).unwrap();
-    let back: SimpleSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&settings)?;
+    let back: SimpleSettings = serde_json::from_str(&json)?;
     assert_eq!(back.threshold, 42);
+    Ok(())
 }
 
 #[test]
@@ -554,7 +582,7 @@ fn verdict_default_is_pass() {
 // ──────────────────────────────────────────────────────────────────────
 
 #[test]
-fn substrate_builder_scans_sensor_crate_src() {
+fn substrate_builder_scans_sensor_crate_src() -> anyhow::Result<()> {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let substrate = tokmd_sensor::substrate_builder::build_substrate(
         &format!("{}/src", manifest_dir),
@@ -562,17 +590,17 @@ fn substrate_builder_scans_sensor_crate_src() {
         &[],
         2,
         None,
-    )
-    .unwrap();
+    )?;
     assert!(!substrate.files.is_empty());
     assert!(substrate.lang_summary.contains_key("Rust"));
     assert!(substrate.total_code_lines > 0);
     assert!(substrate.total_bytes > 0);
     assert!(substrate.total_tokens > 0);
+    Ok(())
 }
 
 #[test]
-fn substrate_builder_totals_match_file_sums() {
+fn substrate_builder_totals_match_file_sums() -> anyhow::Result<()> {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let substrate = tokmd_sensor::substrate_builder::build_substrate(
         &format!("{}/src", manifest_dir),
@@ -580,8 +608,7 @@ fn substrate_builder_totals_match_file_sums() {
         &[],
         2,
         None,
-    )
-    .unwrap();
+    )?;
 
     let sum_code: usize = substrate.files.iter().map(|f| f.code).sum();
     let sum_bytes: usize = substrate.files.iter().map(|f| f.bytes).sum();
@@ -589,10 +616,11 @@ fn substrate_builder_totals_match_file_sums() {
     assert_eq!(substrate.total_code_lines, sum_code);
     assert_eq!(substrate.total_bytes, sum_bytes);
     assert_eq!(substrate.total_tokens, sum_tokens);
+    Ok(())
 }
 
 #[test]
-fn substrate_builder_lang_summary_matches_files() {
+fn substrate_builder_lang_summary_matches_files() -> anyhow::Result<()> {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let substrate = tokmd_sensor::substrate_builder::build_substrate(
         &format!("{}/src", manifest_dir),
@@ -600,8 +628,7 @@ fn substrate_builder_lang_summary_matches_files() {
         &[],
         2,
         None,
-    )
-    .unwrap();
+    )?;
 
     for (lang, summary) in &substrate.lang_summary {
         let lang_files: Vec<_> = substrate.files.iter().filter(|f| &f.lang == lang).collect();
@@ -609,4 +636,5 @@ fn substrate_builder_lang_summary_matches_files() {
         let sum_code: usize = lang_files.iter().map(|f| f.code).sum();
         assert_eq!(summary.code, sum_code);
     }
+    Ok(())
 }

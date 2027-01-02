@@ -11,25 +11,28 @@ use tokmd_envelope::ffi::*;
 // ===========================================================================
 
 #[test]
-fn success_envelope_has_ok_true() {
+fn success_envelope_has_ok_true() -> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({"ok": true, "data": {"mode": "lang"}});
-    let val = parse_envelope(&envelope.to_string()).unwrap();
+    let val = parse_envelope(&envelope.to_string())?;
     assert_eq!(val["ok"], true);
+    Ok(())
 }
 
 #[test]
-fn success_envelope_data_extraction() {
+fn success_envelope_data_extraction() -> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({"ok": true, "data": {"schema_version": 2, "mode": "lang"}});
-    let data = extract_data(envelope).unwrap();
+    let data = extract_data(envelope)?;
     assert_eq!(data["schema_version"], 2);
     assert_eq!(data["mode"], "lang");
+    Ok(())
 }
 
 #[test]
-fn success_envelope_without_data_returns_full_envelope() {
+fn success_envelope_without_data_returns_full_envelope() -> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({"ok": true, "schema_version": 2});
-    let data = extract_data(envelope.clone()).unwrap();
+    let data = extract_data(envelope.clone())?;
     assert_eq!(data, envelope);
+    Ok(())
 }
 
 // ===========================================================================
@@ -104,19 +107,21 @@ fn missing_ok_field_treated_as_false() {
 // ===========================================================================
 
 #[test]
-fn extract_data_json_returns_valid_json() {
+fn extract_data_json_returns_valid_json() -> Result<(), Box<dyn std::error::Error>> {
     let input = json!({"ok": true, "data": {"v": 1, "mode": "export"}});
-    let json_str = extract_data_json(&input.to_string()).unwrap();
-    let parsed: Value = serde_json::from_str(&json_str).unwrap();
+    let json_str = extract_data_json(&input.to_string())?;
+    let parsed: Value = serde_json::from_str(&json_str)?;
     assert_eq!(parsed["v"], 1);
     assert_eq!(parsed["mode"], "export");
+    Ok(())
 }
 
 #[test]
-fn extract_data_from_json_convenience() {
+fn extract_data_from_json_convenience() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok": true, "data": {"schema_version": 2}}"#;
-    let data = extract_data_from_json(input).unwrap();
+    let data = extract_data_from_json(input)?;
     assert_eq!(data["schema_version"], 2);
+    Ok(())
 }
 
 #[test]
@@ -131,7 +136,7 @@ fn error_envelope_error_variants_are_eq() {
 }
 
 #[test]
-fn envelope_preserves_nested_data_types() {
+fn envelope_preserves_nested_data_types() -> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({
         "ok": true,
         "data": {
@@ -141,8 +146,9 @@ fn envelope_preserves_nested_data_types() {
             "nested": {"deep": true}
         }
     });
-    let data = extract_data(envelope).unwrap();
+    let data = extract_data(envelope)?;
     assert_eq!(data["schema_version"], 2);
     assert!(data["rows"].is_array());
     assert_eq!(data["nested"]["deep"], true);
+    Ok(())
 }

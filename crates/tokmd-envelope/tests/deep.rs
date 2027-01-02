@@ -76,19 +76,21 @@ fn full_report() -> SensorReport {
 // =============================================================================
 
 #[test]
-fn deterministic_serialization_minimal() {
+fn deterministic_serialization_minimal() -> Result<(), Box<dyn std::error::Error>> {
     let r = minimal_report();
-    let j1 = serde_json::to_string(&r).unwrap();
-    let j2 = serde_json::to_string(&r).unwrap();
+    let j1 = serde_json::to_string(&r)?;
+    let j2 = serde_json::to_string(&r)?;
     assert_eq!(j1, j2);
+    Ok(())
 }
 
 #[test]
-fn deterministic_serialization_full() {
+fn deterministic_serialization_full() -> Result<(), Box<dyn std::error::Error>> {
     let r = full_report();
-    let j1 = serde_json::to_string_pretty(&r).unwrap();
-    let j2 = serde_json::to_string_pretty(&r).unwrap();
+    let j1 = serde_json::to_string_pretty(&r)?;
+    let j2 = serde_json::to_string_pretty(&r)?;
     assert_eq!(j1, j2);
+    Ok(())
 }
 
 // =============================================================================
@@ -96,19 +98,21 @@ fn deterministic_serialization_full() {
 // =============================================================================
 
 #[test]
-fn double_roundtrip_minimal() {
-    let json1 = serde_json::to_string(&minimal_report()).unwrap();
-    let mid: SensorReport = serde_json::from_str(&json1).unwrap();
-    let json2 = serde_json::to_string(&mid).unwrap();
+fn double_roundtrip_minimal() -> Result<(), Box<dyn std::error::Error>> {
+    let json1 = serde_json::to_string(&minimal_report())?;
+    let mid: SensorReport = serde_json::from_str(&json1)?;
+    let json2 = serde_json::to_string(&mid)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 #[test]
-fn double_roundtrip_full() {
-    let json1 = serde_json::to_string(&full_report()).unwrap();
-    let mid: SensorReport = serde_json::from_str(&json1).unwrap();
-    let json2 = serde_json::to_string(&mid).unwrap();
+fn double_roundtrip_full() -> Result<(), Box<dyn std::error::Error>> {
+    let json1 = serde_json::to_string(&full_report())?;
+    let mid: SensorReport = serde_json::from_str(&json1)?;
+    let json2 = serde_json::to_string(&mid)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // =============================================================================
@@ -246,7 +250,7 @@ fn reject_verdict_as_integer() {
 // =============================================================================
 
 #[test]
-fn forward_compat_extra_top_level_fields_ignored() {
+fn forward_compat_extra_top_level_fields_ignored() -> Result<(), Box<dyn std::error::Error>> {
     let json = r#"{
         "schema": "sensor.report.v1",
         "tool": {"name": "tokmd", "version": "1.0.0", "mode": "test"},
@@ -259,12 +263,13 @@ fn forward_compat_extra_top_level_fields_ignored() {
     }"#;
     // serde default behavior: unknown fields are ignored for structs
     // without deny_unknown_fields.
-    let report: SensorReport = serde_json::from_str(json).unwrap();
+    let report: SensorReport = serde_json::from_str(json)?;
     assert_eq!(report.verdict, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn forward_compat_extra_finding_fields_ignored() {
+fn forward_compat_extra_finding_fields_ignored() -> Result<(), Box<dyn std::error::Error>> {
     let json = r#"{
         "check_id": "risk",
         "code": "hotspot",
@@ -274,40 +279,45 @@ fn forward_compat_extra_finding_fields_ignored() {
         "future_score": 99.9,
         "future_tags": ["a", "b"]
     }"#;
-    let finding: Finding = serde_json::from_str(json).unwrap();
+    let finding: Finding = serde_json::from_str(json)?;
     assert_eq!(finding.check_id, "risk");
     assert_eq!(finding.code, "hotspot");
+    Ok(())
 }
 
 #[test]
-fn forward_compat_extra_tool_meta_fields_ignored() {
+fn forward_compat_extra_tool_meta_fields_ignored() -> Result<(), Box<dyn std::error::Error>> {
     let json = r#"{"name": "tokmd", "version": "1.0", "mode": "scan", "extra": true}"#;
-    let meta: ToolMeta = serde_json::from_str(json).unwrap();
+    let meta: ToolMeta = serde_json::from_str(json)?;
     assert_eq!(meta.name, "tokmd");
+    Ok(())
 }
 
 #[test]
-fn forward_compat_extra_artifact_fields_ignored() {
+fn forward_compat_extra_artifact_fields_ignored() -> Result<(), Box<dyn std::error::Error>> {
     let json = r#"{"type": "badge", "path": "out/b.svg", "future_size": 1024}"#;
-    let a: Artifact = serde_json::from_str(json).unwrap();
+    let a: Artifact = serde_json::from_str(json)?;
     assert_eq!(a.artifact_type, "badge");
+    Ok(())
 }
 
 #[test]
-fn forward_compat_extra_gate_item_fields_ignored() {
+fn forward_compat_extra_gate_item_fields_ignored() -> Result<(), Box<dyn std::error::Error>> {
     let json = r#"{"id": "mutation", "status": "pass", "future_metric": "x"}"#;
-    let g: GateItem = serde_json::from_str(json).unwrap();
+    let g: GateItem = serde_json::from_str(json)?;
     assert_eq!(g.id, "mutation");
     assert_eq!(g.status, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn forward_compat_extra_location_fields_ignored() {
+fn forward_compat_extra_location_fields_ignored() -> Result<(), Box<dyn std::error::Error>> {
     let json = r#"{"path": "src/lib.rs", "line": 10, "column": 5, "end_line": 20}"#;
-    let loc: FindingLocation = serde_json::from_str(json).unwrap();
+    let loc: FindingLocation = serde_json::from_str(json)?;
     assert_eq!(loc.path, "src/lib.rs");
     assert_eq!(loc.line, Some(10));
     assert_eq!(loc.column, Some(5));
+    Ok(())
 }
 
 // =============================================================================
@@ -315,9 +325,9 @@ fn forward_compat_extra_location_fields_ignored() {
 // =============================================================================
 
 #[test]
-fn json_required_keys_all_present_in_full_report() {
-    let value = serde_json::to_value(full_report()).unwrap();
-    let obj = value.as_object().unwrap();
+fn json_required_keys_all_present_in_full_report() -> Result<(), Box<dyn std::error::Error>> {
+    let value = serde_json::to_value(full_report())?;
+    let obj = value.as_object().ok_or("expected JSON object")?;
 
     // Required top-level keys
     for key in [
@@ -334,21 +344,33 @@ fn json_required_keys_all_present_in_full_report() {
     for key in ["artifacts", "capabilities", "data"] {
         assert!(obj.contains_key(key), "missing optional key: {key}");
     }
+    Ok(())
 }
 
 #[test]
-fn json_tool_nested_keys() {
-    let value = serde_json::to_value(full_report()).unwrap();
-    let tool = value["tool"].as_object().unwrap();
+fn json_tool_nested_keys() -> Result<(), Box<dyn std::error::Error>> {
+    let value = serde_json::to_value(full_report())?;
+    let tool = value
+        .get("tool")
+        .and_then(|v| v.as_object())
+        .ok_or("expected tool JSON object")?;
     for key in ["name", "version", "mode"] {
         assert!(tool.contains_key(key), "tool missing key: {key}");
     }
+    Ok(())
 }
 
 #[test]
-fn json_finding_nested_keys() {
-    let value = serde_json::to_value(full_report()).unwrap();
-    let finding = value["findings"][0].as_object().unwrap();
+fn json_finding_nested_keys() -> Result<(), Box<dyn std::error::Error>> {
+    let value = serde_json::to_value(full_report())?;
+    let findings = value
+        .get("findings")
+        .and_then(|v| v.as_array())
+        .ok_or("expected findings array")?;
+    let finding = findings
+        .first()
+        .and_then(|v| v.as_object())
+        .ok_or("expected first finding object")?;
     for key in ["check_id", "code", "severity", "title", "message"] {
         assert!(finding.contains_key(key), "finding missing key: {key}");
     }
@@ -360,28 +382,40 @@ fn json_finding_nested_keys() {
         );
     }
     // Second finding has no optional fields
-    let finding2 = value["findings"][1].as_object().unwrap();
+    let finding2 = findings
+        .get(1)
+        .and_then(|v| v.as_object())
+        .ok_or("expected second finding object")?;
     for key in ["location", "evidence", "docs_url", "fingerprint"] {
         assert!(
             !finding2.contains_key(key),
             "finding2 should not have key: {key}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn json_artifact_type_rename() {
-    let value = serde_json::to_value(full_report()).unwrap();
-    let art = value["artifacts"][0].as_object().unwrap();
+fn json_artifact_type_rename() -> Result<(), Box<dyn std::error::Error>> {
+    let value = serde_json::to_value(full_report())?;
+    let art = value
+        .get("artifacts")
+        .and_then(|v| v.get(0))
+        .and_then(|v| v.as_object())
+        .ok_or("expected first artifact object")?;
     // Serde renames `artifact_type` → `type`
     assert!(art.contains_key("type"));
     assert!(!art.contains_key("artifact_type"));
+    Ok(())
 }
 
 #[test]
-fn json_capabilities_btreemap_sorted() {
-    let value = serde_json::to_value(full_report()).unwrap();
-    let caps = value["capabilities"].as_object().unwrap();
+fn json_capabilities_btreemap_sorted() -> Result<(), Box<dyn std::error::Error>> {
+    let value = serde_json::to_value(full_report())?;
+    let caps = value
+        .get("capabilities")
+        .and_then(|v| v.as_object())
+        .ok_or("expected capabilities object")?;
     let keys: Vec<&String> = caps.keys().collect();
     let mut sorted = keys.clone();
     sorted.sort();
@@ -389,6 +423,7 @@ fn json_capabilities_btreemap_sorted() {
         keys, sorted,
         "capabilities keys should be sorted (BTreeMap)"
     );
+    Ok(())
 }
 
 // =============================================================================
@@ -533,12 +568,13 @@ fn capability_constructors_exhaustive() {
 // =============================================================================
 
 #[test]
-fn gate_results_empty_items_roundtrip() {
+fn gate_results_empty_items_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let gates = GateResults::new(Verdict::Pass, vec![]);
-    let json = serde_json::to_string(&gates).unwrap();
-    let back: GateResults = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&gates)?;
+    let back: GateResults = serde_json::from_str(&json)?;
     assert_eq!(back.status, Verdict::Pass);
     assert!(back.items.is_empty());
+    Ok(())
 }
 
 // =============================================================================
@@ -561,14 +597,18 @@ fn constructor_always_sets_schema() {
 // =============================================================================
 
 #[test]
-fn large_data_payload_roundtrip() {
+fn large_data_payload_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let big_array: Vec<serde_json::Value> = (0..1000).map(|i| serde_json::json!(i)).collect();
     let report = minimal_report().with_data(serde_json::json!({"big": big_array}));
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
-    let data = back.data.unwrap();
-    let arr = data["big"].as_array().unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
+    let data = back.data.ok_or("expected Some value")?;
+    let arr = data
+        .get("big")
+        .and_then(|v| v.as_array())
+        .ok_or("expected JSON array")?;
     assert_eq!(arr.len(), 1000);
+    Ok(())
 }
 
 // =============================================================================
@@ -576,7 +616,7 @@ fn large_data_payload_roundtrip() {
 // =============================================================================
 
 #[test]
-fn deserialize_all_verdict_values() {
+fn deserialize_all_verdict_values() -> Result<(), Box<dyn std::error::Error>> {
     for v in ["pass", "fail", "warn", "skip", "pending"] {
         let json = format!(
             r#"{{
@@ -589,13 +629,14 @@ fn deserialize_all_verdict_values() {
             }}"#
         );
         let report: SensorReport =
-            serde_json::from_str(&json).unwrap_or_else(|e| panic!("verdict '{v}' failed: {e}"));
+            serde_json::from_str(&json).map_err(|e| format!("verdict '{v}' failed: {e}"))?;
         assert_eq!(report.verdict.to_string(), v);
     }
+    Ok(())
 }
 
 #[test]
-fn deserialize_all_severity_values() {
+fn deserialize_all_severity_values() -> Result<(), Box<dyn std::error::Error>> {
     for s in ["error", "warn", "info"] {
         let json = format!(
             r#"{{
@@ -607,20 +648,22 @@ fn deserialize_all_severity_values() {
             }}"#
         );
         let finding: Finding =
-            serde_json::from_str(&json).unwrap_or_else(|e| panic!("severity '{s}' failed: {e}"));
+            serde_json::from_str(&json).map_err(|e| format!("severity '{s}' failed: {e}"))?;
         assert_eq!(finding.severity.to_string(), s);
     }
+    Ok(())
 }
 
 #[test]
-fn deserialize_all_capability_states() {
+fn deserialize_all_capability_states() -> Result<(), Box<dyn std::error::Error>> {
     for state in ["available", "unavailable", "skipped"] {
         let json = format!(r#"{{"status": "{state}"}}"#);
         let cs: CapabilityStatus = serde_json::from_str(&json)
-            .unwrap_or_else(|e| panic!("capability state '{state}' failed: {e}"));
-        let back_json = serde_json::to_value(cs.status).unwrap();
-        assert_eq!(back_json.as_str().unwrap(), state);
+            .map_err(|e| format!("capability state '{state}' failed: {e}"))?;
+        let back_json = serde_json::to_value(cs.status)?;
+        assert_eq!(back_json.as_str(), Some(state));
     }
+    Ok(())
 }
 
 // =============================================================================

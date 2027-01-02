@@ -28,51 +28,47 @@ fn scan_dir(dir: &std::path::Path) -> Languages {
     langs
 }
 
-fn temp_rust(code: &str) -> TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("main.rs"), code).unwrap();
-    dir
+fn temp_rust(code: &str) -> std::io::Result<TempDir> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("main.rs"), code)?;
+    Ok(dir)
 }
 
-fn temp_multi() -> TempDir {
-    let dir = tempfile::tempdir().unwrap();
+fn temp_multi() -> std::io::Result<TempDir> {
+    let dir = tempfile::tempdir()?;
     fs::write(
         dir.path().join("main.rs"),
         "fn main() {\n    println!(\"hi\");\n}\n",
-    )
-    .unwrap();
+    )?;
     fs::write(
         dir.path().join("app.py"),
         "def main():\n    print('hi')\n\nif __name__ == '__main__':\n    main()\n",
-    )
-    .unwrap();
+    )?;
     fs::write(
         dir.path().join("index.js"),
         "function main() {\n  console.log('hi');\n}\nmain();\n",
-    )
-    .unwrap();
-    dir
+    )?;
+    Ok(dir)
 }
 
-fn temp_nested_modules() -> TempDir {
-    let dir = tempfile::tempdir().unwrap();
+fn temp_nested_modules() -> std::io::Result<TempDir> {
+    let dir = tempfile::tempdir()?;
     let crates_foo = dir.path().join("crates").join("foo").join("src");
     let crates_bar = dir.path().join("crates").join("bar").join("src");
     let src = dir.path().join("src");
 
-    fs::create_dir_all(&crates_foo).unwrap();
-    fs::create_dir_all(&crates_bar).unwrap();
-    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&crates_foo)?;
+    fs::create_dir_all(&crates_bar)?;
+    fs::create_dir_all(&src)?;
 
-    fs::write(crates_foo.join("lib.rs"), "pub fn foo() {}\n").unwrap();
+    fs::write(crates_foo.join("lib.rs"), "pub fn foo() {}\n")?;
     fs::write(
         crates_bar.join("lib.rs"),
         "pub fn bar() {}\npub fn baz() {}\n",
-    )
-    .unwrap();
-    fs::write(src.join("main.rs"), "fn main() {}\n").unwrap();
-    fs::write(dir.path().join("Cargo.toml"), "[workspace]\n").unwrap();
-    dir
+    )?;
+    fs::write(src.join("main.rs"), "fn main() {}\n")?;
+    fs::write(dir.path().join("Cargo.toml"), "[workspace]\n")?;
+    Ok(dir)
 }
 
 // ===========================================================================
@@ -89,66 +85,73 @@ fn lang_report_empty_languages() {
 }
 
 #[test]
-fn lang_report_single_rust_file() {
-    let dir = temp_rust("fn f() {}\n");
+fn lang_report_single_rust_file() -> std::io::Result<()> {
+    let dir = temp_rust("fn f() {}\n")?;
     let langs = scan_dir(dir.path());
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     assert!(!report.rows.is_empty());
     assert!(report.rows.iter().any(|r| r.lang == "Rust"));
+    Ok(())
 }
 
 #[test]
-fn lang_report_multiple_languages() {
-    let dir = temp_multi();
+fn lang_report_multiple_languages() -> std::io::Result<()> {
+    let dir = temp_multi()?;
     let langs = scan_dir(dir.path());
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let names: Vec<_> = report.rows.iter().map(|r| r.lang.as_str()).collect();
     assert!(names.contains(&"Rust"));
     assert!(names.contains(&"Python"));
     assert!(names.contains(&"JavaScript"));
+    Ok(())
 }
 
 #[test]
-fn lang_report_top_limits_rows() {
-    let dir = temp_multi();
+fn lang_report_top_limits_rows() -> std::io::Result<()> {
+    let dir = temp_multi()?;
     let langs = scan_dir(dir.path());
     let report = create_lang_report(&langs, 1, false, ChildrenMode::Collapse);
     // top=1 means 1 real row + "Other"
     assert_eq!(report.rows.len(), 2);
     assert_eq!(report.rows.last().unwrap().lang, "Other");
+    Ok(())
 }
 
 #[test]
-fn lang_report_top_zero_means_no_limit() {
-    let dir = temp_multi();
+fn lang_report_top_zero_means_no_limit() -> std::io::Result<()> {
+    let dir = temp_multi()?;
     let langs = scan_dir(dir.path());
     let full = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let limited = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     assert_eq!(full.rows.len(), limited.rows.len());
+    Ok(())
 }
 
 #[test]
-fn lang_report_with_files_flag() {
-    let dir = temp_rust("fn f() {}\n");
+fn lang_report_with_files_flag() -> std::io::Result<()> {
+    let dir = temp_rust("fn f() {}\n")?;
     let langs = scan_dir(dir.path());
     let report = create_lang_report(&langs, 0, true, ChildrenMode::Collapse);
     assert!(report.with_files);
+    Ok(())
 }
 
 #[test]
-fn lang_report_collapse_mode_stored() {
-    let dir = temp_rust("fn f() {}\n");
+fn lang_report_collapse_mode_stored() -> std::io::Result<()> {
+    let dir = temp_rust("fn f() {}\n")?;
     let langs = scan_dir(dir.path());
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     assert_eq!(report.children, ChildrenMode::Collapse);
+    Ok(())
 }
 
 #[test]
-fn lang_report_separate_mode_stored() {
-    let dir = temp_rust("fn f() {}\n");
+fn lang_report_separate_mode_stored() -> std::io::Result<()> {
+    let dir = temp_rust("fn f() {}\n")?;
     let langs = scan_dir(dir.path());
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Separate);
     assert_eq!(report.children, ChildrenMode::Separate);
+    Ok(())
 }
 
 // ===========================================================================
@@ -170,8 +173,8 @@ fn module_report_empty_languages() {
 }
 
 #[test]
-fn module_report_with_module_roots() {
-    let dir = temp_nested_modules();
+fn module_report_with_module_roots() -> std::io::Result<()> {
+    let dir = temp_nested_modules()?;
     let langs = scan_dir(dir.path());
     // Use empty roots since tokei returns absolute paths from temp dirs;
     // module_key needs matching first-segment to activate root logic.
@@ -183,11 +186,12 @@ fn module_report_with_module_roots() {
         report.rows.iter().map(|r| &r.module).collect::<Vec<_>>()
     );
     assert!(report.total.code > 0, "should have code");
+    Ok(())
 }
 
 #[test]
-fn module_report_depth_1() {
-    let dir = temp_nested_modules();
+fn module_report_depth_1() -> std::io::Result<()> {
+    let dir = temp_nested_modules()?;
     let langs = scan_dir(dir.path());
     let report = create_module_report(
         &langs,
@@ -203,6 +207,7 @@ fn module_report_depth_1() {
             assert_eq!(*m, "crates", "depth=1 should not show sub-crates");
         }
     }
+    Ok(())
 }
 
 #[test]
@@ -215,8 +220,8 @@ fn module_report_depth_stores_settings() {
 }
 
 #[test]
-fn module_report_top_limits() {
-    let dir = temp_nested_modules();
+fn module_report_top_limits() -> std::io::Result<()> {
+    let dir = temp_nested_modules()?;
     let langs = scan_dir(dir.path());
     let full = create_module_report(&langs, &[], 2, ChildIncludeMode::ParentsOnly, 0);
     // Only test top-limit when there are enough rows to truncate
@@ -225,6 +230,7 @@ fn module_report_top_limits() {
         assert_eq!(report.rows.len(), 2, "top=1 → 1 real + Other");
         assert_eq!(report.rows.last().unwrap().module, "Other");
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -239,50 +245,53 @@ fn file_rows_from_empty_languages() {
 }
 
 #[test]
-fn file_rows_single_file() {
-    let dir = temp_rust("fn f() {}\n");
+fn file_rows_single_file() -> std::io::Result<()> {
+    let dir = temp_rust("fn f() {}\n")?;
     let langs = scan_dir(dir.path());
     let rows = collect_file_rows(&langs, &[], 1, ChildIncludeMode::ParentsOnly, None);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].lang, "Rust");
     assert_eq!(rows[0].kind, FileKind::Parent);
+    Ok(())
 }
 
 #[test]
-fn file_rows_multiple_files() {
-    let dir = temp_multi();
+fn file_rows_multiple_files() -> std::io::Result<()> {
+    let dir = temp_multi()?;
     let langs = scan_dir(dir.path());
     let rows = collect_file_rows(&langs, &[], 1, ChildIncludeMode::ParentsOnly, None);
     assert!(rows.len() >= 3, "should have rows for rs, py, js");
+    Ok(())
 }
 
 #[test]
-fn file_rows_parents_only_no_children() {
-    let dir = temp_rust("fn f() {}\n");
+fn file_rows_parents_only_no_children() -> std::io::Result<()> {
+    let dir = temp_rust("fn f() {}\n")?;
     let langs = scan_dir(dir.path());
     let rows = collect_file_rows(&langs, &[], 1, ChildIncludeMode::ParentsOnly, None);
     for row in &rows {
         assert_eq!(row.kind, FileKind::Parent, "parents only mode");
     }
+    Ok(())
 }
 
 #[test]
-fn file_rows_separate_may_include_children() {
-    let dir = tempfile::tempdir().unwrap();
+fn file_rows_separate_may_include_children() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
     fs::write(
         dir.path().join("page.html"),
         "<html><head><style>body { color: red; }</style></head><body><p>hi</p></body></html>\n",
-    )
-    .unwrap();
+    )?;
     let langs = scan_dir(dir.path());
     let rows = collect_file_rows(&langs, &[], 1, ChildIncludeMode::Separate, None);
     // Should at least have a parent row for HTML
     assert!(rows.iter().any(|r| r.kind == FileKind::Parent));
+    Ok(())
 }
 
 #[test]
-fn file_rows_with_strip_prefix() {
-    let dir = temp_rust("fn f() {}\n");
+fn file_rows_with_strip_prefix() -> std::io::Result<()> {
+    let dir = temp_rust("fn f() {}\n")?;
     let langs = scan_dir(dir.path());
     let rows = collect_file_rows(
         &langs,
@@ -299,11 +308,12 @@ fn file_rows_with_strip_prefix() {
             row.path
         );
     }
+    Ok(())
 }
 
 #[test]
-fn file_rows_lines_equal_sum() {
-    let dir = temp_rust("// comment\nfn f() {}\n\n");
+fn file_rows_lines_equal_sum() -> std::io::Result<()> {
+    let dir = temp_rust("// comment\nfn f() {}\n\n")?;
     let langs = scan_dir(dir.path());
     let rows = collect_file_rows(&langs, &[], 1, ChildIncludeMode::ParentsOnly, None);
     for row in &rows {
@@ -314,6 +324,7 @@ fn file_rows_lines_equal_sum() {
             row.path
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -321,48 +332,53 @@ fn file_rows_lines_equal_sum() {
 // ===========================================================================
 
 #[test]
-fn totals_code_matches_sum_of_rows() {
-    let dir = temp_multi();
+fn totals_code_matches_sum_of_rows() -> std::io::Result<()> {
+    let dir = temp_multi()?;
     let langs = scan_dir(dir.path());
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let sum_code: usize = report.rows.iter().map(|r| r.code).sum();
     assert_eq!(report.total.code, sum_code);
+    Ok(())
 }
 
 #[test]
-fn totals_lines_matches_sum_of_rows() {
-    let dir = temp_multi();
+fn totals_lines_matches_sum_of_rows() -> std::io::Result<()> {
+    let dir = temp_multi()?;
     let langs = scan_dir(dir.path());
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let sum_lines: usize = report.rows.iter().map(|r| r.lines).sum();
     assert_eq!(report.total.lines, sum_lines);
+    Ok(())
 }
 
 #[test]
-fn totals_bytes_matches_sum_of_rows() {
-    let dir = temp_multi();
+fn totals_bytes_matches_sum_of_rows() -> std::io::Result<()> {
+    let dir = temp_multi()?;
     let langs = scan_dir(dir.path());
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let sum_bytes: usize = report.rows.iter().map(|r| r.bytes).sum();
     assert_eq!(report.total.bytes, sum_bytes);
+    Ok(())
 }
 
 #[test]
-fn totals_tokens_matches_sum_of_rows() {
-    let dir = temp_multi();
+fn totals_tokens_matches_sum_of_rows() -> std::io::Result<()> {
+    let dir = temp_multi()?;
     let langs = scan_dir(dir.path());
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let sum_tokens: usize = report.rows.iter().map(|r| r.tokens).sum();
     assert_eq!(report.total.tokens, sum_tokens);
+    Ok(())
 }
 
 #[test]
-fn totals_files_uses_unique_parent_count() {
-    let dir = temp_multi();
+fn totals_files_uses_unique_parent_count() -> std::io::Result<()> {
+    let dir = temp_multi()?;
     let langs = scan_dir(dir.path());
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let unique = unique_parent_file_count(&langs);
     assert_eq!(report.total.files, unique);
+    Ok(())
 }
 
 #[test]
@@ -382,8 +398,8 @@ fn totals_empty_input() {
 // ===========================================================================
 
 #[test]
-fn collapse_does_not_create_embedded_rows() {
-    let dir = temp_rust("fn f() {}\n");
+fn collapse_does_not_create_embedded_rows() -> std::io::Result<()> {
+    let dir = temp_rust("fn f() {}\n")?;
     let langs = scan_dir(dir.path());
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     for row in &report.rows {
@@ -392,26 +408,29 @@ fn collapse_does_not_create_embedded_rows() {
             "collapse should not have embedded rows"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn separate_mode_may_differ_from_collapse() {
-    let dir = temp_rust("fn f() {}\n");
+fn separate_mode_may_differ_from_collapse() -> std::io::Result<()> {
+    let dir = temp_rust("fn f() {}\n")?;
     let langs = scan_dir(dir.path());
     let collapse = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let separate = create_lang_report(&langs, 0, false, ChildrenMode::Separate);
     // For pure Rust (no embedded), both should be equivalent
     assert_eq!(collapse.rows.len(), separate.rows.len());
+    Ok(())
 }
 
 #[test]
-fn child_include_parents_only_vs_separate() {
-    let dir = temp_multi();
+fn child_include_parents_only_vs_separate() -> std::io::Result<()> {
+    let dir = temp_multi()?;
     let langs = scan_dir(dir.path());
     let parents = collect_file_rows(&langs, &[], 1, ChildIncludeMode::ParentsOnly, None);
     let separate = collect_file_rows(&langs, &[], 1, ChildIncludeMode::Separate, None);
     // Separate includes at least as many rows as parents-only
     assert!(separate.len() >= parents.len());
+    Ok(())
 }
 
 // ===========================================================================
@@ -419,8 +438,8 @@ fn child_include_parents_only_vs_separate() {
 // ===========================================================================
 
 #[test]
-fn lang_report_sorted_descending_by_code() {
-    let dir = temp_multi();
+fn lang_report_sorted_descending_by_code() -> std::io::Result<()> {
+    let dir = temp_multi()?;
     let langs = scan_dir(dir.path());
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     for w in report.rows.windows(2) {
@@ -433,31 +452,33 @@ fn lang_report_sorted_descending_by_code() {
             w[1].code,
         );
     }
+    Ok(())
 }
 
 #[test]
-fn lang_report_tied_code_sorted_by_name() {
+fn lang_report_tied_code_sorted_by_name() -> std::io::Result<()> {
     // Create files with equal code counts
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("a.py"), "x = 1\n").unwrap();
-    fs::write(dir.path().join("b.rs"), "fn f() {}\n").unwrap();
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("a.py"), "x = 1\n")?;
+    fs::write(dir.path().join("b.rs"), "fn f() {}\n")?;
     let langs = scan_dir(dir.path());
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
-    for w in report.rows.windows(2) {
-        if w[0].code == w[1].code {
+    for (a, b) in report.rows.iter().zip(report.rows.iter().skip(1)) {
+        if a.code == b.code {
             assert!(
-                w[0].lang <= w[1].lang,
+                a.lang <= b.lang,
                 "tied code should sort by name ascending: {} <= {}",
-                w[0].lang,
-                w[1].lang,
+                a.lang,
+                b.lang,
             );
         }
     }
+    Ok(())
 }
 
 #[test]
-fn module_report_sorted_descending_by_code() {
-    let dir = temp_nested_modules();
+fn module_report_sorted_descending_by_code() -> std::io::Result<()> {
+    let dir = temp_nested_modules()?;
     let langs = scan_dir(dir.path());
     let report = create_module_report(
         &langs,
@@ -472,11 +493,12 @@ fn module_report_sorted_descending_by_code() {
             "modules should be sorted descending by code"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn export_data_sorted_descending_by_code() {
-    let dir = temp_multi();
+fn export_data_sorted_descending_by_code() -> std::io::Result<()> {
+    let dir = temp_multi()?;
     let langs = scan_dir(dir.path());
     let data = create_export_data(&langs, &[], 1, ChildIncludeMode::ParentsOnly, None, 0, 0);
     for w in data.rows.windows(2) {
@@ -485,6 +507,7 @@ fn export_data_sorted_descending_by_code() {
             "export rows sorted descending by code"
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -492,23 +515,25 @@ fn export_data_sorted_descending_by_code() {
 // ===========================================================================
 
 #[test]
-fn file_rows_btreemap_ordering_deterministic() {
-    let dir = temp_multi();
+fn file_rows_btreemap_ordering_deterministic() -> std::io::Result<()> {
+    let dir = temp_multi()?;
     let langs = scan_dir(dir.path());
     let rows1 = collect_file_rows(&langs, &[], 1, ChildIncludeMode::ParentsOnly, None);
     let rows2 = collect_file_rows(&langs, &[], 1, ChildIncludeMode::ParentsOnly, None);
     let paths1: Vec<_> = rows1.iter().map(|r| &r.path).collect();
     let paths2: Vec<_> = rows2.iter().map(|r| &r.path).collect();
     assert_eq!(paths1, paths2, "BTreeMap ordering must be deterministic");
+    Ok(())
 }
 
 #[test]
-fn unique_parent_file_count_deterministic() {
-    let dir = temp_multi();
+fn unique_parent_file_count_deterministic() -> std::io::Result<()> {
+    let dir = temp_multi()?;
     let langs = scan_dir(dir.path());
     let c1 = unique_parent_file_count(&langs);
     let c2 = unique_parent_file_count(&langs);
     assert_eq!(c1, c2);
+    Ok(())
 }
 
 // ===========================================================================
@@ -516,9 +541,9 @@ fn unique_parent_file_count_deterministic() {
 // ===========================================================================
 
 #[test]
-fn empty_file_has_zero_code() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("empty.rs"), "").unwrap();
+fn empty_file_has_zero_code() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("empty.rs"), "")?;
     let langs = scan_dir(dir.path());
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     // Empty file: 0 code
@@ -527,12 +552,13 @@ fn empty_file_has_zero_code() {
             assert_eq!(row.code, 0);
         }
     }
+    Ok(())
 }
 
 #[test]
-fn blank_only_file_zero_code() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("blank.rs"), "\n\n\n").unwrap();
+fn blank_only_file_zero_code() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("blank.rs"), "\n\n\n")?;
     let langs = scan_dir(dir.path());
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     for row in &report.rows {
@@ -540,12 +566,13 @@ fn blank_only_file_zero_code() {
             assert_eq!(row.code, 0);
         }
     }
+    Ok(())
 }
 
 #[test]
-fn comment_only_file_zero_code() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("cmt.rs"), "// only comments\n// here\n").unwrap();
+fn comment_only_file_zero_code() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("cmt.rs"), "// only comments\n// here\n")?;
     let langs = scan_dir(dir.path());
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     for row in &report.rows {
@@ -553,6 +580,7 @@ fn comment_only_file_zero_code() {
             assert_eq!(row.code, 0);
         }
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -660,14 +688,13 @@ fn export_data_empty() {
 }
 
 #[test]
-fn export_data_min_code_filter() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("tiny.rs"), "fn f() {}\n").unwrap();
+fn export_data_min_code_filter() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("tiny.rs"), "fn f() {}\n")?;
     fs::write(
         dir.path().join("big.rs"),
         "fn a() {}\nfn b() {}\nfn c() {}\nfn d() {}\nfn e() {}\n",
-    )
-    .unwrap();
+    )?;
     let langs = scan_dir(dir.path());
     let data = create_export_data(
         &langs,
@@ -681,17 +708,17 @@ fn export_data_min_code_filter() {
     for row in &data.rows {
         assert!(row.code >= 3, "min_code filter should exclude small files");
     }
+    Ok(())
 }
 
 #[test]
-fn export_data_max_rows() {
-    let dir = tempfile::tempdir().unwrap();
+fn export_data_max_rows() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
     for i in 0..5 {
         fs::write(
             dir.path().join(format!("f{i}.rs")),
             format!("fn f{i}() {{}}\n"),
-        )
-        .unwrap();
+        )?;
     }
     let langs = scan_dir(dir.path());
     let data = create_export_data(
@@ -704,6 +731,7 @@ fn export_data_max_rows() {
         2, // max_rows = 2
     );
     assert!(data.rows.len() <= 2, "max_rows should limit output");
+    Ok(())
 }
 
 // ===========================================================================
@@ -711,8 +739,8 @@ fn export_data_max_rows() {
 // ===========================================================================
 
 #[test]
-fn lang_report_deterministic() {
-    let dir = temp_multi();
+fn lang_report_deterministic() -> std::io::Result<()> {
+    let dir = temp_multi()?;
     let langs = scan_dir(dir.path());
     let r1 = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let r2 = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
@@ -721,11 +749,12 @@ fn lang_report_deterministic() {
         assert_eq!(a, b, "lang rows must be identical");
     }
     assert_eq!(r1.total, r2.total);
+    Ok(())
 }
 
 #[test]
-fn module_report_deterministic() {
-    let dir = temp_nested_modules();
+fn module_report_deterministic() -> std::io::Result<()> {
+    let dir = temp_nested_modules()?;
     let langs = scan_dir(dir.path());
     let r1 = create_module_report(
         &langs,
@@ -746,11 +775,12 @@ fn module_report_deterministic() {
         assert_eq!(a, b);
     }
     assert_eq!(r1.total, r2.total);
+    Ok(())
 }
 
 #[test]
-fn export_data_deterministic() {
-    let dir = temp_multi();
+fn export_data_deterministic() -> std::io::Result<()> {
+    let dir = temp_multi()?;
     let langs = scan_dir(dir.path());
     let d1 = create_export_data(&langs, &[], 1, ChildIncludeMode::ParentsOnly, None, 0, 0);
     let d2 = create_export_data(&langs, &[], 1, ChildIncludeMode::ParentsOnly, None, 0, 0);
@@ -758,6 +788,7 @@ fn export_data_deterministic() {
     for (a, b) in d1.rows.iter().zip(d2.rows.iter()) {
         assert_eq!(a, b);
     }
+    Ok(())
 }
 
 // ===========================================================================

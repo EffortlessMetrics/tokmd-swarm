@@ -47,10 +47,10 @@ fn sensor_report_schema_constant() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_report_json_has_required_fields() {
+fn sensor_report_json_has_required_fields() -> Result<(), Box<dyn std::error::Error>> {
     let report = sample_sensor_report();
-    let json: Value = serde_json::to_value(&report).unwrap();
-    let obj = json.as_object().unwrap();
+    let json: Value = serde_json::to_value(&report)?;
+    let obj = json.as_object().ok_or("expected JSON object")?;
 
     assert!(obj.contains_key("schema"));
     assert!(obj.contains_key("tool"));
@@ -58,13 +58,15 @@ fn sensor_report_json_has_required_fields() {
     assert!(obj.contains_key("verdict"));
     assert!(obj.contains_key("summary"));
     assert!(obj.contains_key("findings"));
+    Ok(())
 }
 
 #[test]
-fn sensor_report_schema_value() {
+fn sensor_report_schema_value() -> Result<(), Box<dyn std::error::Error>> {
     let report = sample_sensor_report();
-    let json: Value = serde_json::to_value(&report).unwrap();
+    let json: Value = serde_json::to_value(&report)?;
     assert_eq!(json["schema"], SENSOR_REPORT_SCHEMA);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -72,29 +74,31 @@ fn sensor_report_schema_value() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn finding_json_has_required_fields() {
+fn finding_json_has_required_fields() -> Result<(), Box<dyn std::error::Error>> {
     let finding = sample_finding();
-    let json: Value = serde_json::to_value(&finding).unwrap();
-    let obj = json.as_object().unwrap();
+    let json: Value = serde_json::to_value(&finding)?;
+    let obj = json.as_object().ok_or("expected JSON object")?;
 
     assert!(obj.contains_key("check_id"));
     assert!(obj.contains_key("code"));
     assert!(obj.contains_key("severity"));
     assert!(obj.contains_key("title"));
     assert!(obj.contains_key("message"));
+    Ok(())
 }
 
 #[test]
-fn finding_optional_fields_absent_when_none() {
+fn finding_optional_fields_absent_when_none() -> Result<(), Box<dyn std::error::Error>> {
     let finding = sample_finding();
-    let json: Value = serde_json::to_value(&finding).unwrap();
-    let obj = json.as_object().unwrap();
+    let json: Value = serde_json::to_value(&finding)?;
+    let obj = json.as_object().ok_or("expected JSON object")?;
 
     // Optional fields should be absent (skip_serializing_if)
     assert!(!obj.contains_key("location"));
     assert!(!obj.contains_key("evidence"));
     assert!(!obj.contains_key("docs_url"));
     assert!(!obj.contains_key("fingerprint"));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -102,7 +106,7 @@ fn finding_optional_fields_absent_when_none() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn finding_with_location_serializes_correctly() {
+fn finding_with_location_serializes_correctly() -> Result<(), Box<dyn std::error::Error>> {
     let mut finding = sample_finding();
     finding.location = Some(FindingLocation {
         path: "src/main.rs".into(),
@@ -110,10 +114,16 @@ fn finding_with_location_serializes_correctly() {
         column: None,
     });
 
-    let json: Value = serde_json::to_value(&finding).unwrap();
+    let json: Value = serde_json::to_value(&finding)?;
     assert_eq!(json["location"]["path"], "src/main.rs");
     assert_eq!(json["location"]["line"], 42);
-    assert!(!json["location"].as_object().unwrap().contains_key("column"));
+    assert!(
+        !json["location"]
+            .as_object()
+            .ok_or("expected JSON object")?
+            .contains_key("column")
+    );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -121,7 +131,7 @@ fn finding_with_location_serializes_correctly() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn verdict_serde_roundtrip() {
+fn verdict_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     for variant in [
         Verdict::Pass,
         Verdict::Fail,
@@ -129,10 +139,11 @@ fn verdict_serde_roundtrip() {
         Verdict::Skip,
         Verdict::Pending,
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: Verdict = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: Verdict = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
@@ -145,16 +156,17 @@ fn verdict_default_is_pass() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_report_roundtrip() {
+fn sensor_report_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let mut report = sample_sensor_report();
     report.add_finding(sample_finding());
 
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.schema, SENSOR_REPORT_SCHEMA);
     assert_eq!(back.verdict, Verdict::Pass);
     assert_eq!(back.findings.len(), 1);
     assert_eq!(back.findings[0].check_id, "risk");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -162,7 +174,7 @@ fn sensor_report_roundtrip() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn gate_results_structure() {
+fn gate_results_structure() -> Result<(), Box<dyn std::error::Error>> {
     let gates = GateResults {
         status: Verdict::Pass,
         items: vec![GateItem {
@@ -176,11 +188,12 @@ fn gate_results_structure() {
         }],
     };
 
-    let json: Value = serde_json::to_value(&gates).unwrap();
+    let json: Value = serde_json::to_value(&gates)?;
     assert_eq!(json["status"], "pass");
     assert!(json["items"].is_array());
     assert_eq!(json["items"][0]["id"], "mutation");
     assert_eq!(json["items"][0]["threshold"], 0.8);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -188,14 +201,15 @@ fn gate_results_structure() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn capability_status_roundtrip() {
+fn capability_status_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let status = CapabilityStatus::unavailable("git not found");
-    let json: Value = serde_json::to_value(&status).unwrap();
+    let json: Value = serde_json::to_value(&status)?;
     assert_eq!(json["status"], "unavailable");
     assert_eq!(json["reason"], "git not found");
 
-    let back: CapabilityStatus = serde_json::from_value(json).unwrap();
+    let back: CapabilityStatus = serde_json::from_value(json)?;
     assert_eq!(back.status, CapabilityState::Unavailable);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -203,7 +217,7 @@ fn capability_status_roundtrip() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_report_with_capabilities_serializes() {
+fn sensor_report_with_capabilities_serializes() -> Result<(), Box<dyn std::error::Error>> {
     let mut report = sample_sensor_report();
     let mut caps = BTreeMap::new();
     caps.insert("git".into(), CapabilityStatus::available());
@@ -213,14 +227,15 @@ fn sensor_report_with_capabilities_serializes() {
     );
     report = report.with_capabilities(caps);
 
-    let json: Value = serde_json::to_value(&report).unwrap();
+    let json: Value = serde_json::to_value(&report)?;
     assert!(json["capabilities"].is_object());
     assert_eq!(json["capabilities"]["git"]["status"], "available");
     assert_eq!(json["capabilities"]["content"]["status"], "skipped");
+    Ok(())
 }
 
 #[test]
-fn sensor_report_with_artifacts() {
+fn sensor_report_with_artifacts() -> Result<(), Box<dyn std::error::Error>> {
     let report = sample_sensor_report().with_artifacts(vec![Artifact {
         id: Some("analysis".into()),
         artifact_type: "receipt".into(),
@@ -228,9 +243,13 @@ fn sensor_report_with_artifacts() {
         mime: Some("application/json".into()),
     }]);
 
-    let json: Value = serde_json::to_value(&report).unwrap();
+    let json: Value = serde_json::to_value(&report)?;
     assert!(json["artifacts"].is_array());
-    let art = &json["artifacts"][0];
+    let art = json
+        .get("artifacts")
+        .and_then(|v| v.get(0))
+        .ok_or("expected first artifact")?;
     assert_eq!(art["type"], "receipt");
     assert_eq!(art["path"], "output/analysis.json");
+    Ok(())
 }

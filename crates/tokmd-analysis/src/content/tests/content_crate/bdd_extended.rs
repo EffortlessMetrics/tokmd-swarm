@@ -23,13 +23,14 @@ use crate::content::io::{
 // ============================================================================
 
 #[test]
-fn test_given_empty_file_when_read_head_then_empty_vec() {
-    let tmp = tempfile::tempdir().unwrap();
+fn test_given_empty_file_when_read_head_then_empty_vec() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("empty");
-    File::create(&path).unwrap();
+    File::create(&path)?;
 
-    let bytes = read_head(&path, 1024).unwrap();
+    let bytes = read_head(&path, 1024)?;
     assert!(bytes.is_empty());
+    Ok(())
 }
 
 // ============================================================================
@@ -37,42 +38,42 @@ fn test_given_empty_file_when_read_head_then_empty_vec() {
 // ============================================================================
 
 #[test]
-fn test_given_file_when_read_head_tail_one_byte_then_single_byte() {
-    let tmp = tempfile::tempdir().unwrap();
+fn test_given_file_when_read_head_tail_one_byte_then_single_byte() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("one.txt");
-    File::create(&path)
-        .unwrap()
-        .write_all(b"ABCDEFGHIJ")
-        .unwrap();
+    File::create(&path)?.write_all(b"ABCDEFGHIJ")?;
 
     // max_bytes=1 → half=0, head_len=max(0,1)=1, tail_len=0
-    let bytes = read_head_tail(&path, 1).unwrap();
+    let bytes = read_head_tail(&path, 1)?;
     assert_eq!(bytes.len(), 1);
     assert_eq!(bytes[0], b'A');
+    Ok(())
 }
 
 #[test]
-fn test_given_empty_file_when_read_head_tail_then_empty() {
-    let tmp = tempfile::tempdir().unwrap();
+fn test_given_empty_file_when_read_head_tail_then_empty() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("empty.bin");
-    File::create(&path).unwrap();
+    File::create(&path)?;
 
-    let bytes = read_head_tail(&path, 100).unwrap();
+    let bytes = read_head_tail(&path, 100)?;
     assert!(bytes.is_empty());
+    Ok(())
 }
 
 #[test]
-fn test_given_file_equal_to_limit_when_read_head_tail_then_full_content() {
+fn test_given_file_equal_to_limit_when_read_head_tail_then_full_content() -> anyhow::Result<()> {
     // Given a file whose size == max_bytes
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("exact.txt");
-    File::create(&path).unwrap().write_all(b"12345").unwrap();
+    File::create(&path)?.write_all(b"12345")?;
 
     // When max_bytes equals file size
-    let bytes = read_head_tail(&path, 5).unwrap();
+    let bytes = read_head_tail(&path, 5)?;
 
     // Then we get the full file content
     assert_eq!(bytes, b"12345");
+    Ok(())
 }
 
 // ============================================================================
@@ -80,25 +81,27 @@ fn test_given_file_equal_to_limit_when_read_head_tail_then_full_content() {
 // ============================================================================
 
 #[test]
-fn test_given_empty_file_when_read_lines_then_empty_vec() {
-    let tmp = tempfile::tempdir().unwrap();
+fn test_given_empty_file_when_read_lines_then_empty_vec() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("empty.txt");
-    File::create(&path).unwrap();
+    File::create(&path)?;
 
-    let lines = read_lines(&path, 100, 10_000).unwrap();
+    let lines = read_lines(&path, 100, 10_000)?;
     assert!(lines.is_empty());
+    Ok(())
 }
 
 #[test]
-fn test_given_single_line_no_newline_when_read_lines_then_one_line() {
-    let tmp = tempfile::tempdir().unwrap();
+fn test_given_single_line_no_newline_when_read_lines_then_one_line() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("no_nl.txt");
     // File with content but no trailing newline
-    File::create(&path).unwrap().write_all(b"hello").unwrap();
+    File::create(&path)?.write_all(b"hello")?;
 
-    let lines = read_lines(&path, 100, 10_000).unwrap();
+    let lines = read_lines(&path, 100, 10_000)?;
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0], "hello");
+    Ok(())
 }
 
 // ============================================================================
@@ -106,23 +109,25 @@ fn test_given_single_line_no_newline_when_read_lines_then_one_line() {
 // ============================================================================
 
 #[test]
-fn test_given_empty_file_when_read_text_capped_then_empty_string() {
-    let tmp = tempfile::tempdir().unwrap();
+fn test_given_empty_file_when_read_text_capped_then_empty_string() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("empty.txt");
-    File::create(&path).unwrap();
+    File::create(&path)?;
 
-    let text = read_text_capped(&path, 1024).unwrap();
+    let text = read_text_capped(&path, 1024)?;
     assert!(text.is_empty());
+    Ok(())
 }
 
 #[test]
-fn test_given_zero_cap_when_read_text_capped_then_empty_string() {
-    let tmp = tempfile::tempdir().unwrap();
+fn test_given_zero_cap_when_read_text_capped_then_empty_string() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("content.txt");
-    File::create(&path).unwrap().write_all(b"content").unwrap();
+    File::create(&path)?.write_all(b"content")?;
 
-    let text = read_text_capped(&path, 0).unwrap();
+    let text = read_text_capped(&path, 0)?;
     assert!(text.is_empty());
+    Ok(())
 }
 
 // ============================================================================
@@ -130,16 +135,17 @@ fn test_given_zero_cap_when_read_text_capped_then_empty_string() {
 // ============================================================================
 
 #[test]
-fn test_given_empty_file_when_hashed_then_matches_empty_bytes_hash() {
-    let tmp = tempfile::tempdir().unwrap();
+fn test_given_empty_file_when_hashed_then_matches_empty_bytes_hash() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("empty.bin");
-    File::create(&path).unwrap();
+    File::create(&path)?;
 
-    let file_hash = hash_file(&path, 1024).unwrap();
+    let file_hash = hash_file(&path, 1024)?;
     let empty_hash = hash_bytes(&[]);
 
     assert_eq!(file_hash, empty_hash);
     assert_eq!(file_hash.len(), 64);
+    Ok(())
 }
 
 // ============================================================================
@@ -422,13 +428,14 @@ fn test_given_typescript_function_when_analyzed_then_detected() {
 // ============================================================================
 
 #[test]
-fn test_given_file_when_read_head_zero_then_empty() {
-    let tmp = tempfile::tempdir().unwrap();
+fn test_given_file_when_read_head_zero_then_empty() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("content.txt");
-    File::create(&path).unwrap().write_all(b"content").unwrap();
+    File::create(&path)?.write_all(b"content")?;
 
-    let bytes = read_head(&path, 0).unwrap();
+    let bytes = read_head(&path, 0)?;
     assert!(bytes.is_empty());
+    Ok(())
 }
 
 // ============================================================================
@@ -436,15 +443,16 @@ fn test_given_file_when_read_head_zero_then_empty() {
 // ============================================================================
 
 #[test]
-fn test_given_file_when_read_lines_zero_max_then_empty() {
-    let tmp = tempfile::tempdir().unwrap();
+fn test_given_file_when_read_lines_zero_max_then_empty() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("lines.txt");
-    let mut f = File::create(&path).unwrap();
-    writeln!(f, "line 1").unwrap();
-    writeln!(f, "line 2").unwrap();
+    let mut f = File::create(&path)?;
+    writeln!(f, "line 1")?;
+    writeln!(f, "line 2")?;
 
-    let lines = read_lines(&path, 0, 10_000).unwrap();
+    let lines = read_lines(&path, 0, 10_000)?;
     assert!(lines.is_empty());
+    Ok(())
 }
 
 // ============================================================================

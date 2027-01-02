@@ -29,10 +29,10 @@ pub(super) fn review_packet_evidence(
 
     let proof = review_packet_proof_evidence(receipt, proof_inputs);
     if !proof.is_empty() {
-        evidence["proof"] = Value::Array(proof);
+        set_field(&mut evidence, "proof", Value::Array(proof));
     }
     if let Some(doc_artifacts) = review_packet_doc_artifacts_evidence(receipt, doc_artifacts) {
-        evidence["doc_artifacts"] = doc_artifacts;
+        set_field(&mut evidence, "doc_artifacts", doc_artifacts);
     }
 
     evidence
@@ -115,27 +115,34 @@ fn review_packet_proof_evidence(
         });
 
         if let Some(run_id) = run_id {
-            evidence["run_id"] = json!(run_id);
+            set_field(&mut evidence, "run_id", json!(run_id));
         }
         if let Some(run_attempt) = run_attempt {
-            evidence["run_attempt"] = json!(run_attempt);
+            set_field(&mut evidence, "run_attempt", json!(run_attempt));
         }
         if let Some(run_url) = run_url {
-            evidence["run_url"] = json!(run_url);
+            set_field(&mut evidence, "run_url", json!(run_url));
         }
         if let Some(workflow) = workflow {
-            evidence["workflow"] = json!(workflow);
+            set_field(&mut evidence, "workflow", json!(workflow));
         }
         if let Some(event_name) = event_name {
-            evidence["event_name"] = json!(event_name);
+            set_field(&mut evidence, "event_name", json!(event_name));
         }
         if let Some(ref_name) = ref_name {
-            evidence["ref_name"] = json!(ref_name);
+            set_field(&mut evidence, "ref_name", json!(ref_name));
         }
 
         evidence
     })
     .collect()
+}
+
+/// Set a field on a JSON object. Other JSON values have no fields to set.
+pub(super) fn set_field(target: &mut Value, key: &str, value: Value) {
+    if let Some(fields) = target.as_object_mut() {
+        fields.insert(key.to_owned(), value);
+    }
 }
 
 fn normalize_path_for_output(path: &std::path::Path) -> String {

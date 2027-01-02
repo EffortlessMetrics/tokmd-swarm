@@ -16,11 +16,24 @@ impl DisjointSets {
         }
     }
 
+    /// Return the root of `x`. An index outside the set is its own root.
     fn find(&mut self, x: usize) -> usize {
-        if self.parent[x] != x {
-            self.parent[x] = self.find(self.parent[x]);
+        let mut root = x;
+        while let Some(&parent) = self.parent.get(root) {
+            if parent == root {
+                break;
+            }
+            root = parent;
         }
-        self.parent[x]
+
+        let mut current = x;
+        while current != root {
+            let Some(parent) = self.parent.get_mut(current) else {
+                break;
+            };
+            current = std::mem::replace(parent, root);
+        }
+        root
     }
 
     fn union(&mut self, a: usize, b: usize) {
@@ -29,13 +42,17 @@ impl DisjointSets {
         if ra == rb {
             return;
         }
-        match self.rank[ra].cmp(&self.rank[rb]) {
-            std::cmp::Ordering::Less => self.parent[ra] = rb,
-            std::cmp::Ordering::Greater => self.parent[rb] = ra,
-            std::cmp::Ordering::Equal => {
-                self.parent[rb] = ra;
-                self.rank[ra] += 1;
-            }
+        let (Some(&rank_a), Some(&rank_b)) = (self.rank.get(ra), self.rank.get(rb)) else {
+            return;
+        };
+        let (child, root) = if rank_a < rank_b { (ra, rb) } else { (rb, ra) };
+        if let Some(parent) = self.parent.get_mut(child) {
+            *parent = root;
+        }
+        if rank_a == rank_b
+            && let Some(rank) = self.rank.get_mut(root)
+        {
+            *rank += 1;
         }
     }
 }
@@ -58,8 +75,12 @@ pub(super) fn build_clusters(pairs: &[NearDupPairRow]) -> Vec<NearDupCluster> {
     let mut connection_count: BTreeMap<usize, usize> = BTreeMap::new();
 
     for pair in pairs {
-        let a = name_to_idx[pair.left.as_str()];
-        let b = name_to_idx[pair.right.as_str()];
+        let (Some(&a), Some(&b)) = (
+            name_to_idx.get(pair.left.as_str()),
+            name_to_idx.get(pair.right.as_str()),
+        ) else {
+            continue;
+        };
         ds.union(a, b);
         *connection_count.entry(a).or_insert(0) += 1;
         *connection_count.entry(b).or_insert(0) += 1;
@@ -74,7 +95,9 @@ pub(super) fn build_clusters(pairs: &[NearDupPairRow]) -> Vec<NearDupCluster> {
     let mut comp_max_sim: BTreeMap<usize, f64> = BTreeMap::new();
     let mut comp_pair_count: BTreeMap<usize, usize> = BTreeMap::new();
     for pair in pairs {
-        let a = name_to_idx[pair.left.as_str()];
+        let Some(&a) = name_to_idx.get(pair.left.as_str()) else {
+            continue;
+        };
         let root = ds.find(a);
         let entry = comp_max_sim.entry(root).or_insert(0.0);
         if pair.similarity > *entry {
@@ -86,8 +109,11 @@ pub(super) fn build_clusters(pairs: &[NearDupPairRow]) -> Vec<NearDupCluster> {
     let mut clusters: Vec<NearDupCluster> = components
         .into_iter()
         .map(|(root, members)| {
-            let mut file_list: Vec<String> =
-                members.iter().map(|&i| names[i].to_string()).collect();
+            let mut file_list: Vec<String> = members
+                .iter()
+                .filter_map(|&i| names.get(i))
+                .map(|name| (*name).to_string())
+                .collect();
             file_list.sort();
 
             let representative = members
@@ -96,9 +122,10 @@ pub(super) fn build_clusters(pairs: &[NearDupPairRow]) -> Vec<NearDupCluster> {
                 .max_by(|&a, &b| {
                     let ca = connection_count.get(&a).copied().unwrap_or(0);
                     let cb = connection_count.get(&b).copied().unwrap_or(0);
-                    ca.cmp(&cb).then_with(|| names[b].cmp(names[a]))
+                    ca.cmp(&cb).then_with(|| names.get(b).cmp(&names.get(a)))
                 })
-                .map(|i| names[i].to_string())
+                .and_then(|i| names.get(i))
+                .map(|name| (*name).to_string())
                 .unwrap_or_default();
 
             let max_similarity = comp_max_sim.get(&root).copied().unwrap_or(0.0);

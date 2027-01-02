@@ -111,7 +111,7 @@ mod tests {
     }
 
     #[test]
-    fn gate_results_serde_roundtrip() {
+    fn gate_results_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
         let results = GateResults::new(
             Verdict::Warn,
             vec![
@@ -123,8 +123,8 @@ mod tests {
             ],
         );
 
-        let json = serde_json::to_string(&results).unwrap();
-        let back: GateResults = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&results)?;
+        let back: GateResults = serde_json::from_str(&json)?;
 
         assert_eq!(back.status, Verdict::Warn);
         assert_eq!(back.items.len(), 1);
@@ -138,12 +138,13 @@ mod tests {
             back.items[0].artifact_path.as_deref(),
             Some("coverage/lcov.info")
         );
+        Ok(())
     }
 
     #[test]
-    fn gate_item_omits_optional_fields_when_none() {
+    fn gate_item_omits_optional_fields_when_none() -> Result<(), Box<dyn std::error::Error>> {
         let item = GateItem::new("mutation", Verdict::Pending);
-        let json = serde_json::to_value(&item).unwrap();
+        let json = serde_json::to_value(&item)?;
 
         assert_eq!(json["id"], "mutation");
         assert_eq!(json["status"], "pending");
@@ -152,6 +153,7 @@ mod tests {
         assert!(json.get("reason").is_none());
         assert!(json.get("source").is_none());
         assert!(json.get("artifact_path").is_none());
+        Ok(())
     }
 
     #[test]

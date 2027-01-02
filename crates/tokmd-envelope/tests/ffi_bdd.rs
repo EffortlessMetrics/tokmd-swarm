@@ -5,28 +5,32 @@ use tokmd_envelope::ffi::{
 };
 
 #[test]
-fn given_ok_envelope_with_data_when_extracting_then_payload_is_returned() {
+fn given_ok_envelope_with_data_when_extracting_then_payload_is_returned()
+-> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({
         "ok": true,
         "data": { "mode": "lang", "rows": [] }
     });
 
-    let data = extract_data(envelope).expect("extract data");
+    let data = extract_data(envelope)?;
 
     assert_eq!(data["mode"], "lang");
     assert_eq!(data["rows"], json!([]));
+    Ok(())
 }
 
 #[test]
-fn given_ok_envelope_without_data_when_extracting_then_original_envelope_is_returned() {
+fn given_ok_envelope_without_data_when_extracting_then_original_envelope_is_returned()
+-> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({
         "ok": true,
         "mode": "version"
     });
 
-    let out = extract_data(envelope.clone()).expect("extract envelope");
+    let out = extract_data(envelope.clone())?;
 
     assert_eq!(out, envelope);
+    Ok(())
 }
 
 #[test]
@@ -73,17 +77,19 @@ fn given_non_object_envelope_when_extracting_then_invalid_format_is_reported() {
 // ── Unicode scenarios ──
 
 #[test]
-fn given_ok_envelope_with_unicode_data_when_extracting_then_unicode_is_preserved() {
+fn given_ok_envelope_with_unicode_data_when_extracting_then_unicode_is_preserved()
+-> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({
         "ok": true,
         "data": { "name": "日本語テスト", "emoji": "🦀🔥", "path": "src/données/résumé.rs" }
     });
 
-    let data = extract_data(envelope).expect("extract unicode data");
+    let data = extract_data(envelope)?;
 
     assert_eq!(data["name"], "日本語テスト");
     assert_eq!(data["emoji"], "🦀🔥");
     assert_eq!(data["path"], "src/données/résumé.rs");
+    Ok(())
 }
 
 #[test]
@@ -109,7 +115,8 @@ fn given_error_envelope_with_unicode_message_when_extracting_then_unicode_error_
 // ── Nested data scenarios ──
 
 #[test]
-fn given_deeply_nested_data_when_extracting_then_full_tree_is_returned() {
+fn given_deeply_nested_data_when_extracting_then_full_tree_is_returned()
+-> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({
         "ok": true,
         "data": {
@@ -123,16 +130,18 @@ fn given_deeply_nested_data_when_extracting_then_full_tree_is_returned() {
         }
     });
 
-    let data = extract_data(envelope).expect("extract nested data");
+    let data = extract_data(envelope)?;
 
     assert_eq!(
         data["level1"]["level2"]["level3"]["level4"][2]["level5"],
         true
     );
+    Ok(())
 }
 
 #[test]
-fn given_data_with_mixed_types_when_extracting_then_all_types_preserved() {
+fn given_data_with_mixed_types_when_extracting_then_all_types_preserved()
+-> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({
         "ok": true,
         "data": {
@@ -146,15 +155,19 @@ fn given_data_with_mixed_types_when_extracting_then_all_types_preserved() {
         }
     });
 
-    let data = extract_data(envelope).expect("extract mixed types");
+    let data = extract_data(envelope)?;
 
     assert_eq!(data["string"], "hello");
     assert_eq!(data["number"], 42);
     assert_eq!(data["float"], 1.23);
     assert_eq!(data["bool"], true);
     assert!(data["null_val"].is_null());
-    assert_eq!(data["array"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        data["array"].as_array().ok_or("expected JSON array")?.len(),
+        4
+    );
     assert_eq!(data["object"]["nested"], true);
+    Ok(())
 }
 
 // ── Edge cases for `ok` field ──
@@ -218,39 +231,45 @@ fn given_empty_object_when_extracting_then_upstream_error_returned() {
 }
 
 #[test]
-fn given_ok_true_with_null_data_when_extracting_then_null_is_returned() {
+fn given_ok_true_with_null_data_when_extracting_then_null_is_returned()
+-> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({
         "ok": true,
         "data": null
     });
 
-    let data = extract_data(envelope).expect("extract null data");
+    let data = extract_data(envelope)?;
 
     assert!(data.is_null());
+    Ok(())
 }
 
 #[test]
-fn given_ok_true_with_empty_object_data_when_extracting_then_empty_object_returned() {
+fn given_ok_true_with_empty_object_data_when_extracting_then_empty_object_returned()
+-> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({
         "ok": true,
         "data": {}
     });
 
-    let data = extract_data(envelope).expect("extract empty data");
+    let data = extract_data(envelope)?;
 
-    assert!(data.as_object().unwrap().is_empty());
+    assert!(data.as_object().ok_or("expected JSON object")?.is_empty());
+    Ok(())
 }
 
 #[test]
-fn given_ok_true_with_empty_array_data_when_extracting_then_empty_array_returned() {
+fn given_ok_true_with_empty_array_data_when_extracting_then_empty_array_returned()
+-> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({
         "ok": true,
         "data": []
     });
 
-    let data = extract_data(envelope).expect("extract empty array data");
+    let data = extract_data(envelope)?;
 
-    assert!(data.as_array().unwrap().is_empty());
+    assert!(data.as_array().ok_or("expected JSON array")?.is_empty());
+    Ok(())
 }
 
 // ── Error object variations ──
@@ -352,15 +371,16 @@ fn given_json_with_trailing_garbage_when_parsing_then_json_parse_error() {
 }
 
 #[test]
-fn given_valid_scalar_json_when_parsing_then_ok() {
-    let val = parse_envelope("42").expect("parse scalar");
+fn given_valid_scalar_json_when_parsing_then_ok() -> Result<(), Box<dyn std::error::Error>> {
+    let val = parse_envelope("42")?;
     assert_eq!(val, json!(42));
 
-    let val = parse_envelope(r#""hello""#).expect("parse string");
+    let val = parse_envelope(r#""hello""#)?;
     assert_eq!(val, json!("hello"));
 
-    let val = parse_envelope("null").expect("parse null");
+    let val = parse_envelope("null")?;
     assert!(val.is_null());
+    Ok(())
 }
 
 // ── extract_data_json edge cases ──
@@ -401,7 +421,8 @@ fn given_non_object_json_string_when_using_extract_from_json_then_invalid_format
 // ── Large payload ──
 
 #[test]
-fn given_large_payload_when_extracting_then_data_is_intact() {
+fn given_large_payload_when_extracting_then_data_is_intact()
+-> Result<(), Box<dyn std::error::Error>> {
     let large_array: Vec<serde_json::Value> = (0..10_000)
         .map(|i| json!({ "index": i, "name": format!("item_{i}") }))
         .collect();
@@ -410,28 +431,31 @@ fn given_large_payload_when_extracting_then_data_is_intact() {
         "data": large_array
     });
 
-    let data = extract_data(envelope).expect("extract large payload");
-    let arr = data.as_array().unwrap();
+    let data = extract_data(envelope)?;
+    let arr = data.as_array().ok_or("expected JSON array")?;
 
     assert_eq!(arr.len(), 10_000);
     assert_eq!(arr[0]["index"], 0);
     assert_eq!(arr[9999]["index"], 9999);
     assert_eq!(arr[9999]["name"], "item_9999");
+    Ok(())
 }
 
 #[test]
-fn given_large_json_string_when_using_extract_data_json_then_round_trips() {
+fn given_large_json_string_when_using_extract_data_json_then_round_trips()
+-> Result<(), Box<dyn std::error::Error>> {
     let large_array: Vec<serde_json::Value> = (0..1_000).map(|i| json!({ "idx": i })).collect();
     let envelope = json!({
         "ok": true,
         "data": large_array
     });
-    let input = serde_json::to_string(&envelope).unwrap();
+    let input = serde_json::to_string(&envelope)?;
 
-    let output = extract_data_json(&input).expect("extract large json");
-    let parsed: serde_json::Value = serde_json::from_str(&output).unwrap();
+    let output = extract_data_json(&input)?;
+    let parsed: serde_json::Value = serde_json::from_str(&output)?;
 
-    assert_eq!(parsed.as_array().unwrap().len(), 1_000);
+    assert_eq!(parsed.as_array().ok_or("expected JSON array")?.len(), 1_000);
+    Ok(())
 }
 
 // ── Error Display trait ──
@@ -481,7 +505,8 @@ fn envelope_extract_error_clone_and_eq() {
 // ── Special characters in JSON keys/values ──
 
 #[test]
-fn given_data_with_special_json_characters_when_extracting_then_preserved() {
+fn given_data_with_special_json_characters_when_extracting_then_preserved()
+-> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({
         "ok": true,
         "data": {
@@ -492,24 +517,27 @@ fn given_data_with_special_json_characters_when_extracting_then_preserved() {
         }
     });
 
-    let data = extract_data(envelope).expect("extract special chars");
+    let data = extract_data(envelope)?;
 
     assert_eq!(data["escaped_quote"], "say \"hello\"");
     assert_eq!(data["backslash"], "C:\\path\\to\\file");
     assert_eq!(data["newline"], "line1\nline2");
     assert_eq!(data["tab"], "col1\tcol2");
+    Ok(())
 }
 
 #[test]
-fn given_data_with_empty_string_key_when_extracting_then_preserved() {
+fn given_data_with_empty_string_key_when_extracting_then_preserved()
+-> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({
         "ok": true,
         "data": { "": "empty key value" }
     });
 
-    let data = extract_data(envelope).expect("extract empty key");
+    let data = extract_data(envelope)?;
 
     assert_eq!(data[""], "empty key value");
+    Ok(())
 }
 
 // ── ok: false with data field present (data should be ignored) ──

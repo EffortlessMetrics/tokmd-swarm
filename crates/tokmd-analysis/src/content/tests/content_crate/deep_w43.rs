@@ -16,64 +16,69 @@ use std::path::Path;
 // ============================================================================
 
 #[test]
-fn read_lines_max_bytes_zero_returns_empty() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_lines_max_bytes_zero_returns_empty() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("data.txt");
-    let mut f = File::create(&path).unwrap();
-    writeln!(f, "line 1").unwrap();
-    let lines = read_lines(&path, 100, 0).unwrap();
+    let mut f = File::create(&path)?;
+    writeln!(f, "line 1")?;
+    let lines = read_lines(&path, 100, 0)?;
     assert!(lines.is_empty(), "max_bytes=0 should return empty Vec");
+    Ok(())
 }
 
 #[test]
-fn read_lines_preserves_leading_whitespace() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_lines_preserves_leading_whitespace() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("indent.txt");
-    let mut f = File::create(&path).unwrap();
-    writeln!(f, "    indented").unwrap();
-    writeln!(f, "\ttabbed").unwrap();
-    let lines = read_lines(&path, 10, 10_000).unwrap();
+    let mut f = File::create(&path)?;
+    writeln!(f, "    indented")?;
+    writeln!(f, "\ttabbed")?;
+    let lines = read_lines(&path, 10, 10_000)?;
     assert_eq!(lines[0], "    indented");
     assert_eq!(lines[1], "\ttabbed");
+    Ok(())
 }
 
 #[test]
-fn read_lines_preserves_trailing_spaces() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_lines_preserves_trailing_spaces() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("trailing.txt");
-    let mut f = File::create(&path).unwrap();
+    let mut f = File::create(&path)?;
     // BufReader::lines() strips the newline, but NOT trailing spaces
-    write!(f, "hello   \nworld\n").unwrap();
-    let lines = read_lines(&path, 10, 10_000).unwrap();
+    write!(f, "hello   \nworld\n")?;
+    let lines = read_lines(&path, 10, 10_000)?;
     assert_eq!(lines[0], "hello   ");
     assert_eq!(lines[1], "world");
+    Ok(())
 }
 
 #[test]
-fn read_lines_empty_lines_counted() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_lines_empty_lines_counted() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("blanks.txt");
-    let mut f = File::create(&path).unwrap();
-    write!(f, "a\n\n\nb\n").unwrap();
-    let lines = read_lines(&path, 100, 10_000).unwrap();
+    let mut f = File::create(&path)?;
+    write!(f, "a\n\n\nb\n")?;
+    let lines = read_lines(&path, 100, 10_000)?;
     assert_eq!(lines.len(), 4);
     assert_eq!(lines[0], "a");
     assert_eq!(lines[1], "");
     assert_eq!(lines[2], "");
     assert_eq!(lines[3], "b");
+    Ok(())
 }
 
 #[test]
-fn read_lines_max_one_line() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_lines_max_one_line() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("multi.txt");
-    let mut f = File::create(&path).unwrap();
-    writeln!(f, "first").unwrap();
-    writeln!(f, "second").unwrap();
-    writeln!(f, "third").unwrap();
-    let lines = read_lines(&path, 1, 10_000).unwrap();
+    let mut f = File::create(&path)?;
+    writeln!(f, "first")?;
+    writeln!(f, "second")?;
+    writeln!(f, "third")?;
+    let lines = read_lines(&path, 1, 10_000)?;
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0], "first");
+    Ok(())
 }
 
 // ============================================================================
@@ -81,36 +86,36 @@ fn read_lines_max_one_line() {
 // ============================================================================
 
 #[test]
-fn read_head_max_bytes_zero_returns_empty() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_head_max_bytes_zero_returns_empty() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("data.txt");
-    File::create(&path).unwrap().write_all(b"hello").unwrap();
-    let bytes = read_head(&path, 0).unwrap();
+    File::create(&path)?.write_all(b"hello")?;
+    let bytes = read_head(&path, 0)?;
     assert!(bytes.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_max_bytes_one() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_head_tail_max_bytes_one() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("data.txt");
-    File::create(&path)
-        .unwrap()
-        .write_all(b"abcdefghij")
-        .unwrap();
+    File::create(&path)?.write_all(b"abcdefghij")?;
     // max_bytes=1, half=0, head_len=max(0,1)=1, tail_len=1-1=0
-    let bytes = read_head_tail(&path, 1).unwrap();
+    let bytes = read_head_tail(&path, 1)?;
     assert_eq!(bytes.len(), 1);
     assert_eq!(bytes[0], b'a');
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_exact_file_size() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_head_tail_exact_file_size() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("exact.txt");
-    File::create(&path).unwrap().write_all(b"12345").unwrap();
+    File::create(&path)?.write_all(b"12345")?;
     // When max_bytes >= file size, returns full content
-    let bytes = read_head_tail(&path, 5).unwrap();
+    let bytes = read_head_tail(&path, 5)?;
     assert_eq!(bytes, b"12345");
+    Ok(())
 }
 
 // ============================================================================
@@ -197,29 +202,28 @@ fn hash_bytes_single_bit_difference() {
 }
 
 #[test]
-fn hash_file_binary_content() {
-    let tmp = tempfile::tempdir().unwrap();
+fn hash_file_binary_content() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("binary.bin");
     let data: Vec<u8> = (0..=255).collect();
-    File::create(&path).unwrap().write_all(&data).unwrap();
-    let h = hash_file(&path, 1000).unwrap();
+    File::create(&path)?.write_all(&data)?;
+    let h = hash_file(&path, 1000)?;
     let expected = hash_bytes(&data);
     assert_eq!(h, expected);
+    Ok(())
 }
 
 #[test]
-fn hash_file_cap_smaller_than_file() {
-    let tmp = tempfile::tempdir().unwrap();
+fn hash_file_cap_smaller_than_file() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("large.txt");
     let content = "a".repeat(500);
-    File::create(&path)
-        .unwrap()
-        .write_all(content.as_bytes())
-        .unwrap();
-    let h_capped = hash_file(&path, 100).unwrap();
-    let h_full = hash_file(&path, 1000).unwrap();
+    File::create(&path)?.write_all(content.as_bytes())?;
+    let h_capped = hash_file(&path, 100)?;
+    let h_full = hash_file(&path, 1000)?;
     assert_ne!(h_capped, h_full, "Capped hash should differ from full");
     assert_eq!(h_capped, hash_bytes(&content.as_bytes()[..100]));
+    Ok(())
 }
 
 // ============================================================================
@@ -296,12 +300,13 @@ fn is_text_like_only_whitespace() {
 // ============================================================================
 
 #[test]
-fn read_text_capped_zero_returns_empty() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_text_capped_zero_returns_empty() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("data.txt");
-    File::create(&path).unwrap().write_all(b"content").unwrap();
-    let text = read_text_capped(&path, 0).unwrap();
+    File::create(&path)?.write_all(b"content")?;
+    let text = read_text_capped(&path, 0)?;
     assert!(text.is_empty());
+    Ok(())
 }
 
 #[test]

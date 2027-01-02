@@ -19,52 +19,60 @@ use tokmd_envelope::ffi::{
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn w49_ok_envelope_with_scalar_data() {
+fn w49_ok_envelope_with_scalar_data() -> Result<(), Box<dyn std::error::Error>> {
     let env = json!({"ok": true, "data": 42});
-    let data = extract_data(env).unwrap();
+    let data = extract_data(env)?;
     assert_eq!(data, 42);
+    Ok(())
 }
 
 #[test]
-fn w49_ok_envelope_with_string_data() {
+fn w49_ok_envelope_with_string_data() -> Result<(), Box<dyn std::error::Error>> {
     let env = json!({"ok": true, "data": "hello"});
-    let data = extract_data(env).unwrap();
+    let data = extract_data(env)?;
     assert_eq!(data, "hello");
+    Ok(())
 }
 
 #[test]
-fn w49_ok_envelope_with_empty_object_data() {
+fn w49_ok_envelope_with_empty_object_data() -> Result<(), Box<dyn std::error::Error>> {
     let env = json!({"ok": true, "data": {}});
-    let data = extract_data(env).unwrap();
-    assert!(data.as_object().unwrap().is_empty());
+    let data = extract_data(env)?;
+    assert!(data.as_object().ok_or("expected JSON object")?.is_empty());
+    Ok(())
 }
 
 #[test]
-fn w49_ok_envelope_with_empty_array_data() {
+fn w49_ok_envelope_with_empty_array_data() -> Result<(), Box<dyn std::error::Error>> {
     let env = json!({"ok": true, "data": []});
-    let data = extract_data(env).unwrap();
-    assert!(data.as_array().unwrap().is_empty());
+    let data = extract_data(env)?;
+    assert!(data.as_array().ok_or("expected JSON array")?.is_empty());
+    Ok(())
 }
 
 #[test]
-fn w49_ok_envelope_with_boolean_false_data() {
+fn w49_ok_envelope_with_boolean_false_data() -> Result<(), Box<dyn std::error::Error>> {
     let env = json!({"ok": true, "data": false});
-    let data = extract_data(env).unwrap();
+    let data = extract_data(env)?;
     assert_eq!(data, false);
+    Ok(())
 }
 
 #[test]
-fn w49_ok_envelope_with_null_data() {
+fn w49_ok_envelope_with_null_data() -> Result<(), Box<dyn std::error::Error>> {
     let env = json!({"ok": true, "data": null});
-    let data = extract_data(env).unwrap();
+    let data = extract_data(env)?;
     assert!(data.is_null());
+    Ok(())
 }
 
 #[test]
-fn w49_ok_envelope_without_data_key_returns_full_object() {
+fn w49_ok_envelope_without_data_key_returns_full_object() -> Result<(), Box<dyn std::error::Error>>
+{
     let env = json!({"ok": true, "meta": "info"});
-    let data = extract_data(env.clone()).unwrap();
+    let data = extract_data(env.clone())?;
     assert_eq!(data, env);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -136,65 +144,74 @@ fn w49_error_envelope_with_null_error_field() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn w49_roundtrip_nested_object() {
+fn w49_roundtrip_nested_object() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":{"a":{"b":{"c":"deep"}}}}"#;
-    let output = extract_data_json(input).unwrap();
-    let parsed: Value = serde_json::from_str(&output).unwrap();
+    let output = extract_data_json(input)?;
+    let parsed: Value = serde_json::from_str(&output)?;
     assert_eq!(parsed["a"]["b"]["c"], "deep");
+    Ok(())
 }
 
 #[test]
-fn w49_roundtrip_mixed_types_in_array() {
+fn w49_roundtrip_mixed_types_in_array() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":[1,"two",true,null,{"five":5}]}"#;
-    let output = extract_data_json(input).unwrap();
-    let parsed: Value = serde_json::from_str(&output).unwrap();
-    let arr = parsed.as_array().unwrap();
+    let output = extract_data_json(input)?;
+    let parsed: Value = serde_json::from_str(&output)?;
+    let arr = parsed.as_array().ok_or("expected JSON array")?;
     assert_eq!(arr.len(), 5);
     assert_eq!(arr[0], 1);
     assert_eq!(arr[1], "two");
     assert_eq!(arr[2], true);
     assert!(arr[3].is_null());
     assert_eq!(arr[4]["five"], 5);
+    Ok(())
 }
 
 #[test]
-fn w49_roundtrip_preserves_negative_numbers() {
+fn w49_roundtrip_preserves_negative_numbers() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":{"neg":-999,"zero":0}}"#;
-    let output = extract_data_json(input).unwrap();
-    let parsed: Value = serde_json::from_str(&output).unwrap();
+    let output = extract_data_json(input)?;
+    let parsed: Value = serde_json::from_str(&output)?;
     assert_eq!(parsed["neg"], -999);
     assert_eq!(parsed["zero"], 0);
+    Ok(())
 }
 
 #[test]
-fn w49_roundtrip_preserves_float_precision() {
+fn w49_roundtrip_preserves_float_precision() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":{"pi":3.141592653589793}}"#;
-    let output = extract_data_json(input).unwrap();
-    let parsed: Value = serde_json::from_str(&output).unwrap();
-    let pi = parsed["pi"].as_f64().unwrap();
+    let output = extract_data_json(input)?;
+    let parsed: Value = serde_json::from_str(&output)?;
+    let pi = parsed
+        .get("pi")
+        .and_then(|v| v.as_f64())
+        .ok_or("expected f64")?;
     assert!((pi - std::f64::consts::PI).abs() < 1e-15);
+    Ok(())
 }
 
 #[test]
-fn w49_roundtrip_via_two_step_matches_one_step() {
+fn w49_roundtrip_via_two_step_matches_one_step() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":{"k":"v"}}"#;
     let two_step = {
-        let parsed = parse_envelope(input).unwrap();
-        extract_data(parsed).unwrap()
+        let parsed = parse_envelope(input)?;
+        extract_data(parsed)?
     };
-    let one_step = extract_data_from_json(input).unwrap();
+    let one_step = extract_data_from_json(input)?;
     assert_eq!(two_step, one_step);
+    Ok(())
 }
 
 #[test]
-fn w49_roundtrip_error_via_two_step_matches_one_step() {
+fn w49_roundtrip_error_via_two_step_matches_one_step() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":false,"error":{"code":"c","message":"m"}}"#;
     let two_step = {
-        let parsed = parse_envelope(input).unwrap();
+        let parsed = parse_envelope(input)?;
         extract_data(parsed).unwrap_err()
     };
     let one_step = extract_data_from_json(input).unwrap_err();
     assert_eq!(two_step, one_step);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -258,30 +275,33 @@ fn w49_error_invalid_format_has_stable_message() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn w49_deeply_nested_data_survives_extraction() {
+fn w49_deeply_nested_data_survives_extraction() -> Result<(), Box<dyn std::error::Error>> {
     let deep = json!({"l1": {"l2": {"l3": {"l4": {"l5": "leaf"}}}}});
     let env = json!({"ok": true, "data": deep});
-    let data = extract_data(env).unwrap();
+    let data = extract_data(env)?;
     assert_eq!(data["l1"]["l2"]["l3"]["l4"]["l5"], "leaf");
+    Ok(())
 }
 
 #[test]
-fn w49_array_of_arrays_data() {
+fn w49_array_of_arrays_data() -> Result<(), Box<dyn std::error::Error>> {
     let env = json!({"ok": true, "data": [[1, 2], [3, 4], [5, 6]]});
-    let data = extract_data(env).unwrap();
-    let arr = data.as_array().unwrap();
+    let data = extract_data(env)?;
+    let arr = data.as_array().ok_or("expected JSON array")?;
     assert_eq!(arr.len(), 3);
     assert_eq!(arr[0][0], 1);
     assert_eq!(arr[2][1], 6);
+    Ok(())
 }
 
 #[test]
-fn w49_data_with_special_characters_in_keys() {
+fn w49_data_with_special_characters_in_keys() -> Result<(), Box<dyn std::error::Error>> {
     let env = json!({"ok": true, "data": {"key with spaces": 1, "key/with/slashes": 2, "key.with.dots": 3}});
-    let data = extract_data(env).unwrap();
+    let data = extract_data(env)?;
     assert_eq!(data["key with spaces"], 1);
     assert_eq!(data["key/with/slashes"], 2);
     assert_eq!(data["key.with.dots"], 3);
+    Ok(())
 }
 
 #[test]
@@ -312,11 +332,12 @@ fn w49_extract_data_ok_false_with_extra_fields() {
 }
 
 #[test]
-fn w49_extract_data_preserves_empty_string_values() {
+fn w49_extract_data_preserves_empty_string_values() -> Result<(), Box<dyn std::error::Error>> {
     let env = json!({"ok": true, "data": {"a": "", "b": ""}});
-    let data = extract_data(env).unwrap();
+    let data = extract_data(env)?;
     assert_eq!(data["a"], "");
     assert_eq!(data["b"], "");
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -404,18 +425,20 @@ proptest! {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn w49_live_version_envelope_ok_true() {
+fn w49_live_version_envelope_ok_true() -> Result<(), Box<dyn std::error::Error>> {
     let result = tokmd_core::ffi::run_json("version", "{}");
-    let parsed: Value = serde_json::from_str(&result).unwrap();
+    let parsed: Value = serde_json::from_str(&result)?;
     assert_eq!(parsed["ok"], true);
+    Ok(())
 }
 
 #[test]
-fn w49_live_invalid_mode_ok_false() {
+fn w49_live_invalid_mode_ok_false() -> Result<(), Box<dyn std::error::Error>> {
     let result = tokmd_core::ffi::run_json("nonexistent_mode", "{}");
-    let parsed: Value = serde_json::from_str(&result).unwrap();
+    let parsed: Value = serde_json::from_str(&result)?;
     assert_eq!(parsed["ok"], false);
     assert!(parsed["error"].is_object());
+    Ok(())
 }
 
 #[test]

@@ -402,7 +402,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_parse_policy() {
+    fn test_parse_policy() -> Result<(), Box<dyn std::error::Error>> {
         let toml = r#"
 fail_fast = true
 allow_missing = false
@@ -421,13 +421,14 @@ pointer = "/license/effective"
 op = "exists"
 level = "warn"
 "#;
-        let policy = PolicyConfig::from_toml(toml).unwrap();
+        let policy = PolicyConfig::from_toml(toml)?;
         assert!(policy.fail_fast);
         assert!(!policy.allow_missing);
         assert_eq!(policy.rules.len(), 2);
         assert_eq!(policy.rules[0].name, "max_tokens");
         assert_eq!(policy.rules[0].op, RuleOperator::Lte);
         assert_eq!(policy.rules[1].op, RuleOperator::Exists);
+        Ok(())
     }
 
     #[test]
@@ -458,7 +459,7 @@ level = "warn"
     }
 
     #[test]
-    fn test_policy_from_file() {
+    fn test_policy_from_file() -> Result<(), Box<dyn std::error::Error>> {
         // Kills mutant: PolicyConfig::from_file -> Ok(Default::default()).
         use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -474,20 +475,18 @@ value = 500000
 level = "error"
 "#;
 
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let path = std::env::temp_dir().join(format!("tokmd-gate-policy-{nanos}.toml"));
-        std::fs::write(&path, toml).unwrap();
+        std::fs::write(&path, toml)?;
 
-        let policy = PolicyConfig::from_file(&path).unwrap();
+        let policy = PolicyConfig::from_file(&path)?;
         let _ = std::fs::remove_file(&path);
 
         assert!(policy.fail_fast);
         assert_eq!(policy.rules.len(), 1);
         assert_eq!(policy.rules[0].name, "max_tokens");
         assert_eq!(policy.rules[0].op, RuleOperator::Lte);
+        Ok(())
     }
 
     #[test]

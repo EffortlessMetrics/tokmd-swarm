@@ -36,7 +36,7 @@ fn scan_settings_flatten() {
 }
 
 #[test]
-fn serde_roundtrip_scan_options() {
+fn serde_roundtrip_scan_options() -> Result<(), Box<dyn std::error::Error>> {
     let opts = ScanOptions {
         excluded: vec!["target".into()],
         config: ConfigMode::None,
@@ -47,17 +47,18 @@ fn serde_roundtrip_scan_options() {
         no_ignore_vcs: true,
         treat_doc_strings_as_comments: true,
     };
-    let json = serde_json::to_string(&opts).unwrap();
-    let back: ScanOptions = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&opts)?;
+    let back: ScanOptions = serde_json::from_str(&json)?;
     assert_eq!(back.excluded, opts.excluded);
     assert!(back.hidden);
     assert!(back.no_ignore_parent);
     assert!(back.no_ignore_vcs);
     assert!(back.treat_doc_strings_as_comments);
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_scan_settings() {
+fn serde_roundtrip_scan_settings() -> Result<(), Box<dyn std::error::Error>> {
     let s = ScanSettings {
         paths: vec!["src".into()],
         options: ScanOptions {
@@ -65,83 +66,90 @@ fn serde_roundtrip_scan_settings() {
             ..Default::default()
         },
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: ScanSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: ScanSettings = serde_json::from_str(&json)?;
     assert_eq!(back.paths, s.paths);
     assert_eq!(back.options.excluded, s.options.excluded);
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_lang_settings() {
+fn serde_roundtrip_lang_settings() -> Result<(), Box<dyn std::error::Error>> {
     let s = LangSettings {
         top: 10,
         files: true,
         children: ChildrenMode::Separate,
         redact: Some(RedactMode::Paths),
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: LangSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: LangSettings = serde_json::from_str(&json)?;
     assert_eq!(back.top, 10);
     assert!(back.files);
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_export_settings() {
+fn serde_roundtrip_export_settings() -> Result<(), Box<dyn std::error::Error>> {
     let s = ExportSettings::default();
-    let json = serde_json::to_string(&s).unwrap();
-    let back: ExportSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: ExportSettings = serde_json::from_str(&json)?;
     assert_eq!(back.min_code, 0);
     assert!(back.meta);
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_analyze_settings() {
+fn serde_roundtrip_analyze_settings() -> Result<(), Box<dyn std::error::Error>> {
     let s = AnalyzeSettings::default();
-    let json = serde_json::to_string(&s).unwrap();
-    let back: AnalyzeSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: AnalyzeSettings = serde_json::from_str(&json)?;
     assert_eq!(back.preset, "receipt");
     assert_eq!(back.granularity, "module");
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_cockpit_settings() {
+fn serde_roundtrip_cockpit_settings() -> Result<(), Box<dyn std::error::Error>> {
     let s = CockpitSettings::default();
-    let json = serde_json::to_string(&s).unwrap();
-    let back: CockpitSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: CockpitSettings = serde_json::from_str(&json)?;
     assert_eq!(back.base, "main");
     assert_eq!(back.head, "HEAD");
     assert_eq!(back.range_mode, "two-dot");
     assert!(back.baseline.is_none());
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_cockpit_settings_with_baseline() {
+fn serde_roundtrip_cockpit_settings_with_baseline() -> Result<(), Box<dyn std::error::Error>> {
     let s = CockpitSettings {
         base: "v1.0".into(),
         head: "feature".into(),
         range_mode: "three-dot".into(),
         baseline: Some("baseline.json".into()),
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: CockpitSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: CockpitSettings = serde_json::from_str(&json)?;
     assert_eq!(back.base, "v1.0");
     assert_eq!(back.baseline, Some("baseline.json".to_string()));
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_diff_settings() {
+fn serde_roundtrip_diff_settings() -> Result<(), Box<dyn std::error::Error>> {
     let s = DiffSettings {
         from: "v1.0".into(),
         to: "v2.0".into(),
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: DiffSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: DiffSettings = serde_json::from_str(&json)?;
     assert_eq!(back.from, "v1.0");
     assert_eq!(back.to, "v2.0");
+    Ok(())
 }
 
 #[test]
-fn toml_parse_and_view_profiles() {
+fn toml_parse_and_view_profiles() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [scan]
 hidden = true
@@ -150,30 +158,30 @@ hidden = true
 format = "json"
 top = 10
 "#;
-    let config = TomlConfig::parse(toml_str).expect("parse config");
+    let config = TomlConfig::parse(toml_str)?;
     assert_eq!(config.scan.hidden, Some(true));
-    let llm = config.view.get("llm").expect("llm profile");
+    let llm = config.view.get("llm").ok_or("llm profile")?;
     assert_eq!(llm.format.as_deref(), Some("json"));
     assert_eq!(llm.top, Some(10));
+    Ok(())
 }
 
 #[test]
-fn toml_from_file_roundtrip() {
+fn toml_from_file_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let toml_content = r#"
 [module]
 depth = 3
 roots = ["src", "tests"]
 "#;
 
-    let mut temp_file = NamedTempFile::new().expect("temp file");
-    temp_file
-        .write_all(toml_content.as_bytes())
-        .expect("write config");
+    let mut temp_file = NamedTempFile::new()?;
+    temp_file.write_all(toml_content.as_bytes())?;
 
-    let config = TomlConfig::from_file(temp_file.path()).expect("load config");
+    let config = TomlConfig::from_file(temp_file.path())?;
     assert_eq!(config.module.depth, Some(3));
     assert_eq!(
         config.module.roots,
         Some(vec!["src".to_string(), "tests".to_string()])
     );
+    Ok(())
 }

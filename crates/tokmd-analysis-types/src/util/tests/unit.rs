@@ -199,10 +199,11 @@ fn normalize_root_nonexistent_returns_input() {
 }
 
 #[test]
-fn normalize_root_cwd_returns_absolute() {
-    let cwd = std::env::current_dir().unwrap();
+fn normalize_root_cwd_returns_absolute() -> Result<(), Box<dyn std::error::Error>> {
+    let cwd = std::env::current_dir()?;
     let result = normalize_root(&cwd);
     assert!(result.is_absolute());
+    Ok(())
 }
 
 // ── now_ms ──────────────────────────────────────────────────────────────────

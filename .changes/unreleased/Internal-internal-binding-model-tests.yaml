@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Handle fixture and lookup errors in I/O and model tests and exercise the Node worker join failure."

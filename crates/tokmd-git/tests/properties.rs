@@ -140,16 +140,20 @@ fn parse_diff_output(stdout: &str) -> BTreeMap<PathBuf, BTreeSet<usize>> {
                 continue;
             }
 
-            let new_range = parts[2];
+            let Some(new_range) = parts.get(2).copied() else {
+                continue;
+            };
             let range_str = new_range.strip_prefix('+').unwrap_or(new_range);
             let range_parts: Vec<&str> = range_str.split(',').collect();
 
-            let start: usize = range_parts[0].parse().unwrap_or(0);
-            let count: usize = if range_parts.len() > 1 {
-                range_parts[1].parse().unwrap_or(1)
-            } else {
-                1
-            };
+            let start: usize = range_parts
+                .first()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+            let count: usize = range_parts
+                .get(1)
+                .map(|s| s.parse().unwrap_or(1))
+                .unwrap_or(1);
 
             if count > 0 && start > 0 {
                 let set = result.entry(file.clone()).or_default();
@@ -477,12 +481,12 @@ fn repo_root_edge_cases_never_panic() {
 }
 
 #[test]
-fn repo_root_finds_git_dir_in_ancestors() {
+fn repo_root_finds_git_dir_in_ancestors() -> anyhow::Result<()> {
     if !git_available() {
         eprintln!("git not available; skipping repo_root correctness tests");
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir()?;
     // Initialize a real git repo (just .git dir isn't enough - git rev-parse needs a valid repo)
     let status = git_in(dir.path()).args(["init", "-q"]).status();
     assert!(
@@ -491,20 +495,21 @@ fn repo_root_finds_git_dir_in_ancestors() {
         ["init", "-q"]
     );
     let result = repo_root(dir.path());
-    assert!(result.is_some(), "repo_root should find the git repo");
+    let root = result.ok_or_else(|| anyhow::anyhow!("repo_root should find the git repo"))?;
     // Canonicalize both paths to handle symlinks and path normalization
-    let expected = dir.path().canonicalize().unwrap();
-    let actual = result.unwrap().canonicalize().unwrap();
+    let expected = dir.path().canonicalize()?;
+    let actual = root.canonicalize()?;
     assert_eq!(actual, expected);
+    Ok(())
 }
 
 #[test]
-fn repo_root_finds_git_dir_from_nested_path() {
+fn repo_root_finds_git_dir_from_nested_path() -> anyhow::Result<()> {
     if !git_available() {
         eprintln!("git not available; skipping repo_root correctness tests");
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir()?;
     let status = git_in(dir.path()).args(["init", "-q"]).status();
     assert!(
         status.as_ref().is_ok_and(|exit| exit.success()),
@@ -512,33 +517,33 @@ fn repo_root_finds_git_dir_from_nested_path() {
         ["init", "-q"]
     );
     let nested = dir.path().join("src").join("lib");
-    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::create_dir_all(&nested)?;
     let result = repo_root(&nested);
-    assert!(
-        result.is_some(),
-        "repo_root should find the git repo from nested path"
-    );
-    let expected = dir.path().canonicalize().unwrap();
-    let actual = result.unwrap().canonicalize().unwrap();
+    let root = result
+        .ok_or_else(|| anyhow::anyhow!("repo_root should find the git repo from nested path"))?;
+    let expected = dir.path().canonicalize()?;
+    let actual = root.canonicalize()?;
     assert_eq!(actual, expected);
+    Ok(())
 }
 
 #[test]
-fn repo_root_returns_none_without_git_dir() {
+fn repo_root_returns_none_without_git_dir() -> anyhow::Result<()> {
     if !git_available() {
         eprintln!("git not available; skipping repo_root tests");
-        return;
+        return Ok(());
     }
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir()?;
 
     // If the temp directory is inside an existing repo (rare but possible via TMPDIR),
     // repo_root returning Some is correct. Skip instead of failing.
     if repo_root(dir.path()).is_some() {
         eprintln!("tempdir appears to be inside an existing git repo; skipping negative case");
-        return;
+        return Ok(());
     }
 
     assert_eq!(repo_root(dir.path()), None);
+    Ok(())
 }
 
 // ============================================================================

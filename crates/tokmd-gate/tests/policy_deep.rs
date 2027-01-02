@@ -32,11 +32,20 @@ fn eval_single(receipt: &serde_json::Value, rule: &PolicyRule) -> RuleResult {
         fail_fast: false,
         allow_missing: false,
     };
-    evaluate_policy(receipt, &policy)
+    let result = evaluate_policy(receipt, &policy);
+    assert_eq!(result.rule_results.len(), 1);
+    result
         .rule_results
         .into_iter()
         .next()
-        .unwrap()
+        .unwrap_or(RuleResult {
+            name: rule.name.clone(),
+            passed: false,
+            level: rule.level,
+            actual: None,
+            expected: String::new(),
+            message: Some("missing rule result".into()),
+        })
 }
 
 fn make_ratchet_rule(
@@ -280,7 +289,7 @@ mod threshold_rules {
     }
 
     #[test]
-    fn ratchet_percentage_threshold_within_bounds() {
+    fn ratchet_percentage_threshold_within_bounds() -> Result<(), Box<dyn std::error::Error>> {
         let baseline = json!({"complexity": 10.0});
         let current = json!({"complexity": 10.5}); // 5% increase
         let config = RatchetConfig {
@@ -291,8 +300,13 @@ mod threshold_rules {
         };
         let result = evaluate_ratchet_policy(&config, &baseline, &current);
         assert!(result.passed);
-        let pct = result.ratchet_results[0].change_pct.unwrap();
+        let pct = result
+            .ratchet_results
+            .first()
+            .and_then(|r| r.change_pct)
+            .ok_or("expected change_pct")?;
         assert!((pct - 5.0).abs() < 0.01);
+        Ok(())
     }
 
     #[test]
@@ -784,7 +798,7 @@ mod ratchet_mode {
     }
 
     #[test]
-    fn ratchet_no_change_passes() {
+    fn ratchet_no_change_passes() -> Result<(), Box<dyn std::error::Error>> {
         let baseline = json!({"val": 42.0});
         let current = json!({"val": 42.0});
         let config = RatchetConfig {
@@ -795,8 +809,13 @@ mod ratchet_mode {
         };
         let result = evaluate_ratchet_policy(&config, &baseline, &current);
         assert!(result.passed);
-        let pct = result.ratchet_results[0].change_pct.unwrap();
+        let pct = result
+            .ratchet_results
+            .first()
+            .and_then(|r| r.change_pct)
+            .ok_or("expected change_pct")?;
         assert!((pct - 0.0).abs() < f64::EPSILON);
+        Ok(())
     }
 
     #[test]
@@ -912,7 +931,7 @@ mod toml_parsing {
     use super::*;
 
     #[test]
-    fn valid_policy_with_all_fields() {
+    fn valid_policy_with_all_fields() -> Result<(), Box<dyn std::error::Error>> {
         let toml = r#"
 fail_fast = true
 allow_missing = true
@@ -933,7 +952,7 @@ op = "in"
 values = ["MIT", "Apache-2.0"]
 level = "warn"
 "#;
-        let policy = PolicyConfig::from_toml(toml).unwrap();
+        let policy = PolicyConfig::from_toml(toml)?;
         assert!(policy.fail_fast);
         assert!(policy.allow_missing);
         assert_eq!(policy.rules.len(), 2);
@@ -946,10 +965,11 @@ level = "warn"
         );
         assert_eq!(policy.rules[1].op, RuleOperator::In);
         assert_eq!(policy.rules[1].level, RuleLevel::Warn);
+        Ok(())
     }
 
     #[test]
-    fn valid_ratchet_config_from_toml() {
+    fn valid_ratchet_config_from_toml() -> Result<(), Box<dyn std::error::Error>> {
         let toml = r#"
 fail_fast = false
 allow_missing_baseline = true
@@ -962,7 +982,7 @@ max_value = 50.0
 level = "error"
 description = "Complexity ratchet"
 "#;
-        let config = RatchetConfig::from_toml(toml).unwrap();
+        let config = RatchetConfig::from_toml(toml)?;
         assert!(!config.fail_fast);
         assert!(config.allow_missing_baseline);
         assert!(!config.allow_missing_current);
@@ -970,15 +990,17 @@ description = "Complexity ratchet"
         assert_eq!(config.rules[0].pointer, "/complexity/avg");
         assert_eq!(config.rules[0].max_increase_pct, Some(10.0));
         assert_eq!(config.rules[0].max_value, Some(50.0));
+        Ok(())
     }
 
     #[test]
-    fn missing_rules_defaults_to_empty() {
+    fn missing_rules_defaults_to_empty() -> Result<(), Box<dyn std::error::Error>> {
         let toml = r#"
 fail_fast = false
 "#;
-        let policy = PolicyConfig::from_toml(toml).unwrap();
+        let policy = PolicyConfig::from_toml(toml)?;
         assert!(policy.rules.is_empty());
+        Ok(())
     }
 
     #[test]
@@ -1005,7 +1027,7 @@ value = 1
     }
 
     #[test]
-    fn policy_from_file_on_disk() {
+    fn policy_from_file_on_disk() -> Result<(), Box<dyn std::error::Error>> {
         use std::time::{SystemTime, UNIX_EPOCH};
 
         let toml = r#"
@@ -1018,22 +1040,20 @@ pointer = "/count"
 op = "gte"
 value = 0
 "#;
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let path = std::env::temp_dir().join(format!("tokmd-gate-deep-{nanos}.toml"));
-        std::fs::write(&path, toml).unwrap();
+        std::fs::write(&path, toml)?;
 
-        let policy = PolicyConfig::from_file(&path).unwrap();
+        let policy = PolicyConfig::from_file(&path)?;
         let _ = std::fs::remove_file(&path);
 
         assert_eq!(policy.rules.len(), 1);
         assert_eq!(policy.rules[0].name, "file_test");
+        Ok(())
     }
 
     #[test]
-    fn ratchet_config_from_file_on_disk() {
+    fn ratchet_config_from_file_on_disk() -> Result<(), Box<dyn std::error::Error>> {
         use std::time::{SystemTime, UNIX_EPOCH};
 
         let toml = r#"
@@ -1042,18 +1062,16 @@ pointer = "/metric"
 max_increase_pct = 5.0
 level = "error"
 "#;
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let path = std::env::temp_dir().join(format!("tokmd-ratchet-deep-{nanos}.toml"));
-        std::fs::write(&path, toml).unwrap();
+        std::fs::write(&path, toml)?;
 
-        let config = RatchetConfig::from_file(&path).unwrap();
+        let config = RatchetConfig::from_file(&path)?;
         let _ = std::fs::remove_file(&path);
 
         assert_eq!(config.rules.len(), 1);
         assert_eq!(config.rules[0].pointer, "/metric");
+        Ok(())
     }
 
     #[test]
@@ -1063,7 +1081,7 @@ level = "error"
     }
 
     #[test]
-    fn all_operators_parse_from_toml() {
+    fn all_operators_parse_from_toml() -> Result<(), Box<dyn std::error::Error>> {
         for (op_str, expected) in [
             ("gt", RuleOperator::Gt),
             ("gte", RuleOperator::Gte),
@@ -1083,17 +1101,18 @@ pointer = "/val"
 op = "{op_str}"
 "#
             );
-            let policy = PolicyConfig::from_toml(&toml).unwrap();
+            let policy = PolicyConfig::from_toml(&toml)?;
             assert_eq!(
                 policy.rules[0].op, expected,
                 "operator '{}' should parse correctly",
                 op_str
             );
         }
+        Ok(())
     }
 
     #[test]
-    fn both_levels_parse_from_toml() {
+    fn both_levels_parse_from_toml() -> Result<(), Box<dyn std::error::Error>> {
         for (level_str, expected) in [("error", RuleLevel::Error), ("warn", RuleLevel::Warn)] {
             let toml = format!(
                 r#"
@@ -1105,8 +1124,9 @@ value = 1
 level = "{level_str}"
 "#
             );
-            let policy = PolicyConfig::from_toml(&toml).unwrap();
+            let policy = PolicyConfig::from_toml(&toml)?;
             assert_eq!(policy.rules[0].level, expected);
         }
+        Ok(())
     }
 }

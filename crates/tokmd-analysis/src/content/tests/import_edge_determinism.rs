@@ -17,22 +17,22 @@ fn make_row(path: &str, module: &str, lang: &str) -> FileRow {
     }
 }
 
-fn write_temp_files(files: &[(&str, &str)]) -> (tempfile::TempDir, Vec<PathBuf>) {
-    let tmp = tempfile::tempdir().unwrap();
+fn write_temp_files(files: &[(&str, &str)]) -> std::io::Result<(tempfile::TempDir, Vec<PathBuf>)> {
+    let tmp = tempfile::tempdir()?;
     let mut paths = Vec::new();
     for (name, content) in files {
         let p = tmp.path().join(name);
         if let Some(parent) = p.parent() {
-            std::fs::create_dir_all(parent).unwrap();
+            std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(&p, content).unwrap();
+        std::fs::write(&p, content)?;
         paths.push(PathBuf::from(name));
     }
-    (tmp, paths)
+    Ok((tmp, paths))
 }
 
 #[test]
-fn import_edges_are_deterministically_sorted_by_destination() {
+fn import_edges_are_deterministically_sorted_by_destination() -> anyhow::Result<()> {
     let files = vec![
         (
             "src/file_a.rs",
@@ -42,7 +42,7 @@ fn import_edges_are_deterministically_sorted_by_destination() {
         ("src/file_c.rs", "pub fn c() {}\n"),
     ];
 
-    let (tmp, paths) = write_temp_files(&files);
+    let (tmp, paths) = write_temp_files(&files)?;
 
     let rows = vec![
         make_row("src/file_a.rs", "crate", "Rust"),
@@ -67,8 +67,7 @@ fn import_edges_are_deterministically_sorted_by_destination() {
         &export,
         ImportGranularity::File,
         &limits,
-    )
-    .unwrap();
+    )?;
 
     let edges = report.edges;
     assert_eq!(edges.len(), 2, "Should have two import edges");
@@ -82,4 +81,5 @@ fn import_edges_are_deterministically_sorted_by_destination() {
     assert_eq!(edges[1].from, "src/file_a.rs");
     assert_eq!(edges[1].to, "second_crate");
     assert_eq!(edges[1].count, 1);
+    Ok(())
 }

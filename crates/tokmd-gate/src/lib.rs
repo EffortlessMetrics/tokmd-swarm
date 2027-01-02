@@ -183,7 +183,7 @@ mod tests {
 
     // ── PolicyConfig parsing ──────────────────────────────────────────
     #[test]
-    fn policy_config_from_toml() {
+    fn policy_config_from_toml() -> Result<(), Box<dyn std::error::Error>> {
         let toml = r#"
 fail_fast = false
 allow_missing = true
@@ -194,11 +194,12 @@ pointer = "/tokens"
 op = "lte"
 value = 500000
 "#;
-        let policy = PolicyConfig::from_toml(toml).unwrap();
+        let policy = PolicyConfig::from_toml(toml)?;
         assert!(!policy.fail_fast);
         assert!(policy.allow_missing);
         assert_eq!(policy.rules.len(), 1);
         assert_eq!(policy.rules[0].name, "check_tokens");
+        Ok(())
     }
 
     #[test]
@@ -210,7 +211,7 @@ value = 500000
     }
 
     #[test]
-    fn ratchet_config_from_toml() {
+    fn ratchet_config_from_toml() -> Result<(), Box<dyn std::error::Error>> {
         let toml = r#"
 fail_fast = true
 allow_missing_baseline = true
@@ -220,10 +221,11 @@ pointer = "/complexity/avg"
 max_increase_pct = 5.0
 level = "error"
 "#;
-        let config = RatchetConfig::from_toml(toml).unwrap();
+        let config = RatchetConfig::from_toml(toml)?;
         assert!(config.fail_fast);
         assert!(config.allow_missing_baseline);
         assert_eq!(config.rules.len(), 1);
+        Ok(())
     }
 
     // ── GateResult construction ───────────────────────────────────────

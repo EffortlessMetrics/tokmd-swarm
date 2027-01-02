@@ -13,7 +13,7 @@ use super::bun_ub_sensor::{
 use super::evidence::{
     doc_artifacts_expected, evidence_availability_optional, evidence_counts,
     review_item_is_source_of_truth, review_packet_evidence_capabilities,
-    review_packet_evidence_gate_specs, review_packet_evidence_summary,
+    review_packet_evidence_gate_specs, review_packet_evidence_summary, set_field,
 };
 use super::proof_summary::proof_evidence_summary;
 use super::review_map_proof::{
@@ -115,7 +115,11 @@ fn review_map_item(
         "reproduce": reproduce,
     });
     if review_item_is_bun_ub_scope(&item.path) {
-        item_json["bun_ub_sensor"] = review_map_item_bun_ub_sensor(context.bun_ub_sensor);
+        set_field(
+            &mut item_json,
+            "bun_ub_sensor",
+            review_map_item_bun_ub_sensor(context.bun_ub_sensor),
+        );
     }
     item_json
 }

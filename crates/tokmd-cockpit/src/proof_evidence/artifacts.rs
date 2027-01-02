@@ -116,8 +116,8 @@ mod tests {
     };
 
     #[test]
-    fn parses_proof_run_summary() {
-        let artifact = proof_run_summary_artifact("abc123");
+    fn parses_proof_run_summary() -> anyhow::Result<()> {
+        let artifact = proof_run_summary_artifact("abc123")?;
 
         let ProofEvidenceArtifact::ProofRunSummary(summary) = artifact else {
             panic!("expected proof-run summary");
@@ -126,11 +126,12 @@ mod tests {
         assert_eq!(summary.profile, "fast");
         assert!(summary.execution_guard.required);
         assert_eq!(summary.entries[0].scope, "tokmd_cockpit");
+        Ok(())
     }
 
     #[test]
-    fn parses_proof_run_observation() {
-        let artifact = proof_run_observation_artifact("abc123");
+    fn parses_proof_run_observation() -> anyhow::Result<()> {
+        let artifact = proof_run_observation_artifact("abc123")?;
 
         let ProofEvidenceArtifact::ProofRunObservation(observation) = artifact else {
             panic!("expected proof-run observation");
@@ -138,11 +139,12 @@ mod tests {
         assert_eq!(observation.schema, PROOF_RUN_OBSERVATION_SCHEMA);
         assert_eq!(observation.profile, "fast");
         assert_eq!(observation.scopes[0].name, "tokmd_cockpit");
+        Ok(())
     }
 
     #[test]
-    fn parses_proof_executor_observation() {
-        let artifact = proof_executor_observation_artifact("abc123");
+    fn parses_proof_executor_observation() -> anyhow::Result<()> {
+        let artifact = proof_executor_observation_artifact("abc123")?;
 
         let ProofEvidenceArtifact::ProofExecutorObservation(observation) = artifact else {
             panic!("expected proof-executor observation");
@@ -154,11 +156,12 @@ mod tests {
             observation.scopes[0].artifact_path.as_deref(),
             Some("target/proof/coverage/tokmd-cockpit.lcov")
         );
+        Ok(())
     }
 
     #[test]
-    fn parses_coverage_receipt() {
-        let artifact = coverage_receipt_artifact("abc123", true, true);
+    fn parses_coverage_receipt() -> anyhow::Result<()> {
+        let artifact = coverage_receipt_artifact("abc123", true, true)?;
 
         let ProofEvidenceArtifact::CoverageReceipt(receipt) = artifact else {
             panic!("expected coverage receipt");
@@ -167,11 +170,12 @@ mod tests {
         assert_eq!(receipt.sha, "abc123");
         assert!(receipt.status.ok);
         assert_eq!(receipt.artifacts[0].kind, "lcov");
+        Ok(())
     }
 
     #[test]
-    fn parses_proof_pack_route() {
-        let artifact = proof_pack_route_artifact("abc123");
+    fn parses_proof_pack_route() -> anyhow::Result<()> {
+        let artifact = proof_pack_route_artifact("abc123")?;
 
         let ProofEvidenceArtifact::ProofPackRoute(route) = artifact else {
             panic!("expected proof-pack route");
@@ -180,6 +184,7 @@ mod tests {
         assert_eq!(route.summary.changed_file_count, 1);
         assert_eq!(route.changed_files[0].path, "new.rs");
         assert_eq!(route.skipped_by_policy[0].lane, "coverage_lite_pr");
+        Ok(())
     }
 
     #[test]

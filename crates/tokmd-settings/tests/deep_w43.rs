@@ -72,13 +72,14 @@ fn scan_options_hidden_and_no_ignore_independent() {
 }
 
 #[test]
-fn config_mode_none_serializes_correctly() {
+fn config_mode_none_serializes_correctly() -> Result<(), Box<dyn std::error::Error>> {
     let opts = ScanOptions {
         config: ConfigMode::None,
         ..Default::default()
     };
-    let json = serde_json::to_string(&opts).unwrap();
+    let json = serde_json::to_string(&opts)?;
     assert!(json.contains("\"none\"") || json.contains("\"None\""));
+    Ok(())
 }
 
 #[test]
@@ -127,7 +128,7 @@ fn scan_settings_for_paths_multiple() {
 // =============================================================================
 
 #[test]
-fn serde_roundtrip_scan_options_all_fields() {
+fn serde_roundtrip_scan_options_all_fields() -> Result<(), Box<dyn std::error::Error>> {
     let opts = ScanOptions {
         excluded: vec!["target".into(), "node_modules".into()],
         config: ConfigMode::None,
@@ -138,16 +139,17 @@ fn serde_roundtrip_scan_options_all_fields() {
         no_ignore_vcs: true,
         treat_doc_strings_as_comments: true,
     };
-    let json = serde_json::to_string(&opts).unwrap();
-    let back: ScanOptions = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&opts)?;
+    let back: ScanOptions = serde_json::from_str(&json)?;
     assert_eq!(back.excluded.len(), 2);
     assert!(back.hidden);
     assert!(back.no_ignore);
     assert!(back.treat_doc_strings_as_comments);
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_scan_settings_flatten_works() {
+fn serde_roundtrip_scan_settings_flatten_works() -> Result<(), Box<dyn std::error::Error>> {
     let s = ScanSettings {
         paths: vec!["src".into()],
         options: ScanOptions {
@@ -156,35 +158,37 @@ fn serde_roundtrip_scan_settings_flatten_works() {
             ..Default::default()
         },
     };
-    let json = serde_json::to_string(&s).unwrap();
+    let json = serde_json::to_string(&s)?;
     // Flatten means hidden appears at top level in JSON, not nested
-    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&json)?;
     assert_eq!(v["hidden"], true);
     assert!(v["options"].is_null()); // flattened, no "options" key
 
-    let back: ScanSettings = serde_json::from_str(&json).unwrap();
+    let back: ScanSettings = serde_json::from_str(&json)?;
     assert!(back.options.hidden);
     assert_eq!(back.options.excluded, vec!["*.bak"]);
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_lang_settings() {
+fn serde_roundtrip_lang_settings() -> Result<(), Box<dyn std::error::Error>> {
     let s = LangSettings {
         top: 5,
         files: true,
         children: ChildrenMode::Separate,
         redact: Some(RedactMode::Paths),
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: LangSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: LangSettings = serde_json::from_str(&json)?;
     assert_eq!(back.top, 5);
     assert!(back.files);
     assert!(matches!(back.children, ChildrenMode::Separate));
     assert_eq!(back.redact, Some(RedactMode::Paths));
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_module_settings() {
+fn serde_roundtrip_module_settings() -> Result<(), Box<dyn std::error::Error>> {
     let s = ModuleSettings {
         top: 3,
         module_roots: vec!["src".into(), "packages".into()],
@@ -192,17 +196,18 @@ fn serde_roundtrip_module_settings() {
         children: ChildIncludeMode::ParentsOnly,
         redact: Some(RedactMode::All),
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: ModuleSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: ModuleSettings = serde_json::from_str(&json)?;
     assert_eq!(back.top, 3);
     assert_eq!(back.module_depth, 4);
     assert_eq!(back.module_roots, vec!["src", "packages"]);
     assert!(matches!(back.children, ChildIncludeMode::ParentsOnly));
     assert_eq!(back.redact, Some(RedactMode::All));
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_export_settings() {
+fn serde_roundtrip_export_settings() -> Result<(), Box<dyn std::error::Error>> {
     let s = ExportSettings {
         format: ExportFormat::Csv,
         min_code: 10,
@@ -212,17 +217,18 @@ fn serde_roundtrip_export_settings() {
         strip_prefix: Some("/home/user/project".into()),
         ..Default::default()
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: ExportSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: ExportSettings = serde_json::from_str(&json)?;
     assert!(matches!(back.format, ExportFormat::Csv));
     assert_eq!(back.min_code, 10);
     assert_eq!(back.max_rows, 100);
     assert!(!back.meta);
     assert_eq!(back.strip_prefix, Some("/home/user/project".into()));
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_analyze_settings_with_limits() {
+fn serde_roundtrip_analyze_settings_with_limits() -> Result<(), Box<dyn std::error::Error>> {
     let s = AnalyzeSettings {
         preset: "deep".into(),
         window: Some(128_000),
@@ -235,8 +241,8 @@ fn serde_roundtrip_analyze_settings_with_limits() {
         granularity: "file".into(),
         ..Default::default()
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: AnalyzeSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: AnalyzeSettings = serde_json::from_str(&json)?;
     assert_eq!(back.preset, "deep");
     assert_eq!(back.window, Some(128_000));
     assert_eq!(back.git, Some(true));
@@ -244,34 +250,37 @@ fn serde_roundtrip_analyze_settings_with_limits() {
     assert_eq!(back.max_bytes, Some(50_000_000));
     assert_eq!(back.max_commit_files, Some(100));
     assert_eq!(back.granularity, "file");
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_cockpit_settings() {
+fn serde_roundtrip_cockpit_settings() -> Result<(), Box<dyn std::error::Error>> {
     let s = CockpitSettings {
         base: "v2.0".into(),
         head: "feature-branch".into(),
         range_mode: "three-dot".into(),
         baseline: Some("baseline.json".into()),
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: CockpitSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: CockpitSettings = serde_json::from_str(&json)?;
     assert_eq!(back.base, "v2.0");
     assert_eq!(back.head, "feature-branch");
     assert_eq!(back.range_mode, "three-dot");
     assert_eq!(back.baseline.as_deref(), Some("baseline.json"));
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_diff_settings() {
+fn serde_roundtrip_diff_settings() -> Result<(), Box<dyn std::error::Error>> {
     let s = DiffSettings {
         from: "v1.0.0".into(),
         to: "v2.0.0".into(),
     };
-    let json = serde_json::to_string(&s).unwrap();
-    let back: DiffSettings = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&s)?;
+    let back: DiffSettings = serde_json::from_str(&json)?;
     assert_eq!(back.from, "v1.0.0");
     assert_eq!(back.to, "v2.0.0");
+    Ok(())
 }
 
 // =============================================================================
@@ -279,7 +288,7 @@ fn serde_roundtrip_diff_settings() {
 // =============================================================================
 
 #[test]
-fn toml_config_view_profiles_btreemap_ordering() {
+fn toml_config_view_profiles_btreemap_ordering() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [view.zebra]
 format = "json"
@@ -290,14 +299,15 @@ format = "md"
 [view.middle]
 format = "tsv"
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
     let keys: Vec<&String> = config.view.keys().collect();
     // BTreeMap should sort alphabetically
     assert_eq!(keys, vec!["alpha", "middle", "zebra"]);
+    Ok(())
 }
 
 #[test]
-fn view_profile_serialization_preserves_btreemap_order() {
+fn view_profile_serialization_preserves_btreemap_order() -> Result<(), Box<dyn std::error::Error>> {
     let mut profiles = BTreeMap::new();
     profiles.insert(
         "z_profile".to_string(),
@@ -314,11 +324,12 @@ fn view_profile_serialization_preserves_btreemap_order() {
         },
     );
 
-    let json = serde_json::to_string(&profiles).unwrap();
+    let json = serde_json::to_string(&profiles)?;
     // "a_profile" should appear before "z_profile" in JSON
-    let a_pos = json.find("a_profile").unwrap();
-    let z_pos = json.find("z_profile").unwrap();
+    let a_pos = json.find("a_profile").ok_or("expected value")?;
+    let z_pos = json.find("z_profile").ok_or("expected value")?;
     assert!(a_pos < z_pos, "BTreeMap should produce sorted JSON keys");
+    Ok(())
 }
 
 // =============================================================================
@@ -326,7 +337,7 @@ fn view_profile_serialization_preserves_btreemap_order() {
 // =============================================================================
 
 #[test]
-fn toml_parse_full_config() {
+fn toml_parse_full_config() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [scan]
 paths = ["src", "lib"]
@@ -379,7 +390,7 @@ baseline = "baseline.json"
 preset = "health"
 fail_fast = true
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
+    let config = TomlConfig::parse(toml_str)?;
 
     // Scan
     assert_eq!(
@@ -417,10 +428,11 @@ fail_fast = true
     // Gate
     assert_eq!(config.gate.policy, Some("policy.toml".to_string()));
     assert_eq!(config.gate.fail_fast, Some(true));
+    Ok(())
 }
 
 #[test]
-fn toml_parse_gate_rules_inline() {
+fn toml_parse_gate_rules_inline() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [[gate.rules]]
 name = "max_complexity"
@@ -437,17 +449,18 @@ negate = false
 level = "error"
 message = "Coverage too low"
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
-    let rules = config.gate.rules.unwrap();
+    let config = TomlConfig::parse(toml_str)?;
+    let rules = config.gate.rules.ok_or("expected value")?;
     assert_eq!(rules.len(), 2);
     assert_eq!(rules[0].name, "max_complexity");
     assert_eq!(rules[0].op, "<=");
     assert_eq!(rules[1].level, Some("error".to_string()));
     assert_eq!(rules[1].message, Some("Coverage too low".to_string()));
+    Ok(())
 }
 
 #[test]
-fn toml_parse_ratchet_rules() {
+fn toml_parse_ratchet_rules() -> Result<(), Box<dyn std::error::Error>> {
     let toml_str = r#"
 [[gate.ratchet]]
 pointer = "/complexity/avg_cyclomatic"
@@ -456,13 +469,14 @@ max_value = 15.0
 level = "warn"
 description = "Cyclomatic complexity guard"
 "#;
-    let config = TomlConfig::parse(toml_str).unwrap();
-    let ratchet = config.gate.ratchet.unwrap();
+    let config = TomlConfig::parse(toml_str)?;
+    let ratchet = config.gate.ratchet.ok_or("expected value")?;
     assert_eq!(ratchet.len(), 1);
     assert_eq!(ratchet[0].pointer, "/complexity/avg_cyclomatic");
     assert_eq!(ratchet[0].max_increase_pct, Some(5.0));
     assert_eq!(ratchet[0].max_value, Some(15.0));
     assert_eq!(ratchet[0].level, Some("warn".to_string()));
+    Ok(())
 }
 
 // =============================================================================
@@ -530,33 +544,36 @@ fn scan_options_clone_is_independent() {
 // =============================================================================
 
 #[test]
-fn lang_settings_from_partial_json() {
+fn lang_settings_from_partial_json() -> Result<(), Box<dyn std::error::Error>> {
     let json = r#"{"top": 3}"#;
-    let s: LangSettings = serde_json::from_str(json).unwrap();
+    let s: LangSettings = serde_json::from_str(json)?;
     assert_eq!(s.top, 3);
     assert!(!s.files);
     assert!(matches!(s.children, ChildrenMode::Collapse));
     assert!(s.redact.is_none());
+    Ok(())
 }
 
 #[test]
-fn module_settings_from_partial_json() {
+fn module_settings_from_partial_json() -> Result<(), Box<dyn std::error::Error>> {
     let json = r#"{"module_depth": 5}"#;
-    let s: ModuleSettings = serde_json::from_str(json).unwrap();
+    let s: ModuleSettings = serde_json::from_str(json)?;
     assert_eq!(s.module_depth, 5);
     assert_eq!(s.top, 0);
     // module_roots uses default when missing
     assert_eq!(s.module_roots, vec!["crates", "packages"]);
+    Ok(())
 }
 
 #[test]
-fn export_settings_from_partial_json() {
+fn export_settings_from_partial_json() -> Result<(), Box<dyn std::error::Error>> {
     let json = r#"{"min_code": 42, "meta": false}"#;
-    let s: ExportSettings = serde_json::from_str(json).unwrap();
+    let s: ExportSettings = serde_json::from_str(json)?;
     assert_eq!(s.min_code, 42);
     assert!(!s.meta);
     // format should use default
     assert!(matches!(s.format, ExportFormat::Jsonl));
+    Ok(())
 }
 
 // =============================================================================
@@ -564,7 +581,7 @@ fn export_settings_from_partial_json() {
 // =============================================================================
 
 #[test]
-fn toml_config_from_file_reads_correctly() {
+fn toml_config_from_file_reads_correctly() -> Result<(), Box<dyn std::error::Error>> {
     let content = r#"
 [scan]
 hidden = true
@@ -577,15 +594,16 @@ depth = 4
 format = "json"
 top = 5
 "#;
-    let mut tmp = tempfile::NamedTempFile::new().unwrap();
-    std::io::Write::write_all(&mut tmp, content.as_bytes()).unwrap();
+    let mut tmp = tempfile::NamedTempFile::new()?;
+    std::io::Write::write_all(&mut tmp, content.as_bytes())?;
 
-    let config = TomlConfig::from_file(tmp.path()).unwrap();
+    let config = TomlConfig::from_file(tmp.path())?;
     assert_eq!(config.scan.hidden, Some(true));
     assert_eq!(config.module.depth, Some(4));
-    let ci = config.view.get("ci").unwrap();
+    let ci = config.view.get("ci").ok_or("expected value")?;
     assert_eq!(ci.format.as_deref(), Some("json"));
     assert_eq!(ci.top, Some(5));
+    Ok(())
 }
 
 #[test]

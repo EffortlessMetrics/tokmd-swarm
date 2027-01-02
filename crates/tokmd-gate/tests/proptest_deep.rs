@@ -540,9 +540,18 @@ fn eval_one(receipt: &Value, rule: &PolicyRule) -> tokmd_gate::RuleResult {
         fail_fast: false,
         allow_missing: false,
     };
-    evaluate_policy(receipt, &policy)
+    let result = evaluate_policy(receipt, &policy);
+    assert_eq!(result.rule_results.len(), 1);
+    result
         .rule_results
         .into_iter()
         .next()
-        .unwrap()
+        .unwrap_or(tokmd_gate::RuleResult {
+            name: rule.name.clone(),
+            passed: false,
+            level: rule.level,
+            actual: None,
+            expected: String::new(),
+            message: Some("missing rule result".into()),
+        })
 }

@@ -215,23 +215,26 @@ mod tests {
     }
 
     #[test]
-    fn extract_data_success_returns_data() {
+    fn extract_data_success_returns_data() -> Result<(), Box<dyn std::error::Error>> {
         let envelope = json!({
             "ok": true,
             "data": { "mode": "version" }
         });
-        let data = extract_data(envelope).unwrap();
+        let data = extract_data(envelope)?;
         assert_eq!(data["mode"], "version");
+        Ok(())
     }
 
     #[test]
-    fn extract_data_success_without_data_returns_envelope() {
+    fn extract_data_success_without_data_returns_envelope() -> Result<(), Box<dyn std::error::Error>>
+    {
         let envelope = json!({
             "ok": true,
             "mode": "version"
         });
-        let data = extract_data(envelope.clone()).unwrap();
+        let data = extract_data(envelope.clone())?;
         assert_eq!(data, envelope);
+        Ok(())
     }
 
     #[test]
@@ -320,14 +323,15 @@ mod tests {
     }
 
     #[test]
-    fn extract_data_json_serializes_payload() {
+    fn extract_data_json_serializes_payload() -> Result<(), Box<dyn std::error::Error>> {
         let envelope = json!({
             "ok": true,
             "data": { "a": 1, "b": true }
         });
-        let encoded = extract_data_json(&envelope.to_string()).unwrap();
-        let parsed: Value = serde_json::from_str(&encoded).unwrap();
+        let encoded = extract_data_json(&envelope.to_string())?;
+        let parsed: Value = serde_json::from_str(&encoded)?;
         assert_eq!(parsed["a"], 1);
         assert_eq!(parsed["b"], true);
+        Ok(())
     }
 }

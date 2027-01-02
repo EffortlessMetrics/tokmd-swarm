@@ -395,7 +395,7 @@ mod tests {
     }
 
     #[test]
-    fn collect_in_memory_rows_detects_env_shebang_without_extension() {
+    fn collect_in_memory_rows_detects_env_shebang_without_extension() -> Result<(), &'static str> {
         let config = Config::default();
         let bytes = b"#!/usr/bin/env -S python3 -O\nprint('hello')\n";
         let input = InMemoryRowInput::new(Path::new("tools/greet"), bytes);
@@ -404,7 +404,7 @@ mod tests {
             collect_in_memory_file_rows(&[input], &[], 1, ChildIncludeMode::ParentsOnly, &config);
 
         assert_eq!(rows.len(), 1);
-        let row = &rows[0];
+        let row = rows.first().ok_or("expected exactly 1 row")?;
         assert_eq!(row.path, "tools/greet");
         assert_eq!(row.module, "tools");
         assert_eq!(row.lang, "Python");
@@ -412,10 +412,12 @@ mod tests {
         assert_eq!(row.bytes, row.lines * ESTIMATED_BYTES_PER_LINE);
         assert_eq!(row.tokens, row.bytes / CHARS_PER_TOKEN);
         assert!(row.code > 0);
+        Ok(())
     }
 
     #[test]
-    fn collect_in_memory_rows_aggregates_duplicate_path_language_kind() {
+    fn collect_in_memory_rows_aggregates_duplicate_path_language_kind() -> Result<(), &'static str>
+    {
         let config = Config::default();
         let first = b"print('one')\n";
         let second = b"print('two')\n";
@@ -428,7 +430,7 @@ mod tests {
             collect_in_memory_file_rows(&inputs, &[], 1, ChildIncludeMode::ParentsOnly, &config);
 
         assert_eq!(rows.len(), 1);
-        let row = &rows[0];
+        let row = rows.first().ok_or("expected exactly 1 row")?;
         assert_eq!(row.path, "src/main.py");
         assert_eq!(row.module, "src");
         assert_eq!(row.lang, "Python");
@@ -436,5 +438,6 @@ mod tests {
         assert_eq!(row.bytes, row.lines * ESTIMATED_BYTES_PER_LINE);
         assert_eq!(row.tokens, row.bytes / CHARS_PER_TOKEN);
         assert_eq!(row.lines, row.code + row.comments + row.blanks);
+        Ok(())
     }
 }
