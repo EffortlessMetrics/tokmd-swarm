@@ -529,6 +529,30 @@ fn test_detect_fn_go_unknown_name() {
 }
 
 #[test]
+fn test_go_bodyless_declaration_does_not_capture_next_function() {
+    let code =
+        "package demo\n\nfunc native(x int) int\nfunc Value(x int) int {\n    return x + 1\n}\n";
+    let lines: Vec<&str> = code.lines().collect();
+    assert_eq!(detect_fn_spans_go(&lines), [(3, 5, "Value".to_owned())]);
+
+    let details = extract_function_details("go", code);
+    assert_eq!(details.len(), 1);
+    assert_eq!(details[0].name, "Value");
+    assert_eq!(details[0].line_start, 4);
+    assert_eq!(details[0].line_end, 6);
+    assert_eq!(details[0].param_count, Some(1));
+}
+
+#[test]
+fn test_go_method_detail_skips_receiver_for_parameter_count() {
+    let code = "func (t *T) Method(a int, b string) int {\n    return a\n}\n";
+    let details = extract_function_details("go", code);
+    assert_eq!(details.len(), 1);
+    assert_eq!(details[0].name, "Method");
+    assert_eq!(details[0].param_count, Some(2));
+}
+
+#[test]
 fn test_detect_fn_go_open_brace_only_advances() {
     // Function header with no matching close brace should be skipped without
     // advancing into an infinite loop.

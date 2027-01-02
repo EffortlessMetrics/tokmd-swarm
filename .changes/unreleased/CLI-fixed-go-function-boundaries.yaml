@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Report the actual Go function for bodyless declarations, count receiver methods, and exclude method receivers from parameter counts."
