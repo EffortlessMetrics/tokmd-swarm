@@ -746,7 +746,8 @@ paths = [
   "xtask/src/tasks/changelog/check/release.rs",
   "xtask/src/tasks/no_panic.rs",
   "xtask/src/tasks/no_panic/**",
-  "xtask/src/tasks/ast_shadow_compare/rust_qualification.rs",
+  "xtask/src/tasks/ast_shadow_compare/qualification.rs",
+  "xtask/src/tasks/ast_shadow_compare/qualification/**",
   "xtask/tests/no_panic_w94.rs",
   "xtask/tests/support/xtask.rs",
 ]
