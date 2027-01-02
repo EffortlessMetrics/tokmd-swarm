@@ -4,6 +4,7 @@
 
 mod support;
 
+use anyhow::Context;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use support::git_in;
@@ -69,13 +70,14 @@ fn make_repo(tag: &str) -> Option<TempRepo> {
     Some(TempRepo { path: dir })
 }
 
-fn commit(dir: &Path, msg: &str) {
-    git_in(dir).args(["add", "."]).output().unwrap();
-    git_in(dir).args(["commit", "-m", msg]).output().unwrap();
+fn commit(dir: &Path, msg: &str) -> anyhow::Result<()> {
+    git_in(dir).args(["add", "."]).output()?;
+    git_in(dir).args(["commit", "-m", msg]).output()?;
+    Ok(())
 }
 
-fn commit_as(dir: &Path, msg: &str, email: &str, name: &str) {
-    git_in(dir).args(["add", "."]).output().unwrap();
+fn commit_as(dir: &Path, msg: &str, email: &str, name: &str) -> anyhow::Result<()> {
+    git_in(dir).args(["add", "."]).output()?;
     git_in(dir)
         .args([
             "-c",
@@ -86,18 +88,17 @@ fn commit_as(dir: &Path, msg: &str, email: &str, name: &str) {
             "-m",
             msg,
         ])
-        .output()
-        .unwrap();
+        .output()?;
+    Ok(())
 }
 
-fn nano_content() -> String {
-    format!(
+fn nano_content() -> anyhow::Result<String> {
+    Ok(format!(
         "content-{}",
         std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)?
             .as_nanos()
-    )
+    ))
 }
 
 // ===========================================================================
@@ -471,22 +472,22 @@ fn intent_case_insensitive_conventional() {
 // ===========================================================================
 
 #[test]
-fn hotspot_frequently_changed_file_has_most_commits() {
+fn hotspot_frequently_changed_file_has_most_commits() -> anyhow::Result<()> {
     let repo = match make_repo("w60-hotspot") {
         Some(r) => r,
-        None => return,
+        None => return Ok(()),
     };
 
-    std::fs::write(repo.path.join("hot.rs"), "v1").unwrap();
-    std::fs::write(repo.path.join("cold.rs"), "v1").unwrap();
-    commit(&repo.path, "add files");
+    std::fs::write(repo.path.join("hot.rs"), "v1")?;
+    std::fs::write(repo.path.join("cold.rs"), "v1")?;
+    commit(&repo.path, "add files")?;
 
     for i in 2..=6 {
-        std::fs::write(repo.path.join("hot.rs"), format!("v{i}")).unwrap();
-        commit(&repo.path, &format!("edit hot v{i}"));
+        std::fs::write(repo.path.join("hot.rs"), format!("v{i}"))?;
+        commit(&repo.path, &format!("edit hot v{i}"))?;
     }
 
-    let commits = collect_history(&repo.path, None, None).expect("history");
+    let commits = collect_history(&repo.path, None, None).context("history")?;
     let mut freq: BTreeMap<&str, usize> = BTreeMap::new();
     for c in &commits {
         for f in &c.files {
@@ -500,21 +501,22 @@ fn hotspot_frequently_changed_file_has_most_commits() {
         hot_count > cold_count,
         "hot.rs ({hot_count}) should appear more than cold.rs ({cold_count})"
     );
+    Ok(())
 }
 
 #[test]
-fn hotspot_score_is_lines_times_commits() {
+fn hotspot_score_is_lines_times_commits() -> anyhow::Result<()> {
     let repo = match make_repo("w60-hscore") {
         Some(r) => r,
-        None => return,
+        None => return Ok(()),
     };
 
-    std::fs::write(repo.path.join("a.rs"), "line1\nline2\nline3").unwrap();
-    commit(&repo.path, "add a.rs");
-    std::fs::write(repo.path.join("a.rs"), "line1\nline2\nline3\nline4").unwrap();
-    commit(&repo.path, "edit a.rs");
+    std::fs::write(repo.path.join("a.rs"), "line1\nline2\nline3")?;
+    commit(&repo.path, "add a.rs")?;
+    std::fs::write(repo.path.join("a.rs"), "line1\nline2\nline3\nline4")?;
+    commit(&repo.path, "edit a.rs")?;
 
-    let commits = collect_history(&repo.path, None, None).expect("history");
+    let commits = collect_history(&repo.path, None, None).context("history")?;
     let mut freq: BTreeMap<&str, usize> = BTreeMap::new();
     for c in &commits {
         for f in &c.files {
@@ -527,6 +529,7 @@ fn hotspot_score_is_lines_times_commits() {
     let lines = 4_usize;
     let hotspot = lines * commit_count;
     assert_eq!(hotspot, 8, "4 lines × 2 commits = 8");
+    Ok(())
 }
 
 // ===========================================================================
@@ -534,39 +537,42 @@ fn hotspot_score_is_lines_times_commits() {
 // ===========================================================================
 
 #[test]
-fn freshness_newest_commit_is_first_in_log() {
+fn freshness_newest_commit_is_first_in_log() -> anyhow::Result<()> {
     let repo = match make_repo("w60-fresh") {
         Some(r) => r,
-        None => return,
+        None => return Ok(()),
     };
 
-    std::fs::write(repo.path.join("old.txt"), "old").unwrap();
-    commit(&repo.path, "old commit");
+    std::fs::write(repo.path.join("old.txt"), "old")?;
+    commit(&repo.path, "old commit")?;
     std::thread::sleep(std::time::Duration::from_secs(1));
-    std::fs::write(repo.path.join("new.txt"), "new").unwrap();
-    commit(&repo.path, "new commit");
+    std::fs::write(repo.path.join("new.txt"), "new")?;
+    commit(&repo.path, "new commit")?;
 
-    let commits = collect_history(&repo.path, None, None).expect("history");
+    let commits = collect_history(&repo.path, None, None).context("history")?;
+    let first = commits.first().context("expected first commit")?;
+    let last = commits.last().context("expected last commit")?;
     assert!(
-        commits[0].timestamp >= commits.last().unwrap().timestamp,
+        first.timestamp >= last.timestamp,
         "git log should return newest first"
     );
+    Ok(())
 }
 
 #[test]
-fn freshness_per_file_last_touch_tracking() {
+fn freshness_per_file_last_touch_tracking() -> anyhow::Result<()> {
     let repo = match make_repo("w60-freshfile") {
         Some(r) => r,
-        None => return,
+        None => return Ok(()),
     };
 
-    std::fs::write(repo.path.join("stale.rs"), "stale").unwrap();
-    commit(&repo.path, "add stale");
+    std::fs::write(repo.path.join("stale.rs"), "stale")?;
+    commit(&repo.path, "add stale")?;
     std::thread::sleep(std::time::Duration::from_secs(1));
-    std::fs::write(repo.path.join("fresh.rs"), "fresh").unwrap();
-    commit(&repo.path, "add fresh");
+    std::fs::write(repo.path.join("fresh.rs"), "fresh")?;
+    commit(&repo.path, "add fresh")?;
 
-    let commits = collect_history(&repo.path, None, None).expect("history");
+    let commits = collect_history(&repo.path, None, None).context("history")?;
     let mut last_touch: BTreeMap<&str, i64> = BTreeMap::new();
     for c in &commits {
         for f in &c.files {
@@ -582,19 +588,20 @@ fn freshness_per_file_last_touch_tracking() {
             >= last_touch.get("stale.rs").copied().unwrap_or(0),
         "fresh.rs should have a more recent last-touch"
     );
+    Ok(())
 }
 
 #[test]
-fn freshness_all_timestamps_are_positive() {
+fn freshness_all_timestamps_are_positive() -> anyhow::Result<()> {
     let repo = match make_repo("w60-tspositive") {
         Some(r) => r,
-        None => return,
+        None => return Ok(()),
     };
 
-    std::fs::write(repo.path.join("f.txt"), "data").unwrap();
-    commit(&repo.path, "add f");
+    std::fs::write(repo.path.join("f.txt"), "data")?;
+    commit(&repo.path, "add f")?;
 
-    let commits = collect_history(&repo.path, None, None).expect("history");
+    let commits = collect_history(&repo.path, None, None).context("history")?;
     for c in &commits {
         assert!(
             c.timestamp > 0,
@@ -602,6 +609,7 @@ fn freshness_all_timestamps_are_positive() {
             c.timestamp
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -609,30 +617,29 @@ fn freshness_all_timestamps_are_positive() {
 // ===========================================================================
 
 #[test]
-fn coupling_files_committed_together_have_high_cooccurrence() {
+fn coupling_files_committed_together_have_high_cooccurrence() -> anyhow::Result<()> {
     let repo = match make_repo("w60-couple") {
         Some(r) => r,
-        None => return,
+        None => return Ok(()),
     };
 
     for _ in 0..4 {
-        std::fs::write(repo.path.join("model.rs"), nano_content()).unwrap();
-        std::fs::write(repo.path.join("model_test.rs"), nano_content()).unwrap();
-        commit(&repo.path, "coupled change");
+        std::fs::write(repo.path.join("model.rs"), nano_content()?)?;
+        std::fs::write(repo.path.join("model_test.rs"), nano_content()?)?;
+        commit(&repo.path, "coupled change")?;
     }
-    std::fs::write(repo.path.join("readme.md"), "docs").unwrap();
-    commit(&repo.path, "standalone change");
+    std::fs::write(repo.path.join("readme.md"), "docs")?;
+    commit(&repo.path, "standalone change")?;
 
-    let commits = collect_history(&repo.path, None, None).expect("history");
+    let commits = collect_history(&repo.path, None, None).context("history")?;
     let mut cooccur: BTreeMap<(String, String), usize> = BTreeMap::new();
     for c in &commits {
-        let files: Vec<&String> = c.files.iter().collect();
-        for i in 0..files.len() {
-            for j in (i + 1)..files.len() {
-                let pair = if files[i] < files[j] {
-                    (files[i].clone(), files[j].clone())
+        for (i, left) in c.files.iter().enumerate() {
+            for right in c.files.iter().skip(i + 1) {
+                let pair = if left < right {
+                    (left.clone(), right.clone())
                 } else {
-                    (files[j].clone(), files[i].clone())
+                    (right.clone(), left.clone())
                 };
                 *cooccur.entry(pair).or_default() += 1;
             }
@@ -644,31 +651,31 @@ fn coupling_files_committed_together_have_high_cooccurrence() {
         cooccur.get(&coupled_pair).copied().unwrap_or(0) >= 4,
         "model.rs and model_test.rs should appear together: {cooccur:?}"
     );
+    Ok(())
 }
 
 #[test]
-fn coupling_independent_files_have_low_cooccurrence() {
+fn coupling_independent_files_have_low_cooccurrence() -> anyhow::Result<()> {
     let repo = match make_repo("w60-indep") {
         Some(r) => r,
-        None => return,
+        None => return Ok(()),
     };
 
     // Commit each file separately
-    std::fs::write(repo.path.join("alpha.rs"), "a").unwrap();
-    commit(&repo.path, "add alpha");
-    std::fs::write(repo.path.join("beta.rs"), "b").unwrap();
-    commit(&repo.path, "add beta");
+    std::fs::write(repo.path.join("alpha.rs"), "a")?;
+    commit(&repo.path, "add alpha")?;
+    std::fs::write(repo.path.join("beta.rs"), "b")?;
+    commit(&repo.path, "add beta")?;
 
-    let commits = collect_history(&repo.path, None, None).expect("history");
+    let commits = collect_history(&repo.path, None, None).context("history")?;
     let mut cooccur: BTreeMap<(String, String), usize> = BTreeMap::new();
     for c in &commits {
-        let files: Vec<&String> = c.files.iter().collect();
-        for i in 0..files.len() {
-            for j in (i + 1)..files.len() {
-                let pair = if files[i] < files[j] {
-                    (files[i].clone(), files[j].clone())
+        for (i, left) in c.files.iter().enumerate() {
+            for right in c.files.iter().skip(i + 1) {
+                let pair = if left < right {
+                    (left.clone(), right.clone())
                 } else {
-                    (files[j].clone(), files[i].clone())
+                    (right.clone(), left.clone())
                 };
                 *cooccur.entry(pair).or_default() += 1;
             }
@@ -681,6 +688,7 @@ fn coupling_independent_files_have_low_cooccurrence() {
         0,
         "independently committed files should not co-occur"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -688,28 +696,32 @@ fn coupling_independent_files_have_low_cooccurrence() {
 // ===========================================================================
 
 #[test]
-fn repo_root_returns_none_for_non_git_dir() {
-    let dir = tempfile::tempdir().unwrap();
+fn repo_root_returns_none_for_non_git_dir() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     assert!(repo_root(dir.path()).is_none());
+    Ok(())
 }
 
 #[test]
-fn collect_history_non_repo_errors() {
-    let dir = tempfile::tempdir().unwrap();
+fn collect_history_non_repo_errors() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let result = collect_history(dir.path(), None, None);
     assert!(result.is_err(), "non-repo should fail");
+    Ok(())
 }
 
 #[test]
-fn rev_exists_false_for_non_repo() {
-    let dir = tempfile::tempdir().unwrap();
+fn rev_exists_false_for_non_repo() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     assert!(!rev_exists(dir.path(), "HEAD"));
+    Ok(())
 }
 
 #[test]
-fn resolve_base_ref_none_for_non_repo() {
-    let dir = tempfile::tempdir().unwrap();
+fn resolve_base_ref_none_for_non_repo() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     assert!(resolve_base_ref(dir.path(), "main").is_none());
+    Ok(())
 }
 
 #[test]
@@ -727,36 +739,38 @@ fn resolve_base_ref_nonexistent_custom_ref() {
 // ===========================================================================
 
 #[test]
-fn single_author_bus_factor() {
+fn single_author_bus_factor() -> anyhow::Result<()> {
     let repo = match make_repo("w60-bus1") {
         Some(r) => r,
-        None => return,
+        None => return Ok(()),
     };
 
-    std::fs::write(repo.path.join("code.rs"), "fn main(){}").unwrap();
-    commit(&repo.path, "add code");
+    std::fs::write(repo.path.join("code.rs"), "fn main(){}")?;
+    commit(&repo.path, "add code")?;
 
-    let commits = collect_history(&repo.path, None, None).expect("history");
+    let commits = collect_history(&repo.path, None, None).context("history")?;
     let authors: BTreeSet<&str> = commits.iter().map(|c| c.author.as_str()).collect();
     assert_eq!(authors.len(), 1);
+    Ok(())
 }
 
 #[test]
-fn multi_author_bus_factor() {
+fn multi_author_bus_factor() -> anyhow::Result<()> {
     let repo = match make_repo("w60-bus2") {
         Some(r) => r,
-        None => return,
+        None => return Ok(()),
     };
 
-    std::fs::write(repo.path.join("a.rs"), "fn a(){}").unwrap();
-    commit_as(&repo.path, "alice work", "alice@co.io", "Alice");
-    std::fs::write(repo.path.join("b.rs"), "fn b(){}").unwrap();
-    commit_as(&repo.path, "bob work", "bob@co.io", "Bob");
+    std::fs::write(repo.path.join("a.rs"), "fn a(){}")?;
+    commit_as(&repo.path, "alice work", "alice@co.io", "Alice")?;
+    std::fs::write(repo.path.join("b.rs"), "fn b(){}")?;
+    commit_as(&repo.path, "bob work", "bob@co.io", "Bob")?;
 
-    let commits = collect_history(&repo.path, None, None).expect("history");
+    let commits = collect_history(&repo.path, None, None).context("history")?;
     let authors: BTreeSet<&str> = commits.iter().map(|c| c.author.as_str()).collect();
     // seed commit author + alice + bob = 3
     assert!(authors.len() >= 3, "Expected ≥3 authors, got {authors:?}");
+    Ok(())
 }
 
 // ===========================================================================
@@ -764,34 +778,35 @@ fn multi_author_bus_factor() {
 // ===========================================================================
 
 #[test]
-fn max_commits_limits_history() {
+fn max_commits_limits_history() -> anyhow::Result<()> {
     let repo = match make_repo("w60-maxc") {
         Some(r) => r,
-        None => return,
+        None => return Ok(()),
     };
 
     for i in 1..=10 {
-        std::fs::write(repo.path.join("f.txt"), format!("{i}")).unwrap();
-        commit(&repo.path, &format!("c{i}"));
+        std::fs::write(repo.path.join("f.txt"), format!("{i}"))?;
+        commit(&repo.path, &format!("c{i}"))?;
     }
 
     if let Ok(commits) = collect_history(&repo.path, Some(3), None) {
         assert!(commits.len() <= 3, "max_commits=3 should limit to 3");
     }
+    Ok(())
 }
 
 #[test]
-fn max_commit_files_limits_file_list() {
+fn max_commit_files_limits_file_list() -> anyhow::Result<()> {
     let repo = match make_repo("w60-maxf") {
         Some(r) => r,
-        None => return,
+        None => return Ok(()),
     };
 
     // Create 20 files in one commit
     for i in 0..20 {
-        std::fs::write(repo.path.join(format!("f{i}.txt")), format!("{i}")).unwrap();
+        std::fs::write(repo.path.join(format!("f{i}.txt")), format!("{i}"))?;
     }
-    commit(&repo.path, "many files");
+    commit(&repo.path, "many files")?;
 
     if let Ok(commits) = collect_history(&repo.path, None, Some(5)) {
         for c in &commits {
@@ -802,6 +817,7 @@ fn max_commit_files_limits_file_list() {
             );
         }
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -809,39 +825,38 @@ fn max_commit_files_limits_file_list() {
 // ===========================================================================
 
 #[test]
-fn merge_commit_is_included_in_history() {
+fn merge_commit_is_included_in_history() -> anyhow::Result<()> {
     let repo = match make_repo("w60-merge") {
         Some(r) => r,
-        None => return,
+        None => return Ok(()),
     };
 
     // Create a branch, commit, and merge
     git_in(&repo.path)
         .args(["checkout", "-b", "feature"])
-        .output()
-        .unwrap();
-    std::fs::write(repo.path.join("feature.rs"), "feature").unwrap();
-    commit(&repo.path, "feature commit");
+        .output()?;
+    std::fs::write(repo.path.join("feature.rs"), "feature")?;
+    commit(&repo.path, "feature commit")?;
 
-    git_in(&repo.path).args(["checkout", "-"]).output().unwrap();
-    std::fs::write(repo.path.join("main_only.rs"), "main").unwrap();
-    commit(&repo.path, "main commit");
+    git_in(&repo.path).args(["checkout", "-"]).output()?;
+    std::fs::write(repo.path.join("main_only.rs"), "main")?;
+    commit(&repo.path, "main commit")?;
 
     let merge_out = git_in(&repo.path)
         .args(["merge", "feature", "--no-ff", "-m", "merge feature"])
-        .output()
-        .unwrap();
+        .output()?;
 
     if !merge_out.status.success() {
-        return; // merge conflict or git version issue
+        return Ok(()); // merge conflict or git version issue
     }
 
-    let commits = collect_history(&repo.path, None, None).expect("history");
+    let commits = collect_history(&repo.path, None, None).context("history")?;
     let subjects: Vec<&str> = commits.iter().map(|c| c.subject.as_str()).collect();
     assert!(
         subjects.iter().any(|s| s.contains("merge")),
         "merge commit should appear in history: {subjects:?}"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -849,20 +864,24 @@ fn merge_commit_is_included_in_history() {
 // ===========================================================================
 
 #[test]
-fn collect_history_is_deterministic() {
-    let repo = match make_repo("w60-determ") {
-        Some(r) => r,
-        None => return,
-    };
+fn collect_history_is_deterministic() -> anyhow::Result<()> {
+    if !git_available() {
+        return Ok(());
+    }
+    let repo = make_repo("w60-determ").context("creating the history determinism fixture")?;
 
     for i in 1..=5 {
-        std::fs::write(repo.path.join("f.txt"), format!("v{i}")).unwrap();
-        commit(&repo.path, &format!("c{i}"));
+        std::fs::write(repo.path.join("f.txt"), format!("v{i}"))?;
+        commit(&repo.path, &format!("c{i}"))?;
     }
 
-    let h1 = collect_history(&repo.path, None, None).expect("h1");
-    let h2 = collect_history(&repo.path, None, None).expect("h2");
+    let h1 = collect_history(&repo.path, None, None).context("h1")?;
+    let h2 = collect_history(&repo.path, None, None).context("h2")?;
 
+    assert_eq!(
+        h1.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>(),
+        ["c5", "c4", "c3", "c2", "c1", "seed"]
+    );
     assert_eq!(h1.len(), h2.len());
     for (a, b) in h1.iter().zip(h2.iter()) {
         assert_eq!(a.timestamp, b.timestamp);
@@ -871,6 +890,7 @@ fn collect_history_is_deterministic() {
         assert_eq!(a.subject, b.subject);
         assert_eq!(a.files, b.files);
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -878,26 +898,29 @@ fn collect_history_is_deterministic() {
 // ===========================================================================
 
 #[test]
-fn single_commit_repo_returns_one_commit() {
+fn single_commit_repo_returns_one_commit() -> anyhow::Result<()> {
     let repo = match make_repo("w60-single") {
         Some(r) => r,
-        None => return,
+        None => return Ok(()),
     };
-    let commits = collect_history(&repo.path, None, None).expect("history");
+    let commits = collect_history(&repo.path, None, None).context("history")?;
     assert_eq!(commits.len(), 1);
     assert_eq!(commits[0].subject, "seed");
+    Ok(())
 }
 
 #[test]
-fn single_commit_hash_is_40_hex_chars() {
+fn single_commit_hash_is_40_hex_chars() -> anyhow::Result<()> {
     let repo = match make_repo("w60-hashlen") {
         Some(r) => r,
-        None => return,
+        None => return Ok(()),
     };
-    let commits = collect_history(&repo.path, None, None).expect("history");
-    let h = commits[0].hash.as_ref().expect("hash present");
+    let commits = collect_history(&repo.path, None, None).context("history")?;
+    let first = commits.first().context("expected first commit")?;
+    let h = first.hash.as_ref().context("hash present")?;
     assert_eq!(h.len(), 40);
     assert!(h.chars().all(|c| c.is_ascii_hexdigit()));
+    Ok(())
 }
 
 // ===========================================================================
@@ -914,13 +937,14 @@ fn rev_exists_finds_head() {
 }
 
 #[test]
-fn repo_root_returns_valid_path() {
+fn repo_root_returns_valid_path() -> anyhow::Result<()> {
     let repo = match make_repo("w60-root") {
         Some(r) => r,
-        None => return,
+        None => return Ok(()),
     };
-    let root = repo_root(&repo.path).expect("should find root");
+    let root = repo_root(&repo.path).context("should find root")?;
     assert!(root.exists());
+    Ok(())
 }
 
 // ===========================================================================

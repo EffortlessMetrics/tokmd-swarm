@@ -5,6 +5,7 @@
 
 mod support;
 
+use anyhow::Context;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use support::git_in;
@@ -77,12 +78,12 @@ fn make_repo(suffix: &str) -> Option<TempGitRepo> {
     Some(TempGitRepo { path: dir })
 }
 
-fn head_sha(dir: &Path) -> String {
+fn head_sha(dir: &Path) -> anyhow::Result<String> {
     let o = git_in(dir)
         .args(["rev-parse", "HEAD"])
         .output()
-        .expect("rev-parse");
-    String::from_utf8_lossy(&o.stdout).trim().to_string()
+        .context("rev-parse")?;
+    Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
 // ============================================================================
@@ -90,35 +91,37 @@ fn head_sha(dir: &Path) -> String {
 // ============================================================================
 
 #[test]
-fn scenario_repo_root_from_root_directory() {
+fn scenario_repo_root_from_root_directory() -> anyhow::Result<()> {
     // Given a freshly initialised git repository
-    let repo = make_repo("root-detect").expect("repo");
+    let repo = make_repo("root-detect").context("repo")?;
     // When repo_root is called on the repo root
     let root = repo_root(&repo.path);
     // Then it returns a path that contains .git
-    let root = root.expect("should find root");
+    let root = root.context("should find root")?;
     assert!(root.join(".git").exists());
+    Ok(())
 }
 
 #[test]
-fn scenario_repo_root_from_deeply_nested_subdir() {
+fn scenario_repo_root_from_deeply_nested_subdir() -> anyhow::Result<()> {
     // Given a repo with deeply nested subdirectories
-    let repo = make_repo("nested").expect("repo");
+    let repo = make_repo("nested").context("repo")?;
     let deep = repo.path.join("a").join("b").join("c").join("d");
-    std::fs::create_dir_all(&deep).unwrap();
+    std::fs::create_dir_all(&deep)?;
     // When repo_root is called on the deepest subdirectory
     let root = repo_root(&deep);
     // Then it returns the actual repo root
-    let root = root.expect("should find root");
-    let expected = repo.path.canonicalize().unwrap();
-    let actual = root.canonicalize().unwrap();
+    let root = root.context("should find root")?;
+    let expected = repo.path.canonicalize()?;
+    let actual = root.canonicalize()?;
     assert_eq!(actual, expected);
+    Ok(())
 }
 
 #[test]
-fn scenario_repo_root_outside_any_repo() {
+fn scenario_repo_root_outside_any_repo() -> anyhow::Result<()> {
     // Given a plain directory with no .git
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir()?;
     // When repo_root is called
     let result = repo_root(dir.path());
     // Then it returns None (or Some if the temp dir happens to be inside a repo)
@@ -129,6 +132,7 @@ fn scenario_repo_root_outside_any_repo() {
             "should not treat the temp dir itself as a repo root"
         );
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -136,110 +140,113 @@ fn scenario_repo_root_outside_any_repo() {
 // ============================================================================
 
 #[test]
-fn scenario_collect_history_returns_commits_in_reverse_chronological_order() {
+fn scenario_collect_history_returns_commits_in_reverse_chronological_order() -> anyhow::Result<()> {
     // Given a repo with 3 sequential commits
-    let repo = make_repo("chrono").expect("repo");
-    std::fs::write(repo.path.join("a.txt"), "a").unwrap();
-    git_in(&repo.path).args(["add", "."]).output().unwrap();
+    let repo = make_repo("chrono").context("repo")?;
+    std::fs::write(repo.path.join("a.txt"), "a")?;
+    git_in(&repo.path).args(["add", "."]).output()?;
     git_in(&repo.path)
         .args(["commit", "-m", "second"])
-        .output()
-        .unwrap();
+        .output()?;
 
-    std::fs::write(repo.path.join("b.txt"), "b").unwrap();
-    git_in(&repo.path).args(["add", "."]).output().unwrap();
+    std::fs::write(repo.path.join("b.txt"), "b")?;
+    git_in(&repo.path).args(["add", "."]).output()?;
     git_in(&repo.path)
         .args(["commit", "-m", "third"])
-        .output()
-        .unwrap();
+        .output()?;
 
-    let root = repo_root(&repo.path).unwrap();
+    let root = repo_root(&repo.path).context("repo root")?;
     // When we collect history
-    let commits = collect_history(&root, None, None).unwrap();
+    let commits = collect_history(&root, None, None)?;
     // Then commits arrive in reverse chronological order (newest first)
     assert_eq!(commits.len(), 3);
-    for window in commits.windows(2) {
+    for (prev, next) in commits.iter().zip(commits.iter().skip(1)) {
         assert!(
-            window[0].timestamp >= window[1].timestamp,
+            prev.timestamp >= next.timestamp,
             "commits should be newest-first: {} >= {}",
-            window[0].timestamp,
-            window[1].timestamp
+            prev.timestamp,
+            next.timestamp
         );
     }
+    Ok(())
 }
 
 #[test]
-fn scenario_collect_history_records_author_email() {
+fn scenario_collect_history_records_author_email() -> anyhow::Result<()> {
     // Given a repo with a known author email
-    let repo = make_repo("author").expect("repo");
-    let root = repo_root(&repo.path).unwrap();
+    let repo = make_repo("author").context("repo")?;
+    let root = repo_root(&repo.path).context("repo root")?;
     // When we collect history
-    let commits = collect_history(&root, None, None).unwrap();
+    let commits = collect_history(&root, None, None)?;
     // Then every commit has the configured author email
     for c in &commits {
         assert_eq!(c.author, "bdd@test.com");
     }
+    Ok(())
 }
 
 #[test]
-fn scenario_collect_history_captures_commit_hash() {
+fn scenario_collect_history_captures_commit_hash() -> anyhow::Result<()> {
     // Given a repo with commits
-    let repo = make_repo("hash").expect("repo");
-    let root = repo_root(&repo.path).unwrap();
+    let repo = make_repo("hash").context("repo")?;
+    let root = repo_root(&repo.path).context("repo root")?;
     // When we collect history
-    let commits = collect_history(&root, None, None).unwrap();
+    let commits = collect_history(&root, None, None)?;
     // Then each commit has a 40-hex-char hash
     for c in &commits {
-        let h = c.hash.as_ref().expect("hash should be present");
+        let h = c.hash.as_ref().context("hash should be present")?;
         assert_eq!(h.len(), 40, "git SHA should be 40 hex chars");
         assert!(h.chars().all(|ch| ch.is_ascii_hexdigit()));
     }
+    Ok(())
 }
 
 #[test]
-fn scenario_collect_history_captures_subject_line() {
+fn scenario_collect_history_captures_subject_line() -> anyhow::Result<()> {
     // Given a repo with a commit whose subject is "seed commit"
-    let repo = make_repo("subject").expect("repo");
-    let root = repo_root(&repo.path).unwrap();
+    let repo = make_repo("subject").context("repo")?;
+    let root = repo_root(&repo.path).context("repo root")?;
     // When we collect history
-    let commits = collect_history(&root, None, None).unwrap();
+    let commits = collect_history(&root, None, None)?;
     // Then the subject is captured
     assert_eq!(commits[0].subject, "seed commit");
+    Ok(())
 }
 
 #[test]
-fn scenario_collect_history_each_commit_has_positive_timestamp() {
+fn scenario_collect_history_each_commit_has_positive_timestamp() -> anyhow::Result<()> {
     // Given a repo
-    let repo = make_repo("ts").expect("repo");
-    let root = repo_root(&repo.path).unwrap();
+    let repo = make_repo("ts").context("repo")?;
+    let root = repo_root(&repo.path).context("repo root")?;
     // When we collect history
-    let commits = collect_history(&root, None, None).unwrap();
+    let commits = collect_history(&root, None, None)?;
     // Then every timestamp is positive
     for c in &commits {
         assert!(c.timestamp > 0, "timestamp should be positive");
     }
+    Ok(())
 }
 
 #[test]
-fn scenario_collect_history_with_max_commit_files_preserves_commit_count() {
+fn scenario_collect_history_with_max_commit_files_preserves_commit_count() -> anyhow::Result<()> {
     // Given a repo with two commits, each touching a different file
-    let repo = make_repo("files-limit").expect("repo");
+    let repo = make_repo("files-limit").context("repo")?;
     for name in &["x.txt", "y.txt"] {
-        std::fs::write(repo.path.join(name), name).unwrap();
-        git_in(&repo.path).args(["add", "."]).output().unwrap();
+        std::fs::write(repo.path.join(name), name)?;
+        git_in(&repo.path).args(["add", "."]).output()?;
         git_in(&repo.path)
             .args(["commit", "-m", &format!("add {}", name)])
-            .output()
-            .unwrap();
+            .output()?;
     }
-    let root = repo_root(&repo.path).unwrap();
+    let root = repo_root(&repo.path).context("repo root")?;
     // When we limit files per commit to 0
-    let commits = collect_history(&root, None, Some(0)).unwrap();
+    let commits = collect_history(&root, None, Some(0))?;
     // Then all commits are still returned, just with empty file lists
     assert_eq!(commits.len(), 3); // seed + x + y
     for c in &commits {
         assert!(c.files.is_empty());
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -546,93 +553,78 @@ fn scenario_classify_word_boundary_no_false_positive() {
 // ============================================================================
 
 #[test]
-fn scenario_get_added_lines_multi_hunk_same_file() {
+fn scenario_get_added_lines_multi_hunk_same_file() -> anyhow::Result<()> {
     // Given a file with content modified in two disjoint regions
-    let repo = make_repo("multi-hunk").expect("repo");
-    let _base = head_sha(&repo.path);
+    let repo = make_repo("multi-hunk").context("repo")?;
+    let _base = head_sha(&repo.path)?;
 
     // Create a file with 10 lines
     let content: String = (1..=10).map(|i| format!("line{}\n", i)).collect();
-    std::fs::write(repo.path.join("multi.txt"), &content).unwrap();
-    git_in(&repo.path)
-        .args(["add", "multi.txt"])
-        .output()
-        .unwrap();
+    std::fs::write(repo.path.join("multi.txt"), &content)?;
+    git_in(&repo.path).args(["add", "multi.txt"]).output()?;
     git_in(&repo.path)
         .args(["commit", "-m", "add multi.txt"])
-        .output()
-        .unwrap();
+        .output()?;
 
     // Modify lines 2 and 8 (creating two hunks)
     let mut lines: Vec<String> = (1..=10).map(|i| format!("line{}", i)).collect();
-    lines[1] = "CHANGED2".to_string();
-    lines[7] = "CHANGED8".to_string();
+    *lines.get_mut(1).context("expected line 2")? = "CHANGED2".to_string();
+    *lines.get_mut(7).context("expected line 8")? = "CHANGED8".to_string();
     let new_content = lines.join("\n") + "\n";
-    std::fs::write(repo.path.join("multi.txt"), &new_content).unwrap();
-    git_in(&repo.path)
-        .args(["add", "multi.txt"])
-        .output()
-        .unwrap();
+    std::fs::write(repo.path.join("multi.txt"), &new_content)?;
+    git_in(&repo.path).args(["add", "multi.txt"]).output()?;
     git_in(&repo.path)
         .args(["commit", "-m", "modify two regions"])
-        .output()
-        .unwrap();
+        .output()?;
 
-    let mid_sha = head_sha(&repo.path);
+    let mid_sha = head_sha(&repo.path)?;
 
     // When we get added lines between base+1 and latest
     // We need the SHA after "add multi.txt" as base
     let parent_output = git_in(&repo.path)
         .args(["rev-parse", &format!("{}~1", mid_sha)])
-        .output()
-        .unwrap();
+        .output()?;
     let parent_sha = String::from_utf8_lossy(&parent_output.stdout)
         .trim()
         .to_string();
 
     let result =
-        tokmd_git::get_added_lines(&repo.path, &parent_sha, &mid_sha, GitRangeMode::TwoDot)
-            .unwrap();
+        tokmd_git::get_added_lines(&repo.path, &parent_sha, &mid_sha, GitRangeMode::TwoDot)?;
 
     // Then lines in the modified regions are reported
     let key = PathBuf::from("multi.txt");
-    assert!(result.contains_key(&key), "Should contain multi.txt");
-    let lines = &result[&key];
+    let lines = result.get(&key).context("Should contain multi.txt")?;
     assert!(lines.contains(&2), "Should contain modified line 2");
     assert!(lines.contains(&8), "Should contain modified line 8");
+    Ok(())
 }
 
 #[test]
-fn scenario_get_added_lines_three_dot_mode() {
+fn scenario_get_added_lines_three_dot_mode() -> anyhow::Result<()> {
     // Given a repo with a branch diverging from main
-    let repo = make_repo("three-dot").expect("repo");
-    let base = head_sha(&repo.path);
+    let repo = make_repo("three-dot").context("repo")?;
+    let base = head_sha(&repo.path)?;
 
     // Create a branch and add a file
     git_in(&repo.path)
         .args(["checkout", "-b", "feature"])
-        .output()
-        .unwrap();
-    std::fs::write(repo.path.join("feat.txt"), "feature\n").unwrap();
-    git_in(&repo.path)
-        .args(["add", "feat.txt"])
-        .output()
-        .unwrap();
+        .output()?;
+    std::fs::write(repo.path.join("feat.txt"), "feature\n")?;
+    git_in(&repo.path).args(["add", "feat.txt"]).output()?;
     git_in(&repo.path)
         .args(["commit", "-m", "feature work"])
-        .output()
-        .unwrap();
-    let feat_sha = head_sha(&repo.path);
+        .output()?;
+    let feat_sha = head_sha(&repo.path)?;
 
     // When using ThreeDot mode (symmetric difference)
-    let result =
-        tokmd_git::get_added_lines(&repo.path, &base, &feat_sha, GitRangeMode::ThreeDot).unwrap();
+    let result = tokmd_git::get_added_lines(&repo.path, &base, &feat_sha, GitRangeMode::ThreeDot)?;
 
     // Then the feature file's lines appear
     let key = PathBuf::from("feat.txt");
-    assert!(result.contains_key(&key));
+    let lines = result.get(&key).context("expected feat.txt in result")?;
     let expected: BTreeSet<usize> = [1].into_iter().collect();
-    assert_eq!(result[&key], expected);
+    assert_eq!(*lines, expected);
+    Ok(())
 }
 
 // ============================================================================
@@ -640,22 +632,22 @@ fn scenario_get_added_lines_three_dot_mode() {
 // ============================================================================
 
 #[test]
-fn scenario_collect_history_subject_with_pipes() {
+fn scenario_collect_history_subject_with_pipes() -> anyhow::Result<()> {
     // Given a commit whose subject contains pipe characters
-    let repo = make_repo("pipe-subject").expect("repo");
-    std::fs::write(repo.path.join("p.txt"), "p").unwrap();
-    git_in(&repo.path).args(["add", "."]).output().unwrap();
+    let repo = make_repo("pipe-subject").context("repo")?;
+    std::fs::write(repo.path.join("p.txt"), "p")?;
+    git_in(&repo.path).args(["add", "."]).output()?;
     git_in(&repo.path)
         .args(["commit", "-m", "fix: handle A | B | C"])
-        .output()
-        .unwrap();
+        .output()?;
 
-    let root = repo_root(&repo.path).unwrap();
+    let root = repo_root(&repo.path).context("repo root")?;
     // When we collect history
-    let commits = collect_history(&root, None, None).unwrap();
+    let commits = collect_history(&root, None, None)?;
     // Then the subject is captured intact (splitn(4, '|') preserves trailing pipes)
-    let latest = &commits[0];
+    let latest = commits.first().context("expected latest commit")?;
     assert_eq!(latest.subject, "fix: handle A | B | C");
+    Ok(())
 }
 
 // ============================================================================
@@ -835,45 +827,45 @@ fn scenario_git_available_returns_true_in_test_env() {
 // ============================================================================
 
 #[test]
-fn scenario_collect_history_max_one_returns_single_commit() {
+fn scenario_collect_history_max_one_returns_single_commit() -> anyhow::Result<()> {
     // Given a repo with multiple commits
-    let repo = make_repo("max-one").expect("repo");
-    std::fs::write(repo.path.join("extra.txt"), "extra").unwrap();
-    git_in(&repo.path).args(["add", "."]).output().unwrap();
+    let repo = make_repo("max-one").context("repo")?;
+    std::fs::write(repo.path.join("extra.txt"), "extra")?;
+    git_in(&repo.path).args(["add", "."]).output()?;
     git_in(&repo.path)
         .args(["commit", "-m", "second commit"])
-        .output()
-        .unwrap();
+        .output()?;
 
-    let root = repo_root(&repo.path).unwrap();
+    let root = repo_root(&repo.path).context("repo root")?;
     // When we collect with max_commits=1
     let result = collect_history(&root, Some(1), None);
     // Then we get exactly 1 commit (may fail on broken pipe, that's ok)
     if let Ok(commits) = result {
         assert_eq!(commits.len(), 1, "max_commits=1 should return 1 commit");
     }
+    Ok(())
 }
 
 #[test]
-fn scenario_collect_history_records_file_paths_for_commits() {
+fn scenario_collect_history_records_file_paths_for_commits() -> anyhow::Result<()> {
     // Given a repo where each commit adds a known file
-    let repo = make_repo("file-paths").expect("repo");
-    std::fs::write(repo.path.join("feature.rs"), "fn feature() {}").unwrap();
-    git_in(&repo.path).args(["add", "."]).output().unwrap();
+    let repo = make_repo("file-paths").context("repo")?;
+    std::fs::write(repo.path.join("feature.rs"), "fn feature() {}")?;
+    git_in(&repo.path).args(["add", "."]).output()?;
     git_in(&repo.path)
         .args(["commit", "-m", "add feature"])
-        .output()
-        .unwrap();
+        .output()?;
 
-    let root = repo_root(&repo.path).unwrap();
+    let root = repo_root(&repo.path).context("repo root")?;
     // When we collect history
-    let commits = collect_history(&root, None, None).unwrap();
+    let commits = collect_history(&root, None, None)?;
 
     // Then the latest commit includes the added file
-    let latest = &commits[0];
+    let latest = commits.first().context("expected latest commit")?;
     assert!(
         latest.files.iter().any(|f| f.contains("feature.rs")),
         "latest commit should include feature.rs, got: {:?}",
         latest.files
     );
+    Ok(())
 }

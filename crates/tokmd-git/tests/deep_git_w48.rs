@@ -4,6 +4,7 @@
 
 mod support;
 
+use anyhow::Context;
 use std::path::{Path, PathBuf};
 use support::git_in;
 
@@ -68,13 +69,14 @@ fn make_repo(tag: &str) -> Option<TempRepo> {
     Some(TempRepo { path: dir })
 }
 
-fn commit(dir: &Path, msg: &str) {
-    git_in(dir).args(["add", "."]).output().unwrap();
-    git_in(dir).args(["commit", "-m", msg]).output().unwrap();
+fn commit(dir: &Path, msg: &str) -> anyhow::Result<()> {
+    git_in(dir).args(["add", "."]).output()?;
+    git_in(dir).args(["commit", "-m", msg]).output()?;
+    Ok(())
 }
 
-fn commit_as(dir: &Path, msg: &str, email: &str, name: &str) {
-    git_in(dir).args(["add", "."]).output().unwrap();
+fn commit_as(dir: &Path, msg: &str, email: &str, name: &str) -> anyhow::Result<()> {
+    git_in(dir).args(["add", "."]).output()?;
     git_in(dir)
         .args([
             "-c",
@@ -85,8 +87,8 @@ fn commit_as(dir: &Path, msg: &str, email: &str, name: &str) {
             "-m",
             msg,
         ])
-        .output()
-        .unwrap();
+        .output()?;
+    Ok(())
 }
 
 // ===========================================================================
@@ -94,57 +96,60 @@ fn commit_as(dir: &Path, msg: &str, email: &str, name: &str) {
 // ===========================================================================
 
 #[test]
-fn parse_single_commit_fields() {
-    let repo = make_repo("parse-single").expect("repo");
-    std::fs::write(repo.path.join("main.rs"), "fn main() {}").unwrap();
-    commit(&repo.path, "feat: initial parser");
+fn parse_single_commit_fields() -> anyhow::Result<()> {
+    let repo = make_repo("parse-single").context("repo")?;
+    std::fs::write(repo.path.join("main.rs"), "fn main() {}")?;
+    commit(&repo.path, "feat: initial parser")?;
 
-    let commits = collect_history(&repo.path, None, None).unwrap();
+    let commits = collect_history(&repo.path, None, None)?;
     // seed + our commit
     assert_eq!(commits.len(), 2);
-    let latest = &commits[0];
+    let latest = commits.first().context("expected latest commit")?;
     assert_eq!(latest.subject, "feat: initial parser");
     assert_eq!(latest.author, "w48@test.com");
     assert!(latest.hash.is_some());
     assert!(latest.timestamp > 0);
     assert!(latest.files.contains(&"main.rs".to_string()));
+    Ok(())
 }
 
 #[test]
-fn parse_commit_with_pipe_in_subject() {
-    let repo = make_repo("pipe-subject").expect("repo");
-    std::fs::write(repo.path.join("a.txt"), "x").unwrap();
-    commit(&repo.path, "fix: handle a|b edge case");
+fn parse_commit_with_pipe_in_subject() -> anyhow::Result<()> {
+    let repo = make_repo("pipe-subject").context("repo")?;
+    std::fs::write(repo.path.join("a.txt"), "x")?;
+    commit(&repo.path, "fix: handle a|b edge case")?;
 
-    let commits = collect_history(&repo.path, None, None).unwrap();
+    let commits = collect_history(&repo.path, None, None)?;
     // The format uses splitn(4, '|') so 4th part captures remainder
     assert!(commits[0].subject.contains("edge case"));
+    Ok(())
 }
 
 #[test]
-fn parse_commit_with_empty_subject() {
-    let repo = make_repo("empty-subj").expect("repo");
-    std::fs::write(repo.path.join("x.txt"), "y").unwrap();
-    git_in(&repo.path).args(["add", "."]).output().unwrap();
+fn parse_commit_with_empty_subject() -> anyhow::Result<()> {
+    let repo = make_repo("empty-subj").context("repo")?;
+    std::fs::write(repo.path.join("x.txt"), "y")?;
+    git_in(&repo.path).args(["add", "."]).output()?;
     git_in(&repo.path)
         .args(["commit", "--allow-empty-message", "-m", ""])
-        .output()
-        .unwrap();
+        .output()?;
 
-    let commits = collect_history(&repo.path, None, None).unwrap();
+    let commits = collect_history(&repo.path, None, None)?;
     assert!(commits.len() >= 2);
+    Ok(())
 }
 
 #[test]
-fn parse_multiple_files_in_single_commit() {
-    let repo = make_repo("multi-files").expect("repo");
+fn parse_multiple_files_in_single_commit() -> anyhow::Result<()> {
+    let repo = make_repo("multi-files").context("repo")?;
     for i in 0..5 {
-        std::fs::write(repo.path.join(format!("f{i}.txt")), format!("{i}")).unwrap();
+        std::fs::write(repo.path.join(format!("f{i}.txt")), format!("{i}"))?;
     }
-    commit(&repo.path, "feat: add five files");
+    commit(&repo.path, "feat: add five files")?;
 
-    let commits = collect_history(&repo.path, None, None).unwrap();
+    let commits = collect_history(&repo.path, None, None)?;
     assert!(commits[0].files.len() >= 5);
+    Ok(())
 }
 
 // ===========================================================================
@@ -152,18 +157,18 @@ fn parse_multiple_files_in_single_commit() {
 // ===========================================================================
 
 #[test]
-fn hotspot_frequently_changed_file_appears_often() {
-    let repo = make_repo("hotspot-freq").expect("repo");
-    std::fs::write(repo.path.join("hot.txt"), "v0").unwrap();
-    std::fs::write(repo.path.join("cold.txt"), "v0").unwrap();
-    commit(&repo.path, "init files");
+fn hotspot_frequently_changed_file_appears_often() -> anyhow::Result<()> {
+    let repo = make_repo("hotspot-freq").context("repo")?;
+    std::fs::write(repo.path.join("hot.txt"), "v0")?;
+    std::fs::write(repo.path.join("cold.txt"), "v0")?;
+    commit(&repo.path, "init files")?;
 
     for i in 1..=4 {
-        std::fs::write(repo.path.join("hot.txt"), format!("v{i}")).unwrap();
-        commit(&repo.path, &format!("edit hot v{i}"));
+        std::fs::write(repo.path.join("hot.txt"), format!("v{i}"))?;
+        commit(&repo.path, &format!("edit hot v{i}"))?;
     }
 
-    let commits = collect_history(&repo.path, None, None).unwrap();
+    let commits = collect_history(&repo.path, None, None)?;
     let hot_count = commits
         .iter()
         .filter(|c| c.files.contains(&"hot.txt".to_string()))
@@ -176,24 +181,26 @@ fn hotspot_frequently_changed_file_appears_often() {
         hot_count > cold_count,
         "hot.txt ({hot_count}) should appear more often than cold.txt ({cold_count})"
     );
+    Ok(())
 }
 
 #[test]
-fn hotspot_commit_count_is_accurate() {
-    let repo = make_repo("hotspot-count").expect("repo");
-    std::fs::write(repo.path.join("tracked.txt"), "a").unwrap();
-    commit(&repo.path, "first");
-    std::fs::write(repo.path.join("tracked.txt"), "b").unwrap();
-    commit(&repo.path, "second");
-    std::fs::write(repo.path.join("tracked.txt"), "c").unwrap();
-    commit(&repo.path, "third");
+fn hotspot_commit_count_is_accurate() -> anyhow::Result<()> {
+    let repo = make_repo("hotspot-count").context("repo")?;
+    std::fs::write(repo.path.join("tracked.txt"), "a")?;
+    commit(&repo.path, "first")?;
+    std::fs::write(repo.path.join("tracked.txt"), "b")?;
+    commit(&repo.path, "second")?;
+    std::fs::write(repo.path.join("tracked.txt"), "c")?;
+    commit(&repo.path, "third")?;
 
-    let commits = collect_history(&repo.path, None, None).unwrap();
+    let commits = collect_history(&repo.path, None, None)?;
     let count = commits
         .iter()
         .filter(|c| c.files.contains(&"tracked.txt".to_string()))
         .count();
     assert_eq!(count, 3);
+    Ok(())
 }
 
 // ===========================================================================
@@ -201,17 +208,17 @@ fn hotspot_commit_count_is_accurate() {
 // ===========================================================================
 
 #[test]
-fn coupling_files_changed_together() {
-    let repo = make_repo("coupling-together").expect("repo");
-    std::fs::write(repo.path.join("api.rs"), "v1").unwrap();
-    std::fs::write(repo.path.join("tests.rs"), "v1").unwrap();
-    commit(&repo.path, "feat: add api + tests");
+fn coupling_files_changed_together() -> anyhow::Result<()> {
+    let repo = make_repo("coupling-together").context("repo")?;
+    std::fs::write(repo.path.join("api.rs"), "v1")?;
+    std::fs::write(repo.path.join("tests.rs"), "v1")?;
+    commit(&repo.path, "feat: add api + tests")?;
 
-    std::fs::write(repo.path.join("api.rs"), "v2").unwrap();
-    std::fs::write(repo.path.join("tests.rs"), "v2").unwrap();
-    commit(&repo.path, "fix: update api + tests");
+    std::fs::write(repo.path.join("api.rs"), "v2")?;
+    std::fs::write(repo.path.join("tests.rs"), "v2")?;
+    commit(&repo.path, "fix: update api + tests")?;
 
-    let commits = collect_history(&repo.path, None, None).unwrap();
+    let commits = collect_history(&repo.path, None, None)?;
     let co_changed = commits
         .iter()
         .filter(|c| {
@@ -219,22 +226,24 @@ fn coupling_files_changed_together() {
         })
         .count();
     assert_eq!(co_changed, 2, "api.rs and tests.rs should co-change twice");
+    Ok(())
 }
 
 #[test]
-fn coupling_independent_files_never_co_change() {
-    let repo = make_repo("coupling-indep").expect("repo");
-    std::fs::write(repo.path.join("a.rs"), "1").unwrap();
-    commit(&repo.path, "add a");
-    std::fs::write(repo.path.join("b.rs"), "1").unwrap();
-    commit(&repo.path, "add b");
+fn coupling_independent_files_never_co_change() -> anyhow::Result<()> {
+    let repo = make_repo("coupling-indep").context("repo")?;
+    std::fs::write(repo.path.join("a.rs"), "1")?;
+    commit(&repo.path, "add a")?;
+    std::fs::write(repo.path.join("b.rs"), "1")?;
+    commit(&repo.path, "add b")?;
 
-    let commits = collect_history(&repo.path, None, None).unwrap();
+    let commits = collect_history(&repo.path, None, None)?;
     let co_changed = commits
         .iter()
         .filter(|c| c.files.contains(&"a.rs".to_string()) && c.files.contains(&"b.rs".to_string()))
         .count();
     assert_eq!(co_changed, 0);
+    Ok(())
 }
 
 // ===========================================================================
@@ -242,32 +251,32 @@ fn coupling_independent_files_never_co_change() {
 // ===========================================================================
 
 #[test]
-fn freshness_recent_commits_have_small_age() {
-    let repo = make_repo("freshness-recent").expect("repo");
-    std::fs::write(repo.path.join("new.rs"), "fresh").unwrap();
-    commit(&repo.path, "add new file");
+fn freshness_recent_commits_have_small_age() -> anyhow::Result<()> {
+    let repo = make_repo("freshness-recent").context("repo")?;
+    std::fs::write(repo.path.join("new.rs"), "fresh")?;
+    commit(&repo.path, "add new file")?;
 
-    let commits = collect_history(&repo.path, None, None).unwrap();
+    let commits = collect_history(&repo.path, None, None)?;
     // All commits were just made, so timestamps should be recent
     let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
+        .duration_since(std::time::UNIX_EPOCH)?
         .as_secs() as i64;
     for c in &commits {
         let age_days = (now - c.timestamp) / 86_400;
         assert!(age_days < 1, "freshly created commit should be < 1 day old");
     }
+    Ok(())
 }
 
 #[test]
-fn freshness_last_change_timestamp_is_most_recent() {
-    let repo = make_repo("freshness-latest").expect("repo");
-    std::fs::write(repo.path.join("f.txt"), "v1").unwrap();
-    commit(&repo.path, "first");
-    std::fs::write(repo.path.join("f.txt"), "v2").unwrap();
-    commit(&repo.path, "second");
+fn freshness_last_change_timestamp_is_most_recent() -> anyhow::Result<()> {
+    let repo = make_repo("freshness-latest").context("repo")?;
+    std::fs::write(repo.path.join("f.txt"), "v1")?;
+    commit(&repo.path, "first")?;
+    std::fs::write(repo.path.join("f.txt"), "v2")?;
+    commit(&repo.path, "second")?;
 
-    let commits = collect_history(&repo.path, None, None).unwrap();
+    let commits = collect_history(&repo.path, None, None)?;
     let f_commits: Vec<_> = commits
         .iter()
         .filter(|c| c.files.contains(&"f.txt".to_string()))
@@ -275,6 +284,7 @@ fn freshness_last_change_timestamp_is_most_recent() {
     assert!(f_commits.len() >= 2);
     // git log returns newest first
     assert!(f_commits[0].timestamp >= f_commits[1].timestamp);
+    Ok(())
 }
 
 // ===========================================================================
@@ -282,36 +292,38 @@ fn freshness_last_change_timestamp_is_most_recent() {
 // ===========================================================================
 
 #[test]
-fn author_statistics_multiple_authors() {
-    let repo = make_repo("multi-author").expect("repo");
-    std::fs::write(repo.path.join("a.txt"), "1").unwrap();
-    commit_as(&repo.path, "alice work", "alice@dev.com", "Alice");
-    std::fs::write(repo.path.join("b.txt"), "1").unwrap();
-    commit_as(&repo.path, "bob work", "bob@dev.com", "Bob");
-    std::fs::write(repo.path.join("c.txt"), "1").unwrap();
-    commit_as(&repo.path, "charlie work", "charlie@dev.com", "Charlie");
+fn author_statistics_multiple_authors() -> anyhow::Result<()> {
+    let repo = make_repo("multi-author").context("repo")?;
+    std::fs::write(repo.path.join("a.txt"), "1")?;
+    commit_as(&repo.path, "alice work", "alice@dev.com", "Alice")?;
+    std::fs::write(repo.path.join("b.txt"), "1")?;
+    commit_as(&repo.path, "bob work", "bob@dev.com", "Bob")?;
+    std::fs::write(repo.path.join("c.txt"), "1")?;
+    commit_as(&repo.path, "charlie work", "charlie@dev.com", "Charlie")?;
 
-    let commits = collect_history(&repo.path, None, None).unwrap();
+    let commits = collect_history(&repo.path, None, None)?;
     let authors: std::collections::BTreeSet<_> =
         commits.iter().map(|c| c.author.as_str()).collect();
     assert!(authors.contains("alice@dev.com"));
     assert!(authors.contains("bob@dev.com"));
     assert!(authors.contains("charlie@dev.com"));
+    Ok(())
 }
 
 #[test]
-fn author_repeated_commits_same_author() {
-    let repo = make_repo("same-author").expect("repo");
+fn author_repeated_commits_same_author() -> anyhow::Result<()> {
+    let repo = make_repo("same-author").context("repo")?;
     for i in 0..3 {
-        std::fs::write(repo.path.join(format!("f{i}.txt")), "x").unwrap();
-        commit(&repo.path, &format!("commit {i}"));
+        std::fs::write(repo.path.join(format!("f{i}.txt")), "x")?;
+        commit(&repo.path, &format!("commit {i}"))?;
     }
 
-    let commits = collect_history(&repo.path, None, None).unwrap();
+    let commits = collect_history(&repo.path, None, None)?;
     let unique_authors: std::collections::BTreeSet<_> =
         commits.iter().map(|c| c.author.as_str()).collect();
     // All commits by the default author
     assert!(unique_authors.contains("w48@test.com"));
+    Ok(())
 }
 
 // ===========================================================================
@@ -346,9 +358,9 @@ proptest! {
 // ===========================================================================
 
 #[test]
-fn empty_repo_no_commits_after_init() {
+fn empty_repo_no_commits_after_init() -> anyhow::Result<()> {
     if !git_available() {
-        return;
+        return Ok(());
     }
     let dir = std::env::temp_dir().join(format!(
         "tokmd-w48-empty-{}-{:?}",
@@ -358,17 +370,13 @@ fn empty_repo_no_commits_after_init() {
     if dir.exists() {
         std::fs::remove_dir_all(&dir).ok();
     }
-    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(&dir)?;
 
-    git_in(&dir).arg("init").output().unwrap();
+    git_in(&dir).arg("init").output()?;
     git_in(&dir)
         .args(["config", "user.email", "e@t.com"])
-        .output()
-        .unwrap();
-    git_in(&dir)
-        .args(["config", "user.name", "T"])
-        .output()
-        .unwrap();
+        .output()?;
+    git_in(&dir).args(["config", "user.name", "T"]).output()?;
 
     // No commits yet
     let result = collect_history(&dir, None, None);
@@ -376,6 +384,7 @@ fn empty_repo_no_commits_after_init() {
         assert!(commits.is_empty());
     }
     std::fs::remove_dir_all(&dir).ok();
+    Ok(())
 }
 
 // ===========================================================================
@@ -383,14 +392,14 @@ fn empty_repo_no_commits_after_init() {
 // ===========================================================================
 
 #[test]
-fn single_commit_repo_fields() {
-    let repo = make_repo("single-commit").expect("repo");
+fn single_commit_repo_fields() -> anyhow::Result<()> {
+    let repo = make_repo("single-commit").context("repo")?;
     // Already has seed commit
-    let commits = collect_history(&repo.path, None, None).unwrap();
+    let commits = collect_history(&repo.path, None, None)?;
     assert_eq!(commits.len(), 1);
     assert_eq!(commits[0].subject, "seed");
-    assert!(commits[0].hash.is_some());
-    assert!(!commits[0].hash.as_deref().unwrap().is_empty());
+    assert!(commits[0].hash.as_deref().is_some_and(|h| !h.is_empty()));
+    Ok(())
 }
 
 // ===========================================================================
@@ -398,16 +407,15 @@ fn single_commit_repo_fields() {
 // ===========================================================================
 
 #[test]
-fn merge_commit_appears_in_history() {
-    let repo = make_repo("merge").expect("repo");
+fn merge_commit_appears_in_history() -> anyhow::Result<()> {
+    let repo = make_repo("merge").context("repo")?;
 
     // Create a branch, add a file, merge back
     git_in(&repo.path)
         .args(["checkout", "-b", "feature"])
-        .output()
-        .unwrap();
-    std::fs::write(repo.path.join("feature.txt"), "feat").unwrap();
-    commit(&repo.path, "feat: add feature");
+        .output()?;
+    std::fs::write(repo.path.join("feature.txt"), "feat")?;
+    commit(&repo.path, "feat: add feature")?;
 
     git_in(&repo.path)
         .args(["checkout", "master"])
@@ -415,19 +423,20 @@ fn merge_commit_appears_in_history() {
         .ok()
         .or_else(|| git_in(&repo.path).args(["checkout", "main"]).output().ok());
 
-    std::fs::write(repo.path.join("main_change.txt"), "main").unwrap();
-    commit(&repo.path, "chore: main change");
+    std::fs::write(repo.path.join("main_change.txt"), "main")?;
+    commit(&repo.path, "chore: main change")?;
 
     let merge_result = git_in(&repo.path)
         .args(["merge", "feature", "--no-edit"])
         .output();
     if merge_result.is_err() {
-        return; // skip if merge fails
+        return Ok(()); // skip if merge fails
     }
 
-    let commits = collect_history(&repo.path, None, None).unwrap();
+    let commits = collect_history(&repo.path, None, None)?;
     // Should have: seed, feature commit, main change, merge commit
     assert!(commits.len() >= 3);
+    Ok(())
 }
 
 // ===========================================================================
@@ -435,17 +444,18 @@ fn merge_commit_appears_in_history() {
 // ===========================================================================
 
 #[test]
-fn max_commits_limits_result_count() {
-    let repo = make_repo("max-commits").expect("repo");
+fn max_commits_limits_result_count() -> anyhow::Result<()> {
+    let repo = make_repo("max-commits").context("repo")?;
     for i in 0..10 {
-        std::fs::write(repo.path.join(format!("f{i}.txt")), format!("{i}")).unwrap();
-        commit(&repo.path, &format!("commit {i}"));
+        std::fs::write(repo.path.join(format!("f{i}.txt")), format!("{i}"))?;
+        commit(&repo.path, &format!("commit {i}"))?;
     }
 
     let commits = collect_history(&repo.path, Some(3), None);
     if let Ok(c) = commits {
         assert!(c.len() <= 3);
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -453,17 +463,18 @@ fn max_commits_limits_result_count() {
 // ===========================================================================
 
 #[test]
-fn max_commit_files_limits_file_list() {
-    let repo = make_repo("max-files").expect("repo");
+fn max_commit_files_limits_file_list() -> anyhow::Result<()> {
+    let repo = make_repo("max-files").context("repo")?;
     for i in 0..20 {
-        std::fs::write(repo.path.join(format!("file{i}.txt")), format!("{i}")).unwrap();
+        std::fs::write(repo.path.join(format!("file{i}.txt")), format!("{i}"))?;
     }
-    commit(&repo.path, "add many files");
+    commit(&repo.path, "add many files")?;
 
-    let commits = collect_history(&repo.path, None, Some(5)).unwrap();
+    let commits = collect_history(&repo.path, None, Some(5))?;
     for c in &commits {
         assert!(c.files.len() <= 5, "files should be limited to 5");
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -471,13 +482,12 @@ fn max_commit_files_limits_file_list() {
 // ===========================================================================
 
 #[test]
-fn rev_exists_with_valid_hash() {
-    let repo = make_repo("rev-hash").expect("repo");
+fn rev_exists_with_valid_hash() -> anyhow::Result<()> {
+    let repo = make_repo("rev-hash").context("repo")?;
     let hash = String::from_utf8_lossy(
         &git_in(&repo.path)
             .args(["rev-parse", "HEAD"])
-            .output()
-            .unwrap()
+            .output()?
             .stdout,
     )
     .trim()
@@ -488,22 +498,25 @@ fn rev_exists_with_valid_hash() {
         &repo.path,
         "0000000000000000000000000000000000000000"
     ));
+    Ok(())
 }
 
 #[test]
-fn repo_root_matches_tempdir() {
-    let repo = make_repo("repo-root").expect("repo");
-    let root = repo_root(&repo.path).expect("should find root");
+fn repo_root_matches_tempdir() -> anyhow::Result<()> {
+    let repo = make_repo("repo-root").context("repo")?;
+    let root = repo_root(&repo.path).context("should find root")?;
     // Both should resolve to the same canonical path
-    let expected = std::fs::canonicalize(&repo.path).unwrap();
-    let actual = std::fs::canonicalize(&root).unwrap();
+    let expected = std::fs::canonicalize(&repo.path)?;
+    let actual = std::fs::canonicalize(&root)?;
     assert_eq!(actual, expected);
+    Ok(())
 }
 
 #[test]
-fn repo_root_none_for_non_repo() {
-    let dir = tempfile::tempdir().unwrap();
+fn repo_root_none_for_non_repo() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     assert!(repo_root(dir.path()).is_none());
+    Ok(())
 }
 
 // ===========================================================================
@@ -511,10 +524,11 @@ fn repo_root_none_for_non_repo() {
 // ===========================================================================
 
 #[test]
-fn resolve_base_ref_explicit_nondefault_fails_fast() {
-    let repo = make_repo("resolve-fast").expect("repo");
+fn resolve_base_ref_explicit_nondefault_fails_fast() -> anyhow::Result<()> {
+    let repo = make_repo("resolve-fast").context("repo")?;
     // Explicit non-"main" ref that doesn't exist → None
     assert_eq!(resolve_base_ref(&repo.path, "v999.0.0"), None);
+    Ok(())
 }
 
 // ===========================================================================
@@ -641,17 +655,18 @@ fn range_mode_copy_semantics() {
 // ===========================================================================
 
 #[test]
-fn collect_history_tracks_nested_paths() {
-    let repo = make_repo("nested-paths").expect("repo");
-    std::fs::create_dir_all(repo.path.join("src/core")).unwrap();
-    std::fs::write(repo.path.join("src/core/lib.rs"), "pub fn x() {}").unwrap();
-    commit(&repo.path, "add nested file");
+fn collect_history_tracks_nested_paths() -> anyhow::Result<()> {
+    let repo = make_repo("nested-paths").context("repo")?;
+    std::fs::create_dir_all(repo.path.join("src/core"))?;
+    std::fs::write(repo.path.join("src/core/lib.rs"), "pub fn x() {}")?;
+    commit(&repo.path, "add nested file")?;
 
-    let commits = collect_history(&repo.path, None, None).unwrap();
+    let commits = collect_history(&repo.path, None, None)?;
     let has_nested = commits
         .iter()
         .any(|c| c.files.iter().any(|f| f.contains("src/core/lib.rs")));
     assert!(has_nested, "should track nested directory paths");
+    Ok(())
 }
 
 // ===========================================================================
