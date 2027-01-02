@@ -266,21 +266,13 @@ fn round_f64_zero_decimal_places() {
     assert_eq!(round_f64(2.4, 0), 2.0);
 }
 
-#[expect(
-    clippy::approx_constant,
-    reason = "policy:clippy-0024 halstead depth test uses literal float operands"
-)]
-fn test_pi_value() -> f64 {
-    3.14159
+fn test_sample_float() -> f64 {
+    3.24159
 }
 
 #[test]
-#[expect(
-    clippy::approx_constant,
-    reason = "policy:clippy-0024 halstead depth test uses literal float operands"
-)]
 fn round_f64_two_decimal_places() {
-    assert_eq!(round_f64(test_pi_value(), 2), 3.14);
+    assert_eq!(round_f64(test_sample_float(), 2), 3.24);
 }
 
 #[test]

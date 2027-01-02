@@ -501,11 +501,8 @@ fn test_render_obj_coordinate_math() -> anyhow::Result<()> {
 
     // Parse the OBJ output into objects with their vertices
     // Each object starts with "o <name>" followed by 8 vertices
-    #[expect(
-        clippy::type_complexity,
-        reason = "policy:clippy-0020 OBJ vertex parser tuple type in fun render test"
-    )]
-    let objects: Vec<(&str, Vec<(f32, f32, f32)>)> = result
+    type ObjObject<'a> = (&'a str, Vec<(f32, f32, f32)>);
+    let objects: Vec<ObjObject<'_>> = result
         .split("o ")
         .skip(1)
         .map(|section| {

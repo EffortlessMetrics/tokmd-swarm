@@ -426,43 +426,29 @@ fn preset_kind_debug_is_non_empty() {
     }
 }
 
+fn assert_clone<T: Clone + PartialEq + std::fmt::Debug>(value: &T) {
+    assert_eq!(*value, value.clone());
+}
+
+fn assert_clone_and_copy<T: Clone + Copy + PartialEq + std::fmt::Debug>(value: T) {
+    let copied = value;
+    assert_eq!(value, copied);
+    assert_clone(&value);
+}
+
 #[test]
-#[expect(
-    clippy::clone_on_copy,
-    reason = "policy:clippy-0027 grid BDD test clones Copy preset keys for clarity"
-)]
 fn preset_kind_clone_and_copy() {
-    let a = PresetKind::Receipt;
-    let b = a;
-    let c = a.clone();
-    assert_eq!(a, b);
-    assert_eq!(a, c);
+    assert_clone_and_copy(PresetKind::Receipt);
 }
 
 #[test]
-#[expect(
-    clippy::clone_on_copy,
-    reason = "policy:clippy-0027 grid BDD test clones Copy preset keys for clarity"
-)]
 fn preset_plan_clone_and_copy() {
-    let plan = preset_plan_for(PresetKind::Deep);
-    let cloned = plan.clone();
-    let copied = plan;
-    assert_eq!(plan, cloned);
-    assert_eq!(plan, copied);
+    assert_clone_and_copy(preset_plan_for(PresetKind::Deep));
 }
 
 #[test]
-#[expect(
-    clippy::clone_on_copy,
-    reason = "policy:clippy-0027 grid BDD test clones Copy preset keys for clarity"
-)]
 fn disabled_feature_clone_and_copy() {
-    let a = DisabledFeature::GitMetrics;
-    let b = a;
-    let c = a.clone();
-    assert_eq!(a, b);
-    assert_eq!(a, c);
+    assert_clone_and_copy(DisabledFeature::GitMetrics);
 }
 
 #[test]
