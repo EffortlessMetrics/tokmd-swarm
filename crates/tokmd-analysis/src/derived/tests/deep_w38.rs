@@ -10,17 +10,11 @@ use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "policy:clippy-0014 derived test fixture builds FileRow in one call"
-)]
 fn make_row(
     path: &str,
     module: &str,
     lang: &str,
-    code: usize,
-    comments: usize,
-    blanks: usize,
+    (code, comments, blanks): (usize, usize, usize),
     bytes: usize,
     tokens: usize,
 ) -> FileRow {
@@ -39,7 +33,7 @@ fn make_row(
 }
 
 fn make_simple(path: &str, lang: &str, code: usize) -> FileRow {
-    make_row(path, "src", lang, code, 0, 0, code * 40, code * 8)
+    make_row(path, "src", lang, (code, 0, 0), code * 40, code * 8)
 }
 
 fn export(rows: Vec<FileRow>) -> ExportData {
@@ -59,8 +53,8 @@ mod density_w38 {
     #[test]
     fn doc_density_multiple_files() {
         let rows = vec![
-            make_row("src/a.rs", "src", "Rust", 100, 50, 0, 6000, 1200),
-            make_row("src/b.rs", "src", "Rust", 200, 50, 0, 10000, 2000),
+            make_row("src/a.rs", "src", "Rust", (100, 50, 0), 6000, 1200),
+            make_row("src/b.rs", "src", "Rust", (200, 50, 0), 10000, 2000),
         ];
         let r = derive_report(&export(rows), None);
         // total comments=100, total code+comments=400
@@ -71,7 +65,7 @@ mod density_w38 {
 
     #[test]
     fn whitespace_zero_when_no_blanks() {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 100, 20, 0, 4800, 960)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (100, 20, 0), 4800, 960)];
         let r = derive_report(&export(rows), None);
         assert_eq!(r.whitespace.total.numerator, 0);
         assert_eq!(r.whitespace.total.ratio, 0.0);
@@ -79,7 +73,7 @@ mod density_w38 {
 
     #[test]
     fn whitespace_large_blanks() {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 50, 10, 40, 4000, 800)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (50, 10, 40), 4000, 800)];
         let r = derive_report(&export(rows), None);
         // whitespace = blanks / (code + comments) = 40 / 60
         assert_eq!(r.whitespace.total.numerator, 40);
@@ -90,8 +84,8 @@ mod density_w38 {
     #[test]
     fn doc_density_by_module_groups_correctly() {
         let rows = vec![
-            make_row("src/a.rs", "src", "Rust", 80, 20, 0, 4000, 800),
-            make_row("lib/b.rs", "lib", "Rust", 60, 40, 0, 4000, 800),
+            make_row("src/a.rs", "src", "Rust", (80, 20, 0), 4000, 800),
+            make_row("lib/b.rs", "lib", "Rust", (60, 40, 0), 4000, 800),
         ];
         let r = derive_report(&export(rows), None);
         assert_eq!(r.doc_density.by_module.len(), 2);
@@ -99,7 +93,7 @@ mod density_w38 {
 
     #[test]
     fn verbosity_rate_is_bytes_per_line() {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 100, 0, 0, 3000, 600)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (100, 0, 0), 3000, 600)];
         let r = derive_report(&export(rows), None);
         // verbosity = bytes / lines = 3000 / 100 = 30.0
         assert!((r.verbosity.total.rate - 30.0).abs() < 0.01);
@@ -114,7 +108,16 @@ mod distribution_w38 {
     #[test]
     fn four_files_even_distribution() {
         let rows: Vec<FileRow> = (1..=4)
-            .map(|i| make_row(&format!("src/{i}.rs"), "src", "Rust", 100, 0, 0, 4000, 800))
+            .map(|i| {
+                make_row(
+                    &format!("src/{i}.rs"),
+                    "src",
+                    "Rust",
+                    (100, 0, 0),
+                    4000,
+                    800,
+                )
+            })
             .collect();
         let r = derive_report(&export(rows), None);
         assert_eq!(r.distribution.count, 4);
@@ -133,9 +136,7 @@ mod distribution_w38 {
                     &format!("src/{i}.rs"),
                     "src",
                     "Rust",
-                    i * 50,
-                    0,
-                    0,
+                    (i * 50, 0, 0),
                     i * 2000,
                     i * 400,
                 )
@@ -223,7 +224,7 @@ mod comment_ratio_w38 {
 
     #[test]
     fn ratio_fifty_fifty() {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 50, 50, 0, 4000, 800)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (50, 50, 0), 4000, 800)];
         let r = derive_report(&export(rows), None);
         assert!((r.doc_density.total.ratio - 0.5).abs() < 0.001);
     }
@@ -231,9 +232,9 @@ mod comment_ratio_w38 {
     #[test]
     fn ratio_by_lang_sorted_descending() {
         let rows = vec![
-            make_row("src/a.rs", "src", "Rust", 90, 10, 0, 4000, 800),
-            make_row("src/b.py", "src", "Python", 20, 80, 0, 4000, 800),
-            make_row("src/c.go", "src", "Go", 50, 50, 0, 4000, 800),
+            make_row("src/a.rs", "src", "Rust", (90, 10, 0), 4000, 800),
+            make_row("src/b.py", "src", "Python", (20, 80, 0), 4000, 800),
+            make_row("src/c.go", "src", "Go", (50, 50, 0), 4000, 800),
         ];
         let r = derive_report(&export(rows), None);
         let ratios: Vec<f64> = r.doc_density.by_lang.iter().map(|r| r.ratio).collect();
@@ -257,7 +258,7 @@ mod edge_cases_w38 {
 
     #[test]
     fn zero_total_lines_no_panic() {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 0, 0, 0, 0, 0)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (0, 0, 0), 0, 0)];
         let r = derive_report(&export(rows), None);
         assert_eq!(r.totals.files, 1);
         assert_eq!(r.totals.lines, 0);
@@ -299,7 +300,7 @@ mod edge_cases_w38 {
 
     #[test]
     fn all_blanks_no_code() {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 0, 0, 100, 0, 0)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (0, 0, 100), 0, 0)];
         let r = derive_report(&export(rows), None);
         assert_eq!(r.totals.blanks, 100);
         assert_eq!(r.totals.code, 0);
@@ -308,7 +309,7 @@ mod edge_cases_w38 {
 
     #[test]
     fn all_comments_no_code() {
-        let rows = vec![make_row("src/a.rs", "src", "Rust", 0, 100, 0, 4000, 800)];
+        let rows = vec![make_row("src/a.rs", "src", "Rust", (0, 100, 0), 4000, 800)];
         let r = derive_report(&export(rows), None);
         assert_eq!(r.totals.comments, 100);
         assert_eq!(r.totals.code, 0);
@@ -325,9 +326,9 @@ mod determinism_w38 {
     #[test]
     fn report_identical_across_runs() -> anyhow::Result<()> {
         let rows = vec![
-            make_row("src/a.rs", "src", "Rust", 100, 20, 5, 4000, 800),
-            make_row("lib/b.py", "lib", "Python", 200, 40, 10, 8000, 1600),
-            make_row("src/c.go", "src", "Go", 50, 10, 3, 2000, 400),
+            make_row("src/a.rs", "src", "Rust", (100, 20, 5), 4000, 800),
+            make_row("lib/b.py", "lib", "Python", (200, 40, 10), 8000, 1600),
+            make_row("src/c.go", "src", "Go", (50, 10, 3), 2000, 400),
         ];
         let j1 = serde_json::to_string(&derive_report(&export(rows.clone()), Some(128000)))?;
         let j2 = serde_json::to_string(&derive_report(&export(rows), Some(128000)))?;
@@ -381,11 +382,11 @@ mod histogram_w38 {
     #[test]
     fn files_fall_into_correct_buckets() {
         let rows = vec![
-            make_row("src/tiny.rs", "src", "Rust", 10, 0, 0, 400, 80),
-            make_row("src/small.rs", "src", "Rust", 100, 0, 0, 4000, 800),
-            make_row("src/med.rs", "src", "Rust", 300, 0, 0, 12000, 2400),
-            make_row("src/large.rs", "src", "Rust", 700, 0, 0, 28000, 5600),
-            make_row("src/huge.rs", "src", "Rust", 2000, 0, 0, 80000, 16000),
+            make_row("src/tiny.rs", "src", "Rust", (10, 0, 0), 400, 80),
+            make_row("src/small.rs", "src", "Rust", (100, 0, 0), 4000, 800),
+            make_row("src/med.rs", "src", "Rust", (300, 0, 0), 12000, 2400),
+            make_row("src/large.rs", "src", "Rust", (700, 0, 0), 28000, 5600),
+            make_row("src/huge.rs", "src", "Rust", (2000, 0, 0), 80000, 16000),
         ];
         let r = derive_report(&export(rows), None);
         assert_eq!(r.histogram.len(), 5);
@@ -433,9 +434,9 @@ mod nesting_w38 {
     #[test]
     fn nesting_tracks_depth() {
         let rows = vec![
-            make_row("a.rs", "src", "Rust", 50, 0, 0, 2000, 400),
-            make_row("src/b.rs", "src", "Rust", 50, 0, 0, 2000, 400),
-            make_row("src/deep/c.rs", "src", "Rust", 50, 0, 0, 2000, 400),
+            make_row("a.rs", "src", "Rust", (50, 0, 0), 2000, 400),
+            make_row("src/b.rs", "src", "Rust", (50, 0, 0), 2000, 400),
+            make_row("src/deep/c.rs", "src", "Rust", (50, 0, 0), 2000, 400),
         ];
         let r = derive_report(&export(rows), None);
         assert!(r.nesting.max >= 2);

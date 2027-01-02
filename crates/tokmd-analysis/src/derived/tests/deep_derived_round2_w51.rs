@@ -10,17 +10,11 @@ use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "policy:clippy-0016 derived test fixture builds FileRow in one call"
-)]
 fn row(
     path: &str,
     module: &str,
     lang: &str,
-    code: usize,
-    comments: usize,
-    blanks: usize,
+    (code, comments, blanks): (usize, usize, usize),
     bytes: usize,
     tokens: usize,
 ) -> FileRow {
@@ -39,7 +33,7 @@ fn row(
 }
 
 fn simple_row(path: &str, lang: &str, code: usize) -> FileRow {
-    row(path, "src", lang, code, 0, 0, code * 40, code * 8)
+    row(path, "src", lang, (code, 0, 0), code * 40, code * 8)
 }
 
 fn export(rows: Vec<FileRow>) -> ExportData {
@@ -167,7 +161,7 @@ mod density_extremes {
     fn density_99_percent_comments() {
         // 1 code line, 99 comment lines → density ≈ 0.99
         let r = derive_report(
-            &export(vec![row("a.rs", "src", "Rust", 1, 99, 0, 4000, 80)]),
+            &export(vec![row("a.rs", "src", "Rust", (1, 99, 0), 4000, 80)]),
             None,
         );
         assert!(
@@ -182,7 +176,7 @@ mod density_extremes {
     fn density_zero_percent_comments() {
         // 100 code lines, 0 comment lines → density = 0
         let r = derive_report(
-            &export(vec![row("a.rs", "src", "Rust", 100, 0, 0, 4000, 800)]),
+            &export(vec![row("a.rs", "src", "Rust", (100, 0, 0), 4000, 800)]),
             None,
         );
         assert_eq!(r.doc_density.total.ratio, 0.0);
@@ -192,7 +186,7 @@ mod density_extremes {
     fn density_all_comments_no_code() {
         // 0 code lines, 100 comment lines → density = 1.0
         let r = derive_report(
-            &export(vec![row("a.rs", "src", "Rust", 0, 100, 0, 4000, 0)]),
+            &export(vec![row("a.rs", "src", "Rust", (0, 100, 0), 4000, 0)]),
             None,
         );
         assert_eq!(r.doc_density.total.ratio, 1.0);
@@ -202,9 +196,9 @@ mod density_extremes {
     fn density_by_lang_sorted_descending() {
         let r = derive_report(
             &export(vec![
-                row("a.rs", "src", "Rust", 90, 10, 0, 4000, 800),
-                row("b.py", "src", "Python", 50, 50, 0, 4000, 800),
-                row("c.js", "src", "JavaScript", 20, 80, 0, 4000, 800),
+                row("a.rs", "src", "Rust", (90, 10, 0), 4000, 800),
+                row("b.py", "src", "Python", (50, 50, 0), 4000, 800),
+                row("c.js", "src", "JavaScript", (20, 80, 0), 4000, 800),
             ]),
             None,
         );

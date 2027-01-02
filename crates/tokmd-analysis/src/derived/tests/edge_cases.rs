@@ -10,17 +10,11 @@ use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "policy:clippy-0012 derived test fixture builds FileRow in one call"
-)]
 fn make_row(
     path: &str,
     module: &str,
     lang: &str,
-    code: usize,
-    comments: usize,
-    blanks: usize,
+    (code, comments, blanks): (usize, usize, usize),
     bytes: usize,
     tokens: usize,
 ) -> FileRow {
@@ -58,9 +52,7 @@ mod max_file {
             "src/only.rs",
             "src",
             "Rust",
-            100,
-            10,
-            5,
+            (100, 10, 5),
             4000,
             800,
         )];
@@ -72,8 +64,8 @@ mod max_file {
     #[test]
     fn given_two_files_when_derived_then_overall_max_is_largest_by_lines() {
         let rows = vec![
-            make_row("small.rs", "src", "Rust", 10, 0, 0, 400, 80),
-            make_row("big.rs", "src", "Rust", 500, 0, 0, 20000, 4000),
+            make_row("small.rs", "src", "Rust", (10, 0, 0), 400, 80),
+            make_row("big.rs", "src", "Rust", (500, 0, 0), 20000, 4000),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.max_file.overall.path, "big.rs");
@@ -83,8 +75,8 @@ mod max_file {
     #[test]
     fn given_tie_in_lines_when_derived_then_max_file_is_deterministic() {
         let rows = vec![
-            make_row("z.rs", "src", "Rust", 100, 0, 0, 4000, 800),
-            make_row("a.rs", "src", "Rust", 100, 0, 0, 4000, 800),
+            make_row("z.rs", "src", "Rust", (100, 0, 0), 4000, 800),
+            make_row("a.rs", "src", "Rust", (100, 0, 0), 4000, 800),
         ];
         let r1 = derive_report(&export(rows.clone()), None);
         let r2 = derive_report(&export(rows), None);
@@ -97,8 +89,8 @@ mod max_file {
     fn given_multi_lang_files_when_derived_then_max_file_has_by_lang_entries() -> anyhow::Result<()>
     {
         let rows = vec![
-            make_row("lib.rs", "src", "Rust", 200, 0, 0, 8000, 1600),
-            make_row("app.py", "src", "Python", 300, 0, 0, 12000, 2400),
+            make_row("lib.rs", "src", "Rust", (200, 0, 0), 8000, 1600),
+            make_row("app.py", "src", "Python", (300, 0, 0), 12000, 2400),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.max_file.by_lang.len(), 2);
@@ -116,8 +108,8 @@ mod max_file {
     fn given_multi_module_files_when_derived_then_max_file_has_by_module_entries()
     -> anyhow::Result<()> {
         let rows = vec![
-            make_row("src/a.rs", "src", "Rust", 100, 0, 0, 4000, 800),
-            make_row("lib/b.rs", "lib", "Rust", 300, 0, 0, 12000, 2400),
+            make_row("src/a.rs", "src", "Rust", (100, 0, 0), 4000, 800),
+            make_row("lib/b.rs", "lib", "Rust", (300, 0, 0), 12000, 2400),
         ];
         let report = derive_report(&export(rows), None);
         assert_eq!(report.max_file.by_module.len(), 2);
@@ -150,8 +142,8 @@ mod lang_purity_tiebreak {
     fn given_equal_lang_lines_when_derived_then_dominant_is_alphabetically_first()
     -> anyhow::Result<()> {
         let rows = vec![
-            make_row("a.rs", "src", "Rust", 100, 0, 0, 4000, 800),
-            make_row("a.py", "src", "Python", 100, 0, 0, 4000, 800),
+            make_row("a.rs", "src", "Rust", (100, 0, 0), 4000, 800),
+            make_row("a.py", "src", "Python", (100, 0, 0), 4000, 800),
         ];
         let report = derive_report(&export(rows), None);
         let purity = report
@@ -175,9 +167,9 @@ mod determinism {
     #[test]
     fn given_same_input_when_derived_twice_then_output_is_identical() -> anyhow::Result<()> {
         let rows = vec![
-            make_row("src/lib.rs", "src", "Rust", 200, 50, 20, 10000, 2000),
-            make_row("src/app.ts", "src", "TypeScript", 150, 30, 10, 7000, 1500),
-            make_row("tests/test.rs", "tests", "Rust", 80, 10, 5, 3500, 700),
+            make_row("src/lib.rs", "src", "Rust", (200, 50, 20), 10000, 2000),
+            make_row("src/app.ts", "src", "TypeScript", (150, 30, 10), 7000, 1500),
+            make_row("tests/test.rs", "tests", "Rust", (80, 10, 5), 3500, 700),
         ];
         let r1 = derive_report(&export(rows.clone()), Some(128_000));
         let r2 = derive_report(&export(rows), Some(128_000));
@@ -202,8 +194,8 @@ mod determinism {
 
     #[test]
     fn given_rows_in_different_order_when_derived_then_integrity_hash_is_same() {
-        let row_a = make_row("a.rs", "src", "Rust", 100, 10, 5, 4000, 800);
-        let row_b = make_row("b.rs", "src", "Rust", 200, 20, 10, 8000, 1600);
+        let row_a = make_row("a.rs", "src", "Rust", (100, 10, 5), 4000, 800);
+        let row_b = make_row("b.rs", "src", "Rust", (200, 20, 10), 8000, 1600);
 
         let r1 = derive_report(&export(vec![row_a.clone(), row_b.clone()]), None);
         let r2 = derive_report(&export(vec![row_b, row_a]), None);
@@ -222,7 +214,7 @@ mod cocomo_edges {
 
     #[test]
     fn given_very_small_code_when_derived_then_cocomo_kloc_is_fractional() -> anyhow::Result<()> {
-        let rows = vec![make_row("tiny.rs", "src", "Rust", 50, 0, 0, 2000, 400)];
+        let rows = vec![make_row("tiny.rs", "src", "Rust", (50, 0, 0), 2000, 400)];
         let report = derive_report(&export(rows), None);
         let cocomo = report.cocomo.as_ref().context("missing COCOMO estimate")?;
         assert_eq!(cocomo.kloc, 0.05);
@@ -232,9 +224,14 @@ mod cocomo_edges {
 
     #[test]
     fn given_large_codebase_when_derived_then_cocomo_scales_superlinearly() -> anyhow::Result<()> {
-        let small = vec![make_row("s.rs", "src", "Rust", 1000, 0, 0, 40000, 8000)];
+        let small = vec![make_row("s.rs", "src", "Rust", (1000, 0, 0), 40000, 8000)];
         let big = vec![make_row(
-            "b.rs", "src", "Rust", 100_000, 0, 0, 4_000_000, 800_000,
+            "b.rs",
+            "src",
+            "Rust",
+            (100_000, 0, 0),
+            4_000_000,
+            800_000,
         )];
         let r_small = derive_report(&export(small), None);
         let r_big = derive_report(&export(big), None);
