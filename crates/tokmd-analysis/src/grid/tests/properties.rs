@@ -10,19 +10,22 @@ fn valid_preset_name() -> impl Strategy<Value = &'static str> {
 
 /// Strategy that produces an arbitrary string (mostly invalid preset names).
 fn arbitrary_string() -> impl Strategy<Value = String> {
-    prop::string::string_regex("[a-zA-Z0-9_ ]{0,30}").unwrap()
+    // Generate the original alphabet directly, including the empty string.
+    let chars = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_ ";
+    prop::collection::vec(prop::sample::select(chars.to_vec()), 0..=30)
+        .prop_map(|bytes| bytes.into_iter().map(char::from).collect())
 }
 
-/// Strategy that produces a PresetKind by index.
+/// Select a preset from the supported kinds.
 fn preset_kind_strategy() -> impl Strategy<Value = PresetKind> {
-    (0..PRESET_KINDS.len()).prop_map(|i| PRESET_KINDS[i])
+    prop::sample::select(PRESET_KINDS.to_vec())
 }
 
 proptest! {
     /// For any valid preset name, from_str always succeeds and roundtrips.
     #[test]
     fn from_str_roundtrip_always_succeeds(name in valid_preset_name()) {
-        let kind = PresetKind::from_str(name).unwrap();
+        let kind = PresetKind::from_str(name).ok_or_else(|| TestCaseError::fail("invalid preset"))?;
         prop_assert_eq!(kind.as_str(), name);
     }
 
@@ -38,7 +41,7 @@ proptest! {
     #[test]
     fn preset_plan_for_matches_grid(kind in preset_kind_strategy()) {
         let plan = preset_plan_for(kind);
-        let grid_plan = PRESET_GRID.iter().find(|r| r.preset == kind).unwrap().plan;
+        let grid_plan = PRESET_GRID.iter().find(|r| r.preset == kind).ok_or_else(|| TestCaseError::fail("preset absent from grid"))?.plan;
         prop_assert_eq!(plan, grid_plan);
     }
 

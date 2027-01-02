@@ -4,6 +4,7 @@
 //! JSON round-trip, determinism, and property-based invariants.
 
 use crate::fun::build_fun_report;
+use anyhow::Context;
 use tokmd_analysis_types::{
     BoilerplateReport, DerivedReport, DerivedTotals, DistributionReport, FileStatRow,
     IntegrityReport, LangPurityReport, MaxFileReport, NestingReport, PolyglotReport, RateReport,
@@ -178,28 +179,33 @@ fn eco_label_present_for_large_repo() {
 // ===========================================================================
 
 #[test]
-fn grade_a_at_zero() {
-    let eco = build_fun_report(&derived_with_bytes(0)).eco_label.unwrap();
+fn grade_a_at_zero() -> anyhow::Result<()> {
+    let eco = build_fun_report(&derived_with_bytes(0))
+        .eco_label
+        .context("missing eco label")?;
     assert_eq!(eco.label, "A");
     assert_eq!(eco.score, 95.0);
     assert_eq!(eco.bytes, 0);
+    Ok(())
 }
 
 #[test]
-fn grade_a_at_512kb() {
+fn grade_a_at_512kb() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with_bytes(512 * 1024))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(eco.label, "A");
+    Ok(())
 }
 
 #[test]
-fn grade_a_at_exactly_1mb() {
+fn grade_a_at_exactly_1mb() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with_bytes(1024 * 1024))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(eco.label, "A");
     assert_eq!(eco.score, 95.0);
+    Ok(())
 }
 
 // ===========================================================================
@@ -207,28 +213,31 @@ fn grade_a_at_exactly_1mb() {
 // ===========================================================================
 
 #[test]
-fn grade_b_just_over_1mb() {
+fn grade_b_just_over_1mb() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with_bytes(1024 * 1024 + 1))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(eco.label, "B");
     assert_eq!(eco.score, 80.0);
+    Ok(())
 }
 
 #[test]
-fn grade_b_at_5mb() {
+fn grade_b_at_5mb() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with_bytes(5 * 1024 * 1024))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(eco.label, "B");
+    Ok(())
 }
 
 #[test]
-fn grade_b_at_exactly_10mb() {
+fn grade_b_at_exactly_10mb() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with_bytes(10 * 1024 * 1024))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(eco.label, "B");
+    Ok(())
 }
 
 // ===========================================================================
@@ -236,28 +245,31 @@ fn grade_b_at_exactly_10mb() {
 // ===========================================================================
 
 #[test]
-fn grade_c_just_over_10mb() {
+fn grade_c_just_over_10mb() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with_bytes(10 * 1024 * 1024 + 1))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(eco.label, "C");
     assert_eq!(eco.score, 65.0);
+    Ok(())
 }
 
 #[test]
-fn grade_c_at_25mb() {
+fn grade_c_at_25mb() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with_bytes(25 * 1024 * 1024))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(eco.label, "C");
+    Ok(())
 }
 
 #[test]
-fn grade_c_at_exactly_50mb() {
+fn grade_c_at_exactly_50mb() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with_bytes(50 * 1024 * 1024))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(eco.label, "C");
+    Ok(())
 }
 
 // ===========================================================================
@@ -265,28 +277,31 @@ fn grade_c_at_exactly_50mb() {
 // ===========================================================================
 
 #[test]
-fn grade_d_just_over_50mb() {
+fn grade_d_just_over_50mb() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with_bytes(50 * 1024 * 1024 + 1))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(eco.label, "D");
     assert_eq!(eco.score, 45.0);
+    Ok(())
 }
 
 #[test]
-fn grade_d_at_100mb() {
+fn grade_d_at_100mb() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with_bytes(100 * 1024 * 1024))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(eco.label, "D");
+    Ok(())
 }
 
 #[test]
-fn grade_d_at_exactly_200mb() {
+fn grade_d_at_exactly_200mb() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with_bytes(200 * 1024 * 1024))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(eco.label, "D");
+    Ok(())
 }
 
 // ===========================================================================
@@ -294,29 +309,32 @@ fn grade_d_at_exactly_200mb() {
 // ===========================================================================
 
 #[test]
-fn grade_e_just_over_200mb() {
+fn grade_e_just_over_200mb() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with_bytes(200 * 1024 * 1024 + 1))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(eco.label, "E");
     assert_eq!(eco.score, 30.0);
+    Ok(())
 }
 
 #[test]
-fn grade_e_at_500mb() {
+fn grade_e_at_500mb() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with_bytes(500 * 1024 * 1024))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(eco.label, "E");
+    Ok(())
 }
 
 #[test]
-fn grade_e_at_1gb() {
+fn grade_e_at_1gb() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with_bytes(1024 * 1024 * 1024))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(eco.label, "E");
     assert_eq!(eco.score, 30.0);
+    Ok(())
 }
 
 // ===========================================================================
@@ -324,7 +342,7 @@ fn grade_e_at_1gb() {
 // ===========================================================================
 
 #[test]
-fn bytes_field_matches_input_for_all_grades() {
+fn bytes_field_matches_input_for_all_grades() -> anyhow::Result<()> {
     let sizes = [
         0,
         1,
@@ -338,9 +356,10 @@ fn bytes_field_matches_input_for_all_grades() {
     for &bytes in &sizes {
         let eco = build_fun_report(&derived_with_bytes(bytes))
             .eco_label
-            .unwrap();
+            .context("missing eco label")?;
         assert_eq!(eco.bytes, bytes as u64, "mismatch for {bytes} bytes");
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -348,58 +367,66 @@ fn bytes_field_matches_input_for_all_grades() {
 // ===========================================================================
 
 #[test]
-fn notes_start_with_prefix() {
+fn notes_start_with_prefix() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with_bytes(1000))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert!(eco.notes.starts_with("Size-based eco label ("));
+    Ok(())
 }
 
 #[test]
-fn notes_end_with_mb_suffix() {
+fn notes_end_with_mb_suffix() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with_bytes(1000))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert!(eco.notes.ends_with(" MB)"));
+    Ok(())
 }
 
 #[test]
-fn notes_zero_bytes_shows_0_mb() {
-    let eco = build_fun_report(&derived_with_bytes(0)).eco_label.unwrap();
+fn notes_zero_bytes_shows_0_mb() -> anyhow::Result<()> {
+    let eco = build_fun_report(&derived_with_bytes(0))
+        .eco_label
+        .context("missing eco label")?;
     assert_eq!(eco.notes, "Size-based eco label (0 MB)");
+    Ok(())
 }
 
 #[test]
-fn notes_1mb_shows_1_mb() {
+fn notes_1mb_shows_1_mb() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with_bytes(1024 * 1024))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert!(eco.notes.contains("1 MB"), "got: {}", eco.notes);
+    Ok(())
 }
 
 #[test]
-fn notes_2_5mb_shows_correct_decimal() {
+fn notes_2_5mb_shows_correct_decimal() -> anyhow::Result<()> {
     // 2.5 MB = 2621440 bytes
     let eco = build_fun_report(&derived_with_bytes(2_621_440))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert!(eco.notes.contains("2.5 MB"), "got: {}", eco.notes);
+    Ok(())
 }
 
 #[test]
-fn notes_fractional_bytes_round_to_two_decimals() {
+fn notes_fractional_bytes_round_to_two_decimals() -> anyhow::Result<()> {
     // 1.23 MB ≈ 1_289_748 bytes (1.23 * 1024 * 1024)
     let bytes = 1_289_748;
     let mb = bytes as f64 / (1024.0 * 1024.0);
     let rounded = (mb * 100.0).round() / 100.0;
     let eco = build_fun_report(&derived_with_bytes(bytes))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert!(
         eco.notes.contains(&format!("{rounded} MB")),
         "got: {}",
         eco.notes
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -407,24 +434,29 @@ fn notes_fractional_bytes_round_to_two_decimals() {
 // ===========================================================================
 
 #[test]
-fn eco_depends_only_on_bytes_not_code_lines() {
+fn eco_depends_only_on_bytes_not_code_lines() -> anyhow::Result<()> {
     let bytes = 5_000_000;
     let r1 = build_fun_report(&derived_with(bytes, 1, 100, 0, 0));
     let r2 = build_fun_report(&derived_with(bytes, 100, 10000, 5000, 2000));
-    let e1 = r1.eco_label.unwrap();
-    let e2 = r2.eco_label.unwrap();
+    let e1 = r1.eco_label.context("missing eco label")?;
+    let e2 = r2.eco_label.context("missing eco label")?;
     assert_eq!(e1.label, e2.label);
     assert_eq!(e1.score, e2.score);
     assert_eq!(e1.bytes, e2.bytes);
     assert_eq!(e1.notes, e2.notes);
+    Ok(())
 }
 
 #[test]
-fn eco_depends_only_on_bytes_not_file_count() {
+fn eco_depends_only_on_bytes_not_file_count() -> anyhow::Result<()> {
     let bytes = 30_000_000;
     let r1 = build_fun_report(&derived_with(bytes, 1, 1, 0, 0));
     let r2 = build_fun_report(&derived_with(bytes, 10000, 50000, 10000, 5000));
-    assert_eq!(r1.eco_label.unwrap().label, r2.eco_label.unwrap().label,);
+    assert_eq!(
+        r1.eco_label.context("missing eco label")?.label,
+        r2.eco_label.context("missing eco label")?.label,
+    );
+    Ok(())
 }
 
 // ===========================================================================
@@ -432,18 +464,19 @@ fn eco_depends_only_on_bytes_not_file_count() {
 // ===========================================================================
 
 #[test]
-fn determinism_100_iterations() {
+fn determinism_100_iterations() -> anyhow::Result<()> {
     let d = derived_with_bytes(7_654_321);
     let reference = build_fun_report(&d);
     for _ in 0..100 {
         let r = build_fun_report(&d);
-        let e_ref = reference.eco_label.as_ref().unwrap();
-        let e = r.eco_label.unwrap();
+        let e_ref = reference.eco_label.as_ref().context("missing eco label")?;
+        let e = r.eco_label.context("missing eco label")?;
         assert_eq!(e.label, e_ref.label);
         assert_eq!(e.score, e_ref.score);
         assert_eq!(e.bytes, e_ref.bytes);
         assert_eq!(e.notes, e_ref.notes);
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -451,7 +484,7 @@ fn determinism_100_iterations() {
 // ===========================================================================
 
 #[test]
-fn scores_monotonically_decrease_across_all_bands() {
+fn scores_monotonically_decrease_across_all_bands() -> anyhow::Result<()> {
     let sizes = [
         0,
         100,
@@ -473,12 +506,12 @@ fn scores_monotonically_decrease_across_all_bands() {
     let scores: Vec<f64> = sizes
         .iter()
         .map(|&b| {
-            build_fun_report(&derived_with_bytes(b))
+            let eco = build_fun_report(&derived_with_bytes(b))
                 .eco_label
-                .unwrap()
-                .score
+                .context("missing eco label")?;
+            Ok(eco.score)
         })
-        .collect();
+        .collect::<anyhow::Result<_>>()?;
     for w in scores.windows(2) {
         assert!(
             w[0] >= w[1],
@@ -487,10 +520,11 @@ fn scores_monotonically_decrease_across_all_bands() {
             w[1]
         );
     }
+    Ok(())
 }
 
 #[test]
-fn labels_never_improve_as_size_grows() {
+fn labels_never_improve_as_size_grows() -> anyhow::Result<()> {
     let label_rank = |l: &str| -> u8 {
         match l {
             "A" => 5,
@@ -511,17 +545,16 @@ fn labels_never_improve_as_size_grows() {
     let ranks: Vec<u8> = sizes
         .iter()
         .map(|&b| {
-            label_rank(
-                &build_fun_report(&derived_with_bytes(b))
-                    .eco_label
-                    .unwrap()
-                    .label,
-            )
+            let eco = build_fun_report(&derived_with_bytes(b))
+                .eco_label
+                .context("missing eco label")?;
+            Ok(label_rank(&eco.label))
         })
-        .collect();
+        .collect::<anyhow::Result<_>>()?;
     for w in ranks.windows(2) {
         assert!(w[0] >= w[1], "labels should not improve as size grows");
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -529,7 +562,7 @@ fn labels_never_improve_as_size_grows() {
 // ===========================================================================
 
 #[test]
-fn score_is_one_of_five_known_values() {
+fn score_is_one_of_five_known_values() -> anyhow::Result<()> {
     let known = [95.0, 80.0, 65.0, 45.0, 30.0];
     for bytes in [
         0,
@@ -542,7 +575,7 @@ fn score_is_one_of_five_known_values() {
     ] {
         let eco = build_fun_report(&derived_with_bytes(bytes))
             .eco_label
-            .unwrap();
+            .context("missing eco label")?;
         assert!(
             known.contains(&eco.score),
             "unknown score {} for {} bytes",
@@ -550,6 +583,7 @@ fn score_is_one_of_five_known_values() {
             bytes,
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -557,7 +591,7 @@ fn score_is_one_of_five_known_values() {
 // ===========================================================================
 
 #[test]
-fn each_label_maps_to_exactly_one_score() {
+fn each_label_maps_to_exactly_one_score() -> anyhow::Result<()> {
     let cases: Vec<(usize, &str, f64)> = vec![
         (0, "A", 95.0),
         (2 * 1024 * 1024, "B", 80.0),
@@ -568,10 +602,11 @@ fn each_label_maps_to_exactly_one_score() {
     for (bytes, expected_label, expected_score) in cases {
         let eco = build_fun_report(&derived_with_bytes(bytes))
             .eco_label
-            .unwrap();
+            .context("missing eco label")?;
         assert_eq!(eco.label, expected_label);
         assert_eq!(eco.score, expected_score);
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -579,37 +614,40 @@ fn each_label_maps_to_exactly_one_score() {
 // ===========================================================================
 
 #[test]
-fn json_round_trip_preserves_all_fields() {
+fn json_round_trip_preserves_all_fields() -> anyhow::Result<()> {
     let report = build_fun_report(&derived_with_bytes(42_000_000));
-    let json = serde_json::to_string(&report).unwrap();
-    let rt: tokmd_analysis_types::FunReport = serde_json::from_str(&json).unwrap();
-    let orig = report.eco_label.unwrap();
-    let de = rt.eco_label.unwrap();
+    let json = serde_json::to_string(&report)?;
+    let rt: tokmd_analysis_types::FunReport = serde_json::from_str(&json)?;
+    let orig = report.eco_label.context("missing eco label")?;
+    let de = rt.eco_label.context("missing eco label")?;
     assert_eq!(orig.label, de.label);
     assert_eq!(orig.score, de.score);
     assert_eq!(orig.bytes, de.bytes);
     assert_eq!(orig.notes, de.notes);
+    Ok(())
 }
 
 #[test]
-fn json_contains_eco_label_key() {
+fn json_contains_eco_label_key() -> anyhow::Result<()> {
     let report = build_fun_report(&derived_with_bytes(1000));
-    let json = serde_json::to_string(&report).unwrap();
+    let json = serde_json::to_string(&report)?;
     assert!(json.contains("eco_label"));
+    Ok(())
 }
 
 #[test]
-fn json_contains_all_eco_fields() {
+fn json_contains_all_eco_fields() -> anyhow::Result<()> {
     let report = build_fun_report(&derived_with_bytes(5_000_000));
-    let json = serde_json::to_string_pretty(&report).unwrap();
+    let json = serde_json::to_string_pretty(&report)?;
     assert!(json.contains("\"score\""));
     assert!(json.contains("\"label\""));
     assert!(json.contains("\"bytes\""));
     assert!(json.contains("\"notes\""));
+    Ok(())
 }
 
 #[test]
-fn json_pretty_round_trip_for_every_grade() {
+fn json_pretty_round_trip_for_every_grade() -> anyhow::Result<()> {
     for bytes in [
         0,
         500_000,
@@ -619,14 +657,15 @@ fn json_pretty_round_trip_for_every_grade() {
         300 * 1024 * 1024,
     ] {
         let report = build_fun_report(&derived_with_bytes(bytes));
-        let json = serde_json::to_string_pretty(&report).unwrap();
-        let rt: tokmd_analysis_types::FunReport = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string_pretty(&report)?;
+        let rt: tokmd_analysis_types::FunReport = serde_json::from_str(&json)?;
         assert_eq!(
-            report.eco_label.unwrap().label,
-            rt.eco_label.unwrap().label,
+            report.eco_label.context("missing eco label")?.label,
+            rt.eco_label.context("missing eco label")?.label,
             "round-trip failed for {bytes} bytes"
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -634,27 +673,36 @@ fn json_pretty_round_trip_for_every_grade() {
 // ===========================================================================
 
 #[test]
-fn zero_code_zero_files_zero_bytes() {
+fn zero_code_zero_files_zero_bytes() -> anyhow::Result<()> {
     let d = derived_with(0, 0, 0, 0, 0);
-    let eco = build_fun_report(&d).eco_label.unwrap();
+    let eco = build_fun_report(&d)
+        .eco_label
+        .context("missing eco label")?;
     assert_eq!(eco.label, "A");
     assert_eq!(eco.bytes, 0);
+    Ok(())
 }
 
 #[test]
-fn many_files_zero_bytes_is_grade_a() {
+fn many_files_zero_bytes_is_grade_a() -> anyhow::Result<()> {
     let d = derived_with(0, 1000, 50000, 10000, 5000);
-    let eco = build_fun_report(&d).eco_label.unwrap();
+    let eco = build_fun_report(&d)
+        .eco_label
+        .context("missing eco label")?;
     assert_eq!(eco.label, "A");
     assert_eq!(eco.bytes, 0);
+    Ok(())
 }
 
 #[test]
-fn single_file_one_byte() {
+fn single_file_one_byte() -> anyhow::Result<()> {
     let d = derived_with(1, 1, 1, 0, 0);
-    let eco = build_fun_report(&d).eco_label.unwrap();
+    let eco = build_fun_report(&d)
+        .eco_label
+        .context("missing eco label")?;
     assert_eq!(eco.label, "A");
     assert_eq!(eco.bytes, 1);
+    Ok(())
 }
 
 // ===========================================================================
@@ -662,13 +710,13 @@ fn single_file_one_byte() {
 // ===========================================================================
 
 #[test]
-fn power_of_two_byte_sizes_produce_valid_labels() {
+fn power_of_two_byte_sizes_produce_valid_labels() -> anyhow::Result<()> {
     let known = ["A", "B", "C", "D", "E"];
     for exp in 0..=30 {
         let bytes = 1usize << exp;
         let eco = build_fun_report(&derived_with_bytes(bytes))
             .eco_label
-            .unwrap();
+            .context("missing eco label")?;
         assert!(
             known.contains(&eco.label.as_str()),
             "unknown label '{}' for 2^{} = {} bytes",
@@ -677,6 +725,7 @@ fn power_of_two_byte_sizes_produce_valid_labels() {
             bytes,
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -696,25 +745,25 @@ mod properties {
 
         #[test]
         fn bytes_field_equals_input(bytes in 0usize..=(2 * 1024 * 1024 * 1024)) {
-            let eco = build_fun_report(&derived_with_bytes(bytes)).eco_label.unwrap();
+            let eco = build_fun_report(&derived_with_bytes(bytes)).eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?;
             prop_assert_eq!(eco.bytes, bytes as u64);
         }
 
         #[test]
         fn label_in_known_set(bytes in 0usize..=(2 * 1024 * 1024 * 1024)) {
-            let eco = build_fun_report(&derived_with_bytes(bytes)).eco_label.unwrap();
+            let eco = build_fun_report(&derived_with_bytes(bytes)).eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?;
             prop_assert!(["A", "B", "C", "D", "E"].contains(&eco.label.as_str()));
         }
 
         #[test]
         fn score_in_0_to_100(bytes in 0usize..=(2 * 1024 * 1024 * 1024)) {
-            let eco = build_fun_report(&derived_with_bytes(bytes)).eco_label.unwrap();
+            let eco = build_fun_report(&derived_with_bytes(bytes)).eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?;
             prop_assert!(eco.score >= 0.0 && eco.score <= 100.0);
         }
 
         #[test]
         fn notes_format_valid(bytes in 0usize..=(2 * 1024 * 1024 * 1024)) {
-            let eco = build_fun_report(&derived_with_bytes(bytes)).eco_label.unwrap();
+            let eco = build_fun_report(&derived_with_bytes(bytes)).eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?;
             prop_assert!(eco.notes.starts_with("Size-based eco label ("));
             prop_assert!(eco.notes.ends_with(" MB)"));
         }
@@ -722,8 +771,8 @@ mod properties {
         #[test]
         fn deterministic(bytes in 0usize..=(2 * 1024 * 1024 * 1024)) {
             let d = derived_with_bytes(bytes);
-            let e1 = build_fun_report(&d).eco_label.unwrap();
-            let e2 = build_fun_report(&d).eco_label.unwrap();
+            let e1 = build_fun_report(&d).eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?;
+            let e2 = build_fun_report(&d).eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?;
             prop_assert_eq!(e1.label, e2.label);
             prop_assert_eq!(e1.score, e2.score);
             prop_assert_eq!(e1.bytes, e2.bytes);
@@ -736,14 +785,14 @@ mod properties {
             b in 0usize..=(1024 * 1024 * 1024),
         ) {
             let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
-            let s_lo = build_fun_report(&derived_with_bytes(lo)).eco_label.unwrap().score;
-            let s_hi = build_fun_report(&derived_with_bytes(hi)).eco_label.unwrap().score;
+            let s_lo = build_fun_report(&derived_with_bytes(lo)).eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?.score;
+            let s_hi = build_fun_report(&derived_with_bytes(hi)).eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?.score;
             prop_assert!(s_lo >= s_hi);
         }
 
         #[test]
         fn label_score_consistent(bytes in 0usize..=(2 * 1024 * 1024 * 1024)) {
-            let eco = build_fun_report(&derived_with_bytes(bytes)).eco_label.unwrap();
+            let eco = build_fun_report(&derived_with_bytes(bytes)).eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?;
             let expected_score = match eco.label.as_str() {
                 "A" => 95.0,
                 "B" => 80.0,
@@ -758,10 +807,10 @@ mod properties {
         #[test]
         fn json_round_trip(bytes in 0usize..=(512 * 1024 * 1024)) {
             let report = build_fun_report(&derived_with_bytes(bytes));
-            let json = serde_json::to_string(&report).unwrap();
-            let rt: tokmd_analysis_types::FunReport = serde_json::from_str(&json).unwrap();
-            let orig = report.eco_label.unwrap();
-            let de = rt.eco_label.unwrap();
+            let json = serde_json::to_string(&report)?;
+            let rt: tokmd_analysis_types::FunReport = serde_json::from_str(&json)?;
+            let orig = report.eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?;
+            let de = rt.eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?;
             prop_assert_eq!(orig.label, de.label);
             prop_assert_eq!(orig.score, de.score);
             prop_assert_eq!(orig.bytes, de.bytes);
@@ -775,8 +824,8 @@ mod properties {
         ) {
             let r1 = build_fun_report(&derived_with(bytes, 1, 1, 0, 0));
             let r2 = build_fun_report(&derived_with(bytes, files, code, 0, 0));
-            let e1 = r1.eco_label.unwrap();
-            let e2 = r2.eco_label.unwrap();
+            let e1 = r1.eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?;
+            let e2 = r2.eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?;
             prop_assert_eq!(e1.label, e2.label);
             prop_assert_eq!(e1.score, e2.score);
             prop_assert_eq!(e1.bytes, e2.bytes);

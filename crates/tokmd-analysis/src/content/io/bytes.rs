@@ -109,61 +109,65 @@ mod tests {
     }
 
     #[test]
-    fn hash_file_returns_correct_blake3_hash() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn hash_file_returns_correct_blake3_hash() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("hash_test.txt");
-        let mut f = File::create(&path).unwrap();
-        f.write_all(b"test content").unwrap();
+        let mut f = File::create(&path)?;
+        f.write_all(b"test content")?;
 
-        let hash = hash_file(&path, 1000).unwrap();
+        let hash = hash_file(&path, 1000)?;
 
         assert!(!hash.is_empty());
         assert_eq!(hash.len(), 64);
         let expected = hash_bytes(b"test content");
         assert_eq!(hash, expected);
+        Ok(())
     }
 
     #[test]
-    fn hash_file_deterministic() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn hash_file_deterministic() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("deterministic.txt");
-        let mut f = File::create(&path).unwrap();
-        f.write_all(b"same content every time").unwrap();
+        let mut f = File::create(&path)?;
+        f.write_all(b"same content every time")?;
 
-        let hash1 = hash_file(&path, 1000).unwrap();
-        let hash2 = hash_file(&path, 1000).unwrap();
+        let hash1 = hash_file(&path, 1000)?;
+        let hash2 = hash_file(&path, 1000)?;
         assert_eq!(hash1, hash2);
+        Ok(())
     }
 
     #[test]
-    fn hash_file_different_content_different_hash() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn hash_file_different_content_different_hash() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
 
         let path1 = tmp.path().join("file1.txt");
-        let mut f1 = File::create(&path1).unwrap();
-        f1.write_all(b"content A").unwrap();
+        let mut f1 = File::create(&path1)?;
+        f1.write_all(b"content A")?;
 
         let path2 = tmp.path().join("file2.txt");
-        let mut f2 = File::create(&path2).unwrap();
-        f2.write_all(b"content B").unwrap();
+        let mut f2 = File::create(&path2)?;
+        f2.write_all(b"content B")?;
 
-        let hash1 = hash_file(&path1, 1000).unwrap();
-        let hash2 = hash_file(&path2, 1000).unwrap();
+        let hash1 = hash_file(&path1, 1000)?;
+        let hash2 = hash_file(&path2, 1000)?;
         assert_ne!(hash1, hash2);
+        Ok(())
     }
 
     #[test]
-    fn hash_file_respects_max_bytes() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn hash_file_respects_max_bytes() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("long_file.txt");
-        let mut f = File::create(&path).unwrap();
-        f.write_all(b"abcdefghij").unwrap();
+        let mut f = File::create(&path)?;
+        f.write_all(b"abcdefghij")?;
 
-        let hash_limited = hash_file(&path, 5).unwrap();
+        let hash_limited = hash_file(&path, 5)?;
         let expected = hash_bytes(b"abcde");
         assert_eq!(hash_limited, expected);
 
-        let hash_full = hash_file(&path, 1000).unwrap();
+        let hash_full = hash_file(&path, 1000)?;
         assert_ne!(hash_limited, hash_full);
+        Ok(())
     }
 }

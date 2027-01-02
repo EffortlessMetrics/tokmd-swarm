@@ -3,6 +3,7 @@
 use crate::halstead::{
     FileTokenCounts, is_halstead_lang, operators_for_lang, round_f64, tokenize_for_halstead,
 };
+use anyhow::Context;
 
 // ───────────────────── is_halstead_lang ─────────────────────
 
@@ -358,7 +359,7 @@ fn main() {
 }
 
 #[test]
-fn deterministic_across_repeated_calls() {
+fn deterministic_across_repeated_calls() -> anyhow::Result<()> {
     let code = "const f = (a, b) => a + b;";
     let results: Vec<_> = (0..5)
         .map(|_| {
@@ -366,10 +367,11 @@ fn deterministic_across_repeated_calls() {
             (c.total_operators, c.total_operands)
         })
         .collect();
-    let first = results[0];
+    let first = *results.first().context("missing token counts")?;
     for r in &results {
         assert_eq!(*r, first);
     }
+    Ok(())
 }
 
 // ───────────────────── massive input ─────────────────────

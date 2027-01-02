@@ -1,5 +1,6 @@
 //! Comprehensive error handling and edge case tests for tokmd-cockpit.
 
+use anyhow::Context;
 use tokmd_cockpit::determinism::{hash_cargo_lock, hash_files_from_paths};
 use tokmd_cockpit::{
     FileStat, TrendDirection, compute_code_health, compute_composition, compute_metric_trend,
@@ -322,70 +323,77 @@ fn sparkline_constant_values() {
 // ── Determinism hash edge cases ──────────────────────────────────────
 
 #[test]
-fn hash_empty_file_list() {
-    let dir = tempfile::tempdir().unwrap();
-    let h = hash_files_from_paths(dir.path(), &[]).unwrap();
+fn hash_empty_file_list() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let h = hash_files_from_paths(dir.path(), &[])?;
     assert_eq!(h.len(), 64, "BLAKE3 hex digest is 64 chars");
+    Ok(())
 }
 
 #[test]
-fn hash_missing_file_skipped() {
-    let dir = tempfile::tempdir().unwrap();
+fn hash_missing_file_skipped() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     // File doesn't exist → skipped (NotFound)
-    let h = hash_files_from_paths(dir.path(), &["nonexistent.rs"]).unwrap();
+    let h = hash_files_from_paths(dir.path(), &["nonexistent.rs"])?;
     assert_eq!(h.len(), 64);
+    Ok(())
 }
 
 #[test]
-fn hash_cargo_lock_absent() {
-    let dir = tempfile::tempdir().unwrap();
-    let result = hash_cargo_lock(dir.path()).unwrap();
+fn hash_cargo_lock_absent() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let result = hash_cargo_lock(dir.path())?;
     assert!(result.is_none());
+    Ok(())
 }
 
 #[test]
-fn hash_cargo_lock_present() {
-    let dir = tempfile::tempdir().unwrap();
+fn hash_cargo_lock_present() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     std::fs::write(
         dir.path().join("Cargo.lock"),
         "[[package]]\nname = \"test\"\n",
-    )
-    .unwrap();
-    let result = hash_cargo_lock(dir.path()).unwrap();
+    )?;
+    let result = hash_cargo_lock(dir.path())?;
     assert!(result.is_some());
-    assert_eq!(result.unwrap().len(), 64);
+    assert_eq!(result.context("missing lockfile hash")?.len(), 64);
+    Ok(())
 }
 
 #[test]
-fn hash_deduplicates_paths() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.rs"), "fn main() {}").unwrap();
-    let h1 = hash_files_from_paths(dir.path(), &["a.rs"]).unwrap();
-    let h2 = hash_files_from_paths(dir.path(), &["a.rs", "a.rs"]).unwrap();
+fn hash_deduplicates_paths() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.rs"), "fn main() {}")?;
+    let h1 = hash_files_from_paths(dir.path(), &["a.rs"])?;
+    let h2 = hash_files_from_paths(dir.path(), &["a.rs", "a.rs"])?;
     assert_eq!(h1, h2, "duplicate paths should be deduplicated");
+    Ok(())
 }
 
 #[test]
-fn hash_excludes_tokmd_directory() {
-    let dir = tempfile::tempdir().unwrap();
+fn hash_excludes_tokmd_directory() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     // .tokmd/ paths should be auto-excluded
-    let h = hash_files_from_paths(dir.path(), &[".tokmd/baseline.json"]).unwrap();
-    let h_empty = hash_files_from_paths(dir.path(), &[]).unwrap();
+    let h = hash_files_from_paths(dir.path(), &[".tokmd/baseline.json"])?;
+    let h_empty = hash_files_from_paths(dir.path(), &[])?;
     assert_eq!(h, h_empty, ".tokmd/ files should be excluded from hash");
+    Ok(())
 }
 
 #[test]
-fn hash_excludes_target_directory() {
-    let dir = tempfile::tempdir().unwrap();
-    let h = hash_files_from_paths(dir.path(), &["target/debug/build"]).unwrap();
-    let h_empty = hash_files_from_paths(dir.path(), &[]).unwrap();
+fn hash_excludes_target_directory() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let h = hash_files_from_paths(dir.path(), &["target/debug/build"])?;
+    let h_empty = hash_files_from_paths(dir.path(), &[])?;
     assert_eq!(h, h_empty, "target/ files should be excluded from hash");
+    Ok(())
 }
 
 #[test]
-fn hash_excludes_git_directory() {
-    let dir = tempfile::tempdir().unwrap();
-    let h = hash_files_from_paths(dir.path(), &[".git/HEAD"]).unwrap();
-    let h_empty = hash_files_from_paths(dir.path(), &[]).unwrap();
+fn hash_excludes_git_directory() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let h = hash_files_from_paths(dir.path(), &[".git/HEAD"])?;
+    let h_empty = hash_files_from_paths(dir.path(), &[])?;
     assert_eq!(h, h_empty, ".git/ files should be excluded from hash");
+    Ok(())
 }

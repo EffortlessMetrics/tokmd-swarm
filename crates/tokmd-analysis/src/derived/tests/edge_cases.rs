@@ -5,6 +5,7 @@
 //! output determinism.
 
 use crate::derived::derive_report;
+use anyhow::Context;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
@@ -93,7 +94,8 @@ mod max_file {
     }
 
     #[test]
-    fn given_multi_lang_files_when_derived_then_max_file_has_by_lang_entries() {
+    fn given_multi_lang_files_when_derived_then_max_file_has_by_lang_entries() -> anyhow::Result<()>
+    {
         let rows = vec![
             make_row("lib.rs", "src", "Rust", 200, 0, 0, 8000, 1600),
             make_row("app.py", "src", "Python", 300, 0, 0, 12000, 2400),
@@ -105,12 +107,14 @@ mod max_file {
             .by_lang
             .iter()
             .find(|e| e.key == "Rust")
-            .unwrap();
+            .context("missing largest file by language")?;
         assert_eq!(rust_entry.file.path, "lib.rs");
+        Ok(())
     }
 
     #[test]
-    fn given_multi_module_files_when_derived_then_max_file_has_by_module_entries() {
+    fn given_multi_module_files_when_derived_then_max_file_has_by_module_entries()
+    -> anyhow::Result<()> {
         let rows = vec![
             make_row("src/a.rs", "src", "Rust", 100, 0, 0, 4000, 800),
             make_row("lib/b.rs", "lib", "Rust", 300, 0, 0, 12000, 2400),
@@ -122,8 +126,9 @@ mod max_file {
             .by_module
             .iter()
             .find(|e| e.key == "lib")
-            .unwrap();
+            .context("missing largest file by module")?;
         assert_eq!(lib_entry.file.path, "lib/b.rs");
+        Ok(())
     }
 
     #[test]
@@ -142,17 +147,23 @@ mod lang_purity_tiebreak {
     use super::*;
 
     #[test]
-    fn given_equal_lang_lines_when_derived_then_dominant_is_alphabetically_first() {
+    fn given_equal_lang_lines_when_derived_then_dominant_is_alphabetically_first()
+    -> anyhow::Result<()> {
         let rows = vec![
             make_row("a.rs", "src", "Rust", 100, 0, 0, 4000, 800),
             make_row("a.py", "src", "Python", 100, 0, 0, 4000, 800),
         ];
         let report = derive_report(&export(rows), None);
-        let purity = &report.lang_purity.rows[0];
+        let purity = report
+            .lang_purity
+            .rows
+            .first()
+            .context("missing purity row")?;
         // Equal lines → alphabetically first lang wins
         assert_eq!(purity.dominant_lang, "Python");
         assert_eq!(purity.dominant_pct, 0.5);
         assert_eq!(purity.lang_count, 2);
+        Ok(())
     }
 }
 
@@ -162,7 +173,7 @@ mod determinism {
     use super::*;
 
     #[test]
-    fn given_same_input_when_derived_twice_then_output_is_identical() {
+    fn given_same_input_when_derived_twice_then_output_is_identical() -> anyhow::Result<()> {
         let rows = vec![
             make_row("src/lib.rs", "src", "Rust", 200, 50, 20, 10000, 2000),
             make_row("src/app.ts", "src", "TypeScript", 150, 30, 10, 7000, 1500),
@@ -177,9 +188,16 @@ mod determinism {
         assert_eq!(r1.distribution.gini, r2.distribution.gini);
         assert_eq!(r1.polyglot.entropy, r2.polyglot.entropy);
         assert_eq!(
-            r1.cocomo.as_ref().unwrap().effort_pm,
-            r2.cocomo.as_ref().unwrap().effort_pm
+            r1.cocomo
+                .as_ref()
+                .context("missing COCOMO estimate")?
+                .effort_pm,
+            r2.cocomo
+                .as_ref()
+                .context("missing COCOMO estimate")?
+                .effort_pm
         );
+        Ok(())
     }
 
     #[test]
@@ -203,16 +221,17 @@ mod cocomo_edges {
     use super::*;
 
     #[test]
-    fn given_very_small_code_when_derived_then_cocomo_kloc_is_fractional() {
+    fn given_very_small_code_when_derived_then_cocomo_kloc_is_fractional() -> anyhow::Result<()> {
         let rows = vec![make_row("tiny.rs", "src", "Rust", 50, 0, 0, 2000, 400)];
         let report = derive_report(&export(rows), None);
-        let cocomo = report.cocomo.as_ref().unwrap();
+        let cocomo = report.cocomo.as_ref().context("missing COCOMO estimate")?;
         assert_eq!(cocomo.kloc, 0.05);
         assert!(cocomo.effort_pm > 0.0);
+        Ok(())
     }
 
     #[test]
-    fn given_large_codebase_when_derived_then_cocomo_scales_superlinearly() {
+    fn given_large_codebase_when_derived_then_cocomo_scales_superlinearly() -> anyhow::Result<()> {
         let small = vec![make_row("s.rs", "src", "Rust", 1000, 0, 0, 40000, 8000)];
         let big = vec![make_row(
             "b.rs", "src", "Rust", 100_000, 0, 0, 4_000_000, 800_000,
@@ -220,13 +239,22 @@ mod cocomo_edges {
         let r_small = derive_report(&export(small), None);
         let r_big = derive_report(&export(big), None);
 
-        let small_effort = r_small.cocomo.as_ref().unwrap().effort_pm;
-        let big_effort = r_big.cocomo.as_ref().unwrap().effort_pm;
+        let small_effort = r_small
+            .cocomo
+            .as_ref()
+            .context("missing COCOMO estimate")?
+            .effort_pm;
+        let big_effort = r_big
+            .cocomo
+            .as_ref()
+            .context("missing COCOMO estimate")?
+            .effort_pm;
 
         // With b=1.05, effort scales superlinearly: 100x code should give >100x effort
         assert!(
             big_effort / small_effort > 100.0,
             "effort should scale superlinearly: small={small_effort}, big={big_effort}"
         );
+        Ok(())
     }
 }

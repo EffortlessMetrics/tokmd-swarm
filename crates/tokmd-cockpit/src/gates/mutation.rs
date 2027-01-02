@@ -287,64 +287,66 @@ mod tests {
         }
     }
 
-    fn write_mutant_cache(repo_root: &Path, head_commit: &str, body: &str) {
+    fn write_mutant_cache(repo_root: &Path, head_commit: &str, body: &str) -> std::io::Result<()> {
         let cache_dir = repo_root.join(".tokmd/cache/mutants");
-        std::fs::create_dir_all(&cache_dir).unwrap();
-        std::fs::write(cache_dir.join(cache_file_name_for_head(head_commit)), body).unwrap();
+        std::fs::create_dir_all(&cache_dir)?;
+        std::fs::write(cache_dir.join(cache_file_name_for_head(head_commit)), body)
     }
 
     #[test]
-    fn cache_hits_for_matching_commit_and_full_scope() {
-        let dir = tempfile::tempdir().unwrap();
+    fn cache_hits_for_matching_commit_and_full_scope() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let head = "abc123";
         let gate = cached_mutation_gate(vec!["src/lib.rs".into()], Some(head));
-        write_mutant_cache(dir.path(), head, &serde_json::to_string(&gate).unwrap());
+        write_mutant_cache(dir.path(), head, &serde_json::to_string(&gate)?)?;
 
-        let loaded = try_load_cached(dir.path(), head, &["src/lib.rs".into()])
-            .unwrap()
-            .expect("matching cache should load");
+        let loaded = try_load_cached(dir.path(), head, &["src/lib.rs".into()])?
+            .context("matching cache should load")?;
 
         assert_eq!(loaded.meta.source, EvidenceSource::Cached);
         assert_eq!(loaded.killed, 1);
+        Ok(())
     }
 
     #[test]
-    fn cache_misses_for_partial_scope() {
-        let dir = tempfile::tempdir().unwrap();
+    fn cache_misses_for_partial_scope() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let head = "abc123";
         let gate = cached_mutation_gate(vec!["src/lib.rs".into()], Some(head));
-        write_mutant_cache(dir.path(), head, &serde_json::to_string(&gate).unwrap());
+        write_mutant_cache(dir.path(), head, &serde_json::to_string(&gate)?)?;
 
         let loaded = try_load_cached(
             dir.path(),
             head,
             &["src/lib.rs".into(), "src/new.rs".into()],
-        )
-        .unwrap();
+        )?;
 
         assert!(loaded.is_none());
+        Ok(())
     }
 
     #[test]
-    fn cache_misses_for_mismatched_evidence_commit() {
-        let dir = tempfile::tempdir().unwrap();
+    fn cache_misses_for_mismatched_evidence_commit() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let head = "abc123";
         let gate = cached_mutation_gate(vec!["src/lib.rs".into()], Some("def456"));
-        write_mutant_cache(dir.path(), head, &serde_json::to_string(&gate).unwrap());
+        write_mutant_cache(dir.path(), head, &serde_json::to_string(&gate)?)?;
 
-        let loaded = try_load_cached(dir.path(), head, &["src/lib.rs".into()]).unwrap();
+        let loaded = try_load_cached(dir.path(), head, &["src/lib.rs".into()])?;
 
         assert!(loaded.is_none());
+        Ok(())
     }
 
     #[test]
-    fn cache_misses_for_invalid_json() {
-        let dir = tempfile::tempdir().unwrap();
+    fn cache_misses_for_invalid_json() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let head = "abc123";
-        write_mutant_cache(dir.path(), head, "{");
+        write_mutant_cache(dir.path(), head, "{")?;
 
-        let loaded = try_load_cached(dir.path(), head, &["src/lib.rs".into()]).unwrap();
+        let loaded = try_load_cached(dir.path(), head, &["src/lib.rs".into()])?;
 
         assert!(loaded.is_none());
+        Ok(())
     }
 }

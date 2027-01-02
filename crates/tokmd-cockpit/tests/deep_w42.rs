@@ -13,6 +13,7 @@
 //! - Determinism: same input → same output
 //! - Schema version compliance
 
+use anyhow::Context;
 use tokmd_cockpit::*;
 
 // =========================================================================
@@ -547,14 +548,15 @@ fn review_plan_deterministic() {
 // =========================================================================
 
 #[test]
-fn cockpit_receipt_json_roundtrip() {
+fn cockpit_receipt_json_roundtrip() -> anyhow::Result<()> {
     let receipt = make_receipt_with_complexity(5.0);
-    let json = serde_json::to_string(&receipt).unwrap();
-    let parsed: CockpitReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let parsed: CockpitReceipt = serde_json::from_str(&json)?;
     assert_eq!(parsed.schema_version, COCKPIT_SCHEMA_VERSION);
     assert_eq!(parsed.mode, "cockpit");
     assert_eq!(parsed.base_ref, "main");
     assert_eq!(parsed.head_ref, "feature");
+    Ok(())
 }
 
 // =========================================================================
@@ -562,7 +564,7 @@ fn cockpit_receipt_json_roundtrip() {
 // =========================================================================
 
 #[test]
-fn gate_status_json_serde() {
+fn gate_status_json_serde() -> anyhow::Result<()> {
     for (status, expected) in [
         (GateStatus::Pass, "\"pass\""),
         (GateStatus::Warn, "\"warn\""),
@@ -570,11 +572,12 @@ fn gate_status_json_serde() {
         (GateStatus::Skipped, "\"skipped\""),
         (GateStatus::Pending, "\"pending\""),
     ] {
-        let json = serde_json::to_string(&status).unwrap();
+        let json = serde_json::to_string(&status)?;
         assert_eq!(json, expected);
-        let parsed: GateStatus = serde_json::from_str(&json).unwrap();
+        let parsed: GateStatus = serde_json::from_str(&json)?;
         assert_eq!(parsed, status);
     }
+    Ok(())
 }
 
 // =========================================================================
@@ -593,12 +596,13 @@ fn file_stat_as_ref_str() {
 // =========================================================================
 
 #[test]
-fn now_iso8601_valid_format() {
+fn now_iso8601_valid_format() -> anyhow::Result<()> {
     let ts = now_iso8601();
     assert!(ts.ends_with('Z'));
     assert!(ts.contains('T'));
     assert_eq!(ts.len(), 20);
     // Verify parseable year
-    let year: u32 = ts[..4].parse().unwrap();
+    let year: u32 = ts.get(..4).context("missing four-digit year")?.parse()?;
     assert!(year >= 2024);
+    Ok(())
 }

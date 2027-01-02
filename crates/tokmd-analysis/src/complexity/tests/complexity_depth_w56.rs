@@ -1,6 +1,7 @@
 //! Depth tests for complexity analysis (W56).
 
 use crate::complexity::generate_complexity_histogram;
+use anyhow::Context;
 use tokmd_analysis_types::{ComplexityRisk, FileComplexity};
 
 // ───────────────────── helpers ─────────────────────
@@ -190,7 +191,7 @@ fn file_complexity_without_cognitive() {
 // ───────────────────── serialization round-trip ─────────────────────
 
 #[test]
-fn file_complexity_json_round_trip() {
+fn file_complexity_json_round_trip() -> anyhow::Result<()> {
     let fc = FileComplexity {
         path: "src/main.rs".to_string(),
         module: "src".to_string(),
@@ -202,25 +203,27 @@ fn file_complexity_json_round_trip() {
         risk_level: ComplexityRisk::Low,
         functions: None,
     };
-    let json = serde_json::to_string(&fc).unwrap();
-    let parsed: FileComplexity = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&fc)?;
+    let parsed: FileComplexity = serde_json::from_str(&json)?;
     assert_eq!(parsed.path, "src/main.rs");
     assert_eq!(parsed.cyclomatic_complexity, 8);
     assert_eq!(parsed.cognitive_complexity, Some(12));
     assert_eq!(parsed.risk_level, ComplexityRisk::Low);
+    Ok(())
 }
 
 #[test]
-fn histogram_json_round_trip() {
+fn histogram_json_round_trip() -> anyhow::Result<()> {
     let files = vec![
         make_fc("a.rs", 3, ComplexityRisk::Low),
         make_fc("b.rs", 25, ComplexityRisk::High),
     ];
     let h = generate_complexity_histogram(&files, 5);
-    let json = serde_json::to_string(&h).unwrap();
-    let parsed: tokmd_analysis_types::ComplexityHistogram = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&h)?;
+    let parsed: tokmd_analysis_types::ComplexityHistogram = serde_json::from_str(&json)?;
     assert_eq!(parsed.total, h.total);
     assert_eq!(parsed.counts, h.counts);
+    Ok(())
 }
 
 // ───────────────────── histogram with custom bucket size ─────────────────────
@@ -254,7 +257,7 @@ fn histogram_large_file_set() {
 // ───────────────────── deeply nested code scenario ─────────────────────
 
 #[test]
-fn high_complexity_file_data() {
+fn high_complexity_file_data() -> anyhow::Result<()> {
     let fc = FileComplexity {
         path: "src/parser.rs".to_string(),
         module: "src".to_string(),
@@ -268,7 +271,8 @@ fn high_complexity_file_data() {
     };
     assert_eq!(fc.risk_level, ComplexityRisk::Critical);
     assert!(fc.cyclomatic_complexity > 50);
-    assert!(fc.max_nesting.unwrap() > 8);
+    assert!(fc.max_nesting.context("missing nesting depth")? > 8);
+    Ok(())
 }
 
 // ───────────────────── linear code scenario ─────────────────────

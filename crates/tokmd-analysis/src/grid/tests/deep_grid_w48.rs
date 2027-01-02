@@ -9,6 +9,7 @@
 use crate::grid::{
     DisabledFeature, PRESET_GRID, PRESET_KINDS, PresetKind, preset_plan_for, preset_plan_for_name,
 };
+use anyhow::Context;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 1. Preset/feature matrix metadata
@@ -66,21 +67,23 @@ fn preset_plan_for_name_returns_none_for_unknown() {
 }
 
 #[test]
-fn preset_plan_for_name_matches_kind_lookup() {
+fn preset_plan_for_name_matches_kind_lookup() -> anyhow::Result<()> {
     for kind in PresetKind::all() {
-        let by_name = preset_plan_for_name(kind.as_str()).unwrap();
+        let by_name = preset_plan_for_name(kind.as_str()).context("missing preset plan")?;
         let by_kind = preset_plan_for(*kind);
         assert_eq!(by_name, by_kind, "Mismatch for {:?}", kind);
     }
+    Ok(())
 }
 
 #[test]
-fn preset_kind_from_str_roundtrip() {
+fn preset_kind_from_str_roundtrip() -> anyhow::Result<()> {
     for kind in PresetKind::all() {
         let s = kind.as_str();
-        let parsed = PresetKind::from_str(s).unwrap();
+        let parsed = PresetKind::from_str(s).context("invalid preset name")?;
         assert_eq!(parsed, *kind);
     }
+    Ok(())
 }
 
 #[test]

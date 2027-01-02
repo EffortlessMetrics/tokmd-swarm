@@ -12,6 +12,7 @@
 use crate::grid::{
     DisabledFeature, PRESET_GRID, PRESET_KINDS, PresetKind, preset_plan_for, preset_plan_for_name,
 };
+use anyhow::Context;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 1. All presets represented in grid
@@ -94,12 +95,13 @@ fn as_str_non_empty() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn preset_plan_for_name_matches_direct_lookup() {
+fn preset_plan_for_name_matches_direct_lookup() -> anyhow::Result<()> {
     for kind in PresetKind::all() {
-        let by_name = preset_plan_for_name(kind.as_str()).unwrap();
+        let by_name = preset_plan_for_name(kind.as_str()).context("missing preset plan")?;
         let direct = preset_plan_for(*kind);
         assert_eq!(by_name, direct, "Plans differ for {:?}", kind);
     }
+    Ok(())
 }
 
 #[test]

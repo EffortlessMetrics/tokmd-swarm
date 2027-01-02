@@ -4,6 +4,7 @@
 //! histogram invariants, edge cases (empty files, comment-only files),
 //! and property-based verification.
 
+use anyhow::Context;
 use std::fs;
 use std::path::PathBuf;
 
@@ -39,23 +40,26 @@ fn make_export(rows: Vec<FileRow>) -> ExportData {
     }
 }
 
-fn write_temp_files(files: &[(&str, &str)]) -> (tempfile::TempDir, Vec<PathBuf>) {
-    let dir = tempfile::tempdir().expect("create tempdir");
+fn write_temp_files(files: &[(&str, &str)]) -> anyhow::Result<(tempfile::TempDir, Vec<PathBuf>)> {
+    let dir = tempfile::tempdir().context("create tempdir")?;
     let mut paths = Vec::new();
     for (rel, content) in files {
         let full = dir.path().join(rel);
         if let Some(parent) = full.parent() {
-            fs::create_dir_all(parent).unwrap();
+            fs::create_dir_all(parent)?;
         }
-        fs::write(&full, content).unwrap();
+        fs::write(&full, content)?;
         paths.push(PathBuf::from(rel));
     }
-    (dir, paths)
+    Ok((dir, paths))
 }
 
-fn analyze(files: &[(&str, &str, &str)], detail: bool) -> tokmd_analysis_types::ComplexityReport {
+fn analyze(
+    files: &[(&str, &str, &str)],
+    detail: bool,
+) -> anyhow::Result<tokmd_analysis_types::ComplexityReport> {
     let file_entries: Vec<(&str, &str)> = files.iter().map(|(p, _, c)| (*p, *c)).collect();
-    let (dir, paths) = write_temp_files(&file_entries);
+    let (dir, paths) = write_temp_files(&file_entries)?;
     let rows: Vec<FileRow> = files
         .iter()
         .map(|(p, lang, c)| make_row(p, lang, c.lines().count()))
@@ -68,7 +72,6 @@ fn analyze(files: &[(&str, &str, &str)], detail: bool) -> tokmd_analysis_types::
         &AnalysisLimits::default(),
         detail,
     )
-    .unwrap()
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -79,24 +82,26 @@ mod cyclomatic_known {
     use super::*;
 
     #[test]
-    fn linear_function_base_complexity() {
+    fn linear_function_base_complexity() -> anyhow::Result<()> {
         let code = "fn main() {\n    let x = 1;\n    let y = 2;\n    println!(\"{}\", x + y);\n}\n";
-        let r = analyze(&[("main.rs", "Rust", code)], false);
+        let r = analyze(&[("main.rs", "Rust", code)], false)?;
         assert_eq!(r.files.len(), 1);
         // Base cyclomatic = 1 (no branches)
         assert_eq!(r.files[0].cyclomatic_complexity, 1);
+        Ok(())
     }
 
     #[test]
-    fn single_if_adds_one() {
+    fn single_if_adds_one() -> anyhow::Result<()> {
         let code = "fn check(x: i32) {\n    if x > 0 {\n        println!(\"pos\");\n    }\n}\n";
-        let r = analyze(&[("check.rs", "Rust", code)], false);
+        let r = analyze(&[("check.rs", "Rust", code)], false)?;
         // Base 1 + 1 if = 2
         assert_eq!(r.files[0].cyclomatic_complexity, 2);
+        Ok(())
     }
 
     #[test]
-    fn multiple_branches() {
+    fn multiple_branches() -> anyhow::Result<()> {
         let code = r#"fn classify(x: i32) {
     if x > 0 {
         if x > 100 {
@@ -107,13 +112,14 @@ mod cyclomatic_known {
     }
 }
 "#;
-        let r = analyze(&[("classify.rs", "Rust", code)], false);
+        let r = analyze(&[("classify.rs", "Rust", code)], false)?;
         // Base 1 + 2 ifs = 3
         assert_eq!(r.files[0].cyclomatic_complexity, 3);
+        Ok(())
     }
 
     #[test]
-    fn match_expression() {
+    fn match_expression() -> anyhow::Result<()> {
         let code = r#"fn describe(x: i32) {
     match x {
         0 => println!("zero"),
@@ -122,13 +128,14 @@ mod cyclomatic_known {
     }
 }
 "#;
-        let r = analyze(&[("describe.rs", "Rust", code)], false);
+        let r = analyze(&[("describe.rs", "Rust", code)], false)?;
         // function-scoped total: base 1 + match + 3 arms = 5
         assert_eq!(r.files[0].cyclomatic_complexity, 5);
+        Ok(())
     }
 
     #[test]
-    fn loop_and_condition() {
+    fn loop_and_condition() -> anyhow::Result<()> {
         let code = r#"fn process(items: &[i32]) {
     for item in items {
         if *item > 0 {
@@ -137,17 +144,19 @@ mod cyclomatic_known {
     }
 }
 "#;
-        let r = analyze(&[("proc.rs", "Rust", code)], false);
+        let r = analyze(&[("proc.rs", "Rust", code)], false)?;
         // Base 1 + 1 for + 1 if = 3
         assert_eq!(r.files[0].cyclomatic_complexity, 3);
+        Ok(())
     }
 
     #[test]
-    fn python_complexity() {
+    fn python_complexity() -> anyhow::Result<()> {
         let code = "def f(x):\n    if x > 0:\n        return x\n    elif x == 0:\n        return 0\n    else:\n        return -x\n";
-        let r = analyze(&[("f.py", "Python", code)], false);
+        let r = analyze(&[("f.py", "Python", code)], false)?;
         // function-scoped total: base 1 + if + elif + else = 3
         assert_eq!(r.files[0].cyclomatic_complexity, 3);
+        Ok(())
     }
 }
 
@@ -159,7 +168,7 @@ mod cognitive {
     use super::*;
 
     #[test]
-    fn function_details_extracted_for_rust() {
+    fn function_details_extracted_for_rust() -> anyhow::Result<()> {
         let code = r#"fn alpha() {
     let x = 1;
 }
@@ -168,14 +177,21 @@ fn beta(a: i32) -> i32 {
     if a > 0 { a } else { -a }
 }
 "#;
-        let r = analyze(&[("funcs.rs", "Rust", code)], true);
+        let r = analyze(&[("funcs.rs", "Rust", code)], true)?;
         assert_eq!(r.total_functions, 2);
-        let funcs = r.files[0].functions.as_ref().unwrap();
+        let funcs = r
+            .files
+            .first()
+            .context("missing file")?
+            .functions
+            .as_ref()
+            .context("missing function detail")?;
         assert_eq!(funcs.len(), 2);
+        Ok(())
     }
 
     #[test]
-    fn cognitive_complexity_non_negative_for_nested_code() {
+    fn cognitive_complexity_non_negative_for_nested_code() -> anyhow::Result<()> {
         let code = r#"fn nested(x: i32) {
     if x > 0 {
         for i in 0..x {
@@ -188,10 +204,15 @@ fn beta(a: i32) -> i32 {
     }
 }
 "#;
-        let r = analyze(&[("nested.rs", "Rust", code)], false);
-        if let Some(cog) = r.files[0].cognitive_complexity {
-            assert!(cog > 0, "nested code should have cognitive complexity > 0");
-        }
+        let r = analyze(&[("nested.rs", "Rust", code)], false)?;
+        let cog = r
+            .files
+            .first()
+            .context("missing file")?
+            .cognitive_complexity
+            .context("missing cognitive complexity")?;
+        assert!(cog > 0, "nested code should have cognitive complexity > 0");
+        Ok(())
     }
 }
 
@@ -203,26 +224,28 @@ mod edge_cases {
     use super::*;
 
     #[test]
-    fn empty_file() {
-        let r = analyze(&[("empty.rs", "Rust", "")], false);
+    fn empty_file() -> anyhow::Result<()> {
+        let r = analyze(&[("empty.rs", "Rust", "")], false)?;
         assert_eq!(r.files.len(), 1);
         assert_eq!(r.files[0].function_count, 0);
         assert_eq!(r.files[0].cyclomatic_complexity, 0);
+        Ok(())
     }
 
     #[test]
-    fn comment_only_file() {
+    fn comment_only_file() -> anyhow::Result<()> {
         let code = "// This is a comment\n// Another comment\n// Third line\n";
-        let r = analyze(&[("comments.rs", "Rust", code)], false);
+        let r = analyze(&[("comments.rs", "Rust", code)], false)?;
         assert_eq!(r.files[0].function_count, 0);
         assert_eq!(r.files[0].cyclomatic_complexity, 0);
+        Ok(())
     }
 
     #[test]
-    fn unsupported_language_skipped() {
+    fn unsupported_language_skipped() -> anyhow::Result<()> {
         let code = "some content\n";
         let file_entries = vec![("readme.md", code)];
-        let (dir, paths) = write_temp_files(&file_entries);
+        let (dir, paths) = write_temp_files(&file_entries)?;
         let rows = vec![make_row("readme.md", "Markdown", 1)];
         let export = make_export(rows);
         let r = build_complexity_report(
@@ -231,24 +254,24 @@ mod edge_cases {
             &export,
             &AnalysisLimits::default(),
             false,
-        )
-        .unwrap();
+        )?;
         assert!(r.files.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn no_files_produces_zero_aggregates() {
+    fn no_files_produces_zero_aggregates() -> anyhow::Result<()> {
         let r = build_complexity_report(
             std::path::Path::new("."),
             &[],
             &make_export(vec![]),
             &AnalysisLimits::default(),
             false,
-        )
-        .unwrap();
+        )?;
         assert_eq!(r.total_functions, 0);
         assert_eq!(r.avg_cyclomatic, 0.0);
         assert_eq!(r.max_cyclomatic, 0);
+        Ok(())
     }
 }
 

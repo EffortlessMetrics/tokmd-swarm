@@ -7,12 +7,20 @@ use std::path::Path;
 use proptest::prelude::*;
 
 use super::super::{build_git_report, build_predictive_churn_report};
-use tokmd_analysis_types::TrendClass;
+use tokmd_analysis_types::{GitReport, TrendClass};
 use tokmd_git::GitCommit;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 const DAY: i64 = 86_400;
 const WEEK: i64 = 7 * DAY;
+
+fn git_report_for_case(
+    export: &ExportData,
+    commits: &[GitCommit],
+) -> Result<GitReport, TestCaseError> {
+    build_git_report(Path::new("."), export, commits)
+        .map_err(|e| TestCaseError::fail(e.to_string()))
+}
 
 // ---------------------------------------------------------------------------
 // Strategies
@@ -63,20 +71,14 @@ fn arb_commit(paths: Vec<String>) -> impl Strategy<Value = GitCommit> {
             Just("docs: update".to_string()),
             Just("chore: maintenance".to_string()),
         ],
-        proptest::collection::vec(0..n, 1..=n.clamp(1, 4)), // file indices
+        proptest::collection::vec(proptest::sample::select(paths), 1..=n.clamp(1, 4)),
     )
-        .prop_map(move |(ts_weeks, author, subject, indices)| {
-            let files: Vec<String> = indices
-                .into_iter()
-                .map(|i| paths[i % paths.len()].clone())
-                .collect();
-            GitCommit {
-                timestamp: ts_weeks * WEEK,
-                author,
-                hash: None,
-                subject,
-                files,
-            }
+        .prop_map(|(ts_weeks, author, subject, files)| GitCommit {
+            timestamp: ts_weeks * WEEK,
+            author,
+            hash: None,
+            subject,
+            files,
         })
 }
 
@@ -95,7 +97,7 @@ proptest! {
     fn prop_commits_scanned_equals_input(
         (export, commits) in arb_scenario()
     ) {
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
+        let report = git_report_for_case(&export, &commits)?;
         prop_assert_eq!(report.commits_scanned, commits.len());
     }
 }
@@ -109,7 +111,7 @@ proptest! {
         (export, commits) in arb_scenario()
     ) {
         let parent_count = export.rows.iter().filter(|r| r.kind == FileKind::Parent).count();
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
+        let report = git_report_for_case(&export, &commits)?;
         prop_assert!(
             report.files_seen <= parent_count,
             "files_seen {} > parent rows {}", report.files_seen, parent_count,
@@ -125,7 +127,7 @@ proptest! {
     fn prop_hotspot_score_invariant(
         (export, commits) in arb_scenario()
     ) {
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
+        let report = git_report_for_case(&export, &commits)?;
         for h in &report.hotspots {
             prop_assert_eq!(
                 h.score, h.lines * h.commits,
@@ -143,7 +145,7 @@ proptest! {
     fn prop_hotspots_sorted_desc(
         (export, commits) in arb_scenario()
     ) {
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
+        let report = git_report_for_case(&export, &commits)?;
         for window in report.hotspots.windows(2) {
             prop_assert!(
                 window[0].score >= window[1].score,
@@ -161,7 +163,7 @@ proptest! {
     fn prop_bus_factor_sorted(
         (export, commits) in arb_scenario()
     ) {
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
+        let report = git_report_for_case(&export, &commits)?;
         for window in report.bus_factor.windows(2) {
             let ok = window[0].authors < window[1].authors
                 || (window[0].authors == window[1].authors && window[0].module <= window[1].module);
@@ -178,7 +180,7 @@ proptest! {
     fn prop_bus_factor_authors_positive(
         (export, commits) in arb_scenario()
     ) {
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
+        let report = git_report_for_case(&export, &commits)?;
         for bf in &report.bus_factor {
             prop_assert!(bf.authors >= 1, "bus factor for {} has 0 authors", bf.module);
         }
@@ -193,7 +195,7 @@ proptest! {
     fn prop_freshness_stale_pct_bounded(
         (export, commits) in arb_scenario()
     ) {
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
+        let report = git_report_for_case(&export, &commits)?;
         prop_assert!(report.freshness.stale_pct >= 0.0);
         prop_assert!(report.freshness.stale_pct <= 1.0);
     }
@@ -207,7 +209,7 @@ proptest! {
     fn prop_freshness_stale_le_total(
         (export, commits) in arb_scenario()
     ) {
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
+        let report = git_report_for_case(&export, &commits)?;
         prop_assert!(
             report.freshness.stale_files <= report.freshness.total_files,
             "stale {} > total {}", report.freshness.stale_files, report.freshness.total_files,
@@ -223,7 +225,7 @@ proptest! {
     fn prop_freshness_module_nonnegative(
         (export, commits) in arb_scenario()
     ) {
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
+        let report = git_report_for_case(&export, &commits)?;
         for m in &report.freshness.by_module {
             prop_assert!(m.avg_days >= 0.0, "avg_days negative for {}", m.module);
             prop_assert!(m.p90_days >= 0.0, "p90_days negative for {}", m.module);
@@ -240,7 +242,7 @@ proptest! {
     fn prop_coupling_jaccard_bounded(
         (export, commits) in arb_scenario()
     ) {
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
+        let report = git_report_for_case(&export, &commits)?;
         for c in &report.coupling {
             if let Some(j) = c.jaccard {
                 prop_assert!(j > 0.0 && j <= 1.0, "jaccard out of range: {}", j);
@@ -257,7 +259,7 @@ proptest! {
     fn prop_coupling_lift_positive(
         (export, commits) in arb_scenario()
     ) {
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
+        let report = git_report_for_case(&export, &commits)?;
         for c in &report.coupling {
             if let Some(l) = c.lift {
                 prop_assert!(l > 0.0, "lift should be positive, got {}", l);
@@ -274,7 +276,7 @@ proptest! {
     fn prop_coupling_sorted_desc(
         (export, commits) in arb_scenario()
     ) {
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
+        let report = git_report_for_case(&export, &commits)?;
         for window in report.coupling.windows(2) {
             prop_assert!(
                 window[0].count >= window[1].count,
@@ -292,10 +294,11 @@ proptest! {
     fn prop_age_distribution_5_buckets(
         (export, commits) in arb_scenario()
     ) {
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
-        if let Some(age) = &report.age_distribution {
-            prop_assert_eq!(age.buckets.len(), 5);
-        }
+        let report = git_report_for_case(&export, &commits)?;
+        let age = report.age_distribution.ok_or_else(|| TestCaseError::fail("missing age distribution"))?;
+        prop_assert_eq!(age.buckets.len(), 5);
+        prop_assert_eq!(age.buckets.iter().map(|b| b.files).sum::<usize>(), report.files_seen);
+
     }
 }
 
@@ -307,17 +310,15 @@ proptest! {
     fn prop_age_distribution_pct_sum(
         (export, commits) in arb_scenario()
     ) {
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
-        if let Some(age) = &report.age_distribution {
-            let total: f64 = age.buckets.iter().map(|b| b.pct).sum();
-            let total_files: usize = age.buckets.iter().map(|b| b.files).sum();
-            if total_files > 0 {
-                prop_assert!(
-                    (total - 1.0).abs() < 0.01,
-                    "pct sum {} not close to 1.0", total,
-                );
-            }
-        }
+        let report = git_report_for_case(&export, &commits)?;
+        let age = report.age_distribution.ok_or_else(|| TestCaseError::fail("missing age distribution"))?;
+        let total: f64 = age.buckets.iter().map(|b| b.pct).sum();
+        let total_files: usize = age.buckets.iter().map(|b| b.files).sum();
+        let touched = commits.iter().flat_map(|commit| &commit.files).collect::<std::collections::BTreeSet<_>>();
+        prop_assert_eq!(total_files, touched.len());
+        let expected = if touched.is_empty() { 0.0 } else { 1.0 };
+        prop_assert!((total - expected).abs() < 0.001, "pct sum {} != {}", total, expected);
+
     }
 }
 
@@ -329,12 +330,15 @@ proptest! {
     fn prop_age_distribution_pct_nonneg(
         (export, commits) in arb_scenario()
     ) {
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
-        if let Some(age) = &report.age_distribution {
-            for b in &age.buckets {
-                prop_assert!(b.pct >= 0.0, "negative pct in bucket {}", b.label);
-            }
+        let report = git_report_for_case(&export, &commits)?;
+        let age = report.age_distribution.ok_or_else(|| TestCaseError::fail("missing age distribution"))?;
+        prop_assert_eq!(age.buckets.len(), 5);
+        for b in &age.buckets {
+            prop_assert!((0.0..=1.0).contains(&b.pct), "invalid pct in bucket {}", b.label);
+            let share = if report.files_seen == 0 { 0.0 } else { b.files as f64 / report.files_seen as f64 };
+            prop_assert!((b.pct - share).abs() < 0.0001);
         }
+
     }
 }
 
@@ -346,12 +350,25 @@ proptest! {
     fn prop_refresh_trend_valid(
         (export, commits) in arb_scenario()
     ) {
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
-        if let Some(age) = &report.age_distribution {
-            let _ = match age.refresh_trend {
-                TrendClass::Rising | TrendClass::Flat | TrendClass::Falling => true,
-            };
-        }
+        let report = git_report_for_case(&export, &commits)?;
+        let age = report.age_distribution.ok_or_else(|| TestCaseError::fail("missing age distribution"))?;
+        // The generator supplies at most seven files. Any nonzero change
+        // between the two 30-day windows exceeds the 10% threshold.
+        let reference = commits.iter().map(|c| c.timestamp).max().unwrap_or_default();
+        let count = |from, until| commits.iter()
+            .filter(|c| (from..until).contains(&(reference - c.timestamp)))
+            .flat_map(|c| &c.files)
+            .collect::<std::collections::BTreeSet<_>>().len();
+        let recent = count(0, 30 * DAY + 1);
+        let prior = count(30 * DAY + 1, 60 * DAY + 1);
+        prop_assert_eq!((age.recent_refreshes, age.prior_refreshes), (recent, prior));
+        let expected = match recent.cmp(&prior) {
+            std::cmp::Ordering::Greater => TrendClass::Rising,
+            std::cmp::Ordering::Equal => TrendClass::Flat,
+            std::cmp::Ordering::Less => TrendClass::Falling,
+        };
+        prop_assert_eq!(age.refresh_trend, expected);
+
     }
 }
 
@@ -363,13 +380,11 @@ proptest! {
     fn prop_intent_total_equals_commits(
         (export, commits) in arb_scenario()
     ) {
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
-        if let Some(intent) = &report.intent {
-            prop_assert_eq!(
-                intent.overall.total, commits.len(),
-                "intent total {} != commits_scanned {}", intent.overall.total, commits.len(),
-            );
-        }
+        let report = git_report_for_case(&export, &commits)?;
+        let intent = report.intent.ok_or_else(|| TestCaseError::fail("missing commit intent"))?;
+        prop_assert_eq!(intent.overall.total, commits.len());
+        prop_assert_eq!(intent.overall.total, report.commits_scanned);
+
     }
 }
 
@@ -381,12 +396,20 @@ proptest! {
     fn prop_intent_corrective_ratio_bounded(
         (export, commits) in arb_scenario()
     ) {
-        let report = build_git_report(Path::new("."), &export, &commits).unwrap();
-        if let Some(intent) = &report.intent
-            && let Some(ratio) = intent.corrective_ratio
-        {
-            prop_assert!((0.0..=1.0).contains(&ratio), "corrective_ratio {} out of [0,1]", ratio);
+        let report = git_report_for_case(&export, &commits)?;
+        let intent = report.intent.ok_or_else(|| TestCaseError::fail("missing commit intent"))?;
+        // Generated corrective subjects are all fixes. Include the empty history.
+        let fixes = commits.iter().filter(|c| c.subject.starts_with("fix:")).count();
+        prop_assert_eq!(intent.overall.fix, fixes);
+        prop_assert_eq!(intent.overall.revert, 0);
+        if commits.is_empty() {
+            prop_assert_eq!(intent.corrective_ratio, None);
+        } else {
+            let ratio = intent.corrective_ratio.ok_or_else(|| TestCaseError::fail("missing corrective ratio"))?;
+            prop_assert!((0.0..=1.0).contains(&ratio));
+            prop_assert!((ratio - fixes as f64 / commits.len() as f64).abs() < 0.0001);
         }
+
     }
 }
 
@@ -397,7 +420,7 @@ proptest! {
     #[test]
     fn prop_empty_commits_empty_report(export_and_paths in arb_export()) {
         let (export, _) = export_and_paths;
-        let report = build_git_report(Path::new("."), &export, &[]).unwrap();
+        let report = git_report_for_case(&export, &[])?;
         prop_assert_eq!(report.commits_scanned, 0);
         prop_assert_eq!(report.files_seen, 0);
         prop_assert!(report.hotspots.is_empty());
@@ -468,8 +491,8 @@ proptest! {
     fn prop_deterministic(
         (export, commits) in arb_scenario()
     ) {
-        let r1 = build_git_report(Path::new("."), &export, &commits).unwrap();
-        let r2 = build_git_report(Path::new("."), &export, &commits).unwrap();
+        let r1 = git_report_for_case(&export, &commits)?;
+        let r2 = git_report_for_case(&export, &commits)?;
         prop_assert_eq!(r1.commits_scanned, r2.commits_scanned);
         prop_assert_eq!(r1.files_seen, r2.files_seen);
         prop_assert_eq!(r1.hotspots.len(), r2.hotspots.len());

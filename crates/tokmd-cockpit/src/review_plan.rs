@@ -168,6 +168,7 @@ fn api_surface_path_without_contracts(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Context;
 
     fn make_stat(path: &str, insertions: usize, deletions: usize) -> FileStat {
         FileStat {
@@ -282,7 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn test_review_plan_complexity_scores() {
+    fn test_review_plan_complexity_scores() -> anyhow::Result<()> {
         let stats = vec![
             make_stat("huge.rs", 200, 200), // >300 lines: complexity 5
             make_stat("med.rs", 60, 60),    // >100 lines: complexity 3
@@ -295,11 +296,21 @@ mod tests {
             breaking_indicators: 0,
         };
         let plan = generate_review_plan(&stats, &contracts);
-        let huge = plan.iter().find(|i| i.path == "huge.rs").unwrap();
-        let med = plan.iter().find(|i| i.path == "med.rs").unwrap();
-        let small = plan.iter().find(|i| i.path == "small.rs").unwrap();
+        let huge = plan
+            .iter()
+            .find(|i| i.path == "huge.rs")
+            .context("missing huge.rs review item")?;
+        let med = plan
+            .iter()
+            .find(|i| i.path == "med.rs")
+            .context("missing med.rs review item")?;
+        let small = plan
+            .iter()
+            .find(|i| i.path == "small.rs")
+            .context("missing small.rs review item")?;
         assert_eq!(huge.complexity, Some(5));
         assert_eq!(med.complexity, Some(3));
         assert_eq!(small.complexity, Some(1));
+        Ok(())
     }
 }

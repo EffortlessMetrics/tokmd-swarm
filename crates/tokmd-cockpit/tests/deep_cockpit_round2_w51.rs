@@ -10,6 +10,7 @@
 //! - Determinism: same input → identical cockpit receipt
 //! - Schema version in cockpit JSON output
 
+use anyhow::Context;
 use tokmd_cockpit::*;
 
 // =========================================================================
@@ -160,17 +161,18 @@ fn make_receipt(stats: &[FileStat]) -> CockpitReceipt {
 // =========================================================================
 
 #[test]
-fn receipt_all_gates_present_roundtrip() {
+fn receipt_all_gates_present_roundtrip() -> anyhow::Result<()> {
     let stats = vec![stat("src/lib.rs", 100, 20), stat("tests/foo.rs", 50, 5)];
     let receipt = make_receipt(&stats);
-    let json = serde_json::to_string_pretty(&receipt).unwrap();
-    let back: CockpitReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&receipt)?;
+    let back: CockpitReceipt = serde_json::from_str(&json)?;
 
     assert!(back.evidence.diff_coverage.is_some());
     assert!(back.evidence.contracts.is_some());
     assert!(back.evidence.supply_chain.is_some());
     assert!(back.evidence.determinism.is_some());
     assert!(back.evidence.complexity.is_some());
+    Ok(())
 }
 
 #[test]
@@ -183,32 +185,54 @@ fn receipt_mutation_survivors_preserved() {
 }
 
 #[test]
-fn receipt_diff_coverage_fields() {
+fn receipt_diff_coverage_fields() -> anyhow::Result<()> {
     let receipt = make_receipt(&[stat("src/main.rs", 10, 5)]);
-    let dc = receipt.evidence.diff_coverage.as_ref().unwrap();
+    let dc = receipt
+        .evidence
+        .diff_coverage
+        .as_ref()
+        .context("missing diff coverage evidence")?;
     assert_eq!(dc.lines_added, 100);
     assert_eq!(dc.lines_covered, 85);
     assert!((dc.coverage_pct - 0.85).abs() < f64::EPSILON);
     assert_eq!(dc.uncovered_hunks.len(), 1);
+    Ok(())
 }
 
 #[test]
-fn receipt_contract_gate_sub_gates() {
+fn receipt_contract_gate_sub_gates() -> anyhow::Result<()> {
     let receipt = make_receipt(&[stat("src/lib.rs", 10, 5)]);
-    let cg = receipt.evidence.contracts.as_ref().unwrap();
+    let cg = receipt
+        .evidence
+        .contracts
+        .as_ref()
+        .context("missing contracts evidence")?;
     assert!(cg.semver.is_some());
     assert!(cg.cli.is_some());
     assert!(cg.schema.is_some());
-    assert_eq!(cg.semver.as_ref().unwrap().breaking_changes.len(), 1);
+    assert_eq!(
+        cg.semver
+            .as_ref()
+            .context("missing semver")?
+            .breaking_changes
+            .len(),
+        1
+    );
+    Ok(())
 }
 
 #[test]
-fn receipt_supply_chain_vulnerability() {
+fn receipt_supply_chain_vulnerability() -> anyhow::Result<()> {
     let receipt = make_receipt(&[stat("src/main.rs", 10, 5)]);
-    let sc = receipt.evidence.supply_chain.as_ref().unwrap();
+    let sc = receipt
+        .evidence
+        .supply_chain
+        .as_ref()
+        .context("missing supply chain evidence")?;
     assert_eq!(sc.vulnerabilities.len(), 1);
     assert_eq!(sc.vulnerabilities[0].id, "RUSTSEC-2024-0001");
     assert!(sc.advisory_db_version.is_some());
+    Ok(())
 }
 
 // =========================================================================
@@ -232,7 +256,7 @@ fn review_plan_priority_ordering() {
 }
 
 #[test]
-fn review_plan_complexity_scores() {
+fn review_plan_complexity_scores() -> anyhow::Result<()> {
     let stats = vec![
         stat("src/huge.rs", 500, 200), // 700 lines -> complexity 5
         stat("src/medium.rs", 80, 40), // 120 lines -> complexity 3
@@ -242,10 +266,17 @@ fn review_plan_complexity_scores() {
     let plan = generate_review_plan(&stats, &contracts);
 
     assert_eq!(plan[0].complexity, Some(5));
-    let medium = plan.iter().find(|i| i.path == "src/medium.rs").unwrap();
+    let medium = plan
+        .iter()
+        .find(|i| i.path == "src/medium.rs")
+        .context("missing src/medium.rs review item")?;
     assert_eq!(medium.complexity, Some(3));
-    let tiny = plan.iter().find(|i| i.path == "src/tiny.rs").unwrap();
+    let tiny = plan
+        .iter()
+        .find(|i| i.path == "src/tiny.rs")
+        .context("missing src/tiny.rs review item")?;
     assert_eq!(tiny.complexity, Some(1));
+    Ok(())
 }
 
 #[test]
@@ -502,16 +533,17 @@ fn complexity_trend_stable_when_same() {
 // =========================================================================
 
 #[test]
-fn receipt_without_trend_serializes_cleanly() {
+fn receipt_without_trend_serializes_cleanly() -> anyhow::Result<()> {
     let receipt = make_receipt(&[stat("src/a.rs", 10, 5)]);
     assert!(receipt.trend.is_none());
-    let json = serde_json::to_string(&receipt).unwrap();
+    let json = serde_json::to_string(&receipt)?;
     // trend field should be absent (skip_serializing_if = "Option::is_none")
     assert!(!json.contains("\"trend\""));
+    Ok(())
 }
 
 #[test]
-fn evidence_optional_gates_none_serialize_cleanly() {
+fn evidence_optional_gates_none_serialize_cleanly() -> anyhow::Result<()> {
     let evidence = Evidence {
         overall_status: GateStatus::Skipped,
         mutation: MutationGate {
@@ -527,12 +559,13 @@ fn evidence_optional_gates_none_serialize_cleanly() {
         determinism: None,
         complexity: None,
     };
-    let json = serde_json::to_string(&evidence).unwrap();
+    let json = serde_json::to_string(&evidence)?;
     assert!(!json.contains("\"diff_coverage\""));
     assert!(!json.contains("\"contracts\""));
     assert!(!json.contains("\"supply_chain\""));
     assert!(!json.contains("\"determinism\""));
     assert!(!json.contains("\"complexity\""));
+    Ok(())
 }
 
 // =========================================================================
@@ -540,7 +573,7 @@ fn evidence_optional_gates_none_serialize_cleanly() {
 // =========================================================================
 
 #[test]
-fn determinism_same_input_same_output() {
+fn determinism_same_input_same_output() -> anyhow::Result<()> {
     let stats = vec![
         stat("src/main.rs", 100, 50),
         stat("src/lib.rs", 200, 80),
@@ -551,9 +584,10 @@ fn determinism_same_input_same_output() {
     let r1 = make_receipt(&stats);
     let r2 = make_receipt(&stats);
 
-    let j1 = serde_json::to_string(&r1).unwrap();
-    let j2 = serde_json::to_string(&r2).unwrap();
+    let j1 = serde_json::to_string(&r1)?;
+    let j2 = serde_json::to_string(&r2)?;
     assert_eq!(j1, j2, "Same input must produce identical JSON");
+    Ok(())
 }
 
 #[test]
@@ -575,13 +609,16 @@ fn determinism_composition_stable() {
 // =========================================================================
 
 #[test]
-fn schema_version_in_json() {
+fn schema_version_in_json() -> anyhow::Result<()> {
     let receipt = make_receipt(&[stat("src/main.rs", 10, 5)]);
-    let json: serde_json::Value = serde_json::to_value(&receipt).unwrap();
+    let json: serde_json::Value = serde_json::to_value(&receipt)?;
     assert_eq!(
-        json["schema_version"].as_u64().unwrap(),
+        json.pointer("/schema_version")
+            .and_then(|v| v.as_u64())
+            .context("invalid /schema_version")?,
         COCKPIT_SCHEMA_VERSION as u64
     );
+    Ok(())
 }
 
 #[test]
@@ -613,7 +650,7 @@ fn overall_status_all_pass() {
 }
 
 #[test]
-fn gate_status_serde_roundtrip() {
+fn gate_status_serde_roundtrip() -> anyhow::Result<()> {
     for status in [
         GateStatus::Pass,
         GateStatus::Warn,
@@ -621,10 +658,11 @@ fn gate_status_serde_roundtrip() {
         GateStatus::Skipped,
         GateStatus::Pending,
     ] {
-        let json = serde_json::to_string(&status).unwrap();
-        let back: GateStatus = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&status)?;
+        let back: GateStatus = serde_json::from_str(&json)?;
         assert_eq!(back, status);
     }
+    Ok(())
 }
 
 #[test]

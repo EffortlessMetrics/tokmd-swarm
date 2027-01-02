@@ -3,6 +3,7 @@
 //! Validates JSON roundtrip for CockpitReceipt and all nested types,
 //! schema_version presence, enum variants, and deterministic output.
 
+use anyhow::Context;
 use proptest::prelude::*;
 use tokmd_types::cockpit::*;
 
@@ -105,10 +106,10 @@ fn sample_cockpit_receipt() -> CockpitReceipt {
 // ─── 1. Full CockpitReceipt roundtrip ──────────────────────────────────────
 
 #[test]
-fn cockpit_receipt_full_roundtrip() {
+fn cockpit_receipt_full_roundtrip() -> anyhow::Result<()> {
     let receipt = sample_cockpit_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: CockpitReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: CockpitReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, COCKPIT_SCHEMA_VERSION);
     assert_eq!(back.mode, "cockpit");
     assert_eq!(back.change_surface.commits, 5);
@@ -116,22 +117,24 @@ fn cockpit_receipt_full_roundtrip() {
     assert_eq!(back.code_health.score, 85);
     assert_eq!(back.risk.level, RiskLevel::Medium);
     assert_eq!(back.review_plan.len(), 1);
+    Ok(())
 }
 
 // ─── 2. Schema version present in JSON output ──────────────────────────────
 
 #[test]
-fn schema_version_in_json_output() {
+fn schema_version_in_json_output() -> anyhow::Result<()> {
     let receipt = sample_cockpit_receipt();
-    let val: serde_json::Value = serde_json::to_value(&receipt).unwrap();
+    let val: serde_json::Value = serde_json::to_value(&receipt)?;
     assert_eq!(val["schema_version"], COCKPIT_SCHEMA_VERSION);
     assert_eq!(val["mode"], "cockpit");
+    Ok(())
 }
 
 // ─── 3. GateStatus all variants roundtrip ───────────────────────────────────
 
 #[test]
-fn gate_status_all_variants_roundtrip() {
+fn gate_status_all_variants_roundtrip() -> anyhow::Result<()> {
     for variant in [
         GateStatus::Pass,
         GateStatus::Warn,
@@ -139,48 +142,51 @@ fn gate_status_all_variants_roundtrip() {
         GateStatus::Skipped,
         GateStatus::Pending,
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: GateStatus = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: GateStatus = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 // ─── 4. RiskLevel all variants roundtrip ────────────────────────────────────
 
 #[test]
-fn risk_level_all_variants_roundtrip() {
+fn risk_level_all_variants_roundtrip() -> anyhow::Result<()> {
     for variant in [
         RiskLevel::Low,
         RiskLevel::Medium,
         RiskLevel::High,
         RiskLevel::Critical,
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: RiskLevel = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: RiskLevel = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 // ─── 5. ComplexityIndicator all variants ────────────────────────────────────
 
 #[test]
-fn complexity_indicator_all_variants_roundtrip() {
+fn complexity_indicator_all_variants_roundtrip() -> anyhow::Result<()> {
     for variant in [
         ComplexityIndicator::Low,
         ComplexityIndicator::Medium,
         ComplexityIndicator::High,
         ComplexityIndicator::Critical,
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: ComplexityIndicator = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: ComplexityIndicator = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 // ─── 6. WarningType all variants ────────────────────────────────────────────
 
 #[test]
-fn warning_type_all_variants_roundtrip() {
+fn warning_type_all_variants_roundtrip() -> anyhow::Result<()> {
     for variant in [
         WarningType::LargeFile,
         WarningType::HighChurn,
@@ -188,60 +194,64 @@ fn warning_type_all_variants_roundtrip() {
         WarningType::ComplexChange,
         WarningType::BusFactor,
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: WarningType = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: WarningType = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 // ─── 7. TrendDirection all variants ─────────────────────────────────────────
 
 #[test]
-fn trend_direction_all_variants_roundtrip() {
+fn trend_direction_all_variants_roundtrip() -> anyhow::Result<()> {
     for variant in [
         TrendDirection::Improving,
         TrendDirection::Stable,
         TrendDirection::Degrading,
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: TrendDirection = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: TrendDirection = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 // ─── 8. EvidenceSource and CommitMatch variants ─────────────────────────────
 
 #[test]
-fn evidence_source_all_variants_roundtrip() {
+fn evidence_source_all_variants_roundtrip() -> anyhow::Result<()> {
     for variant in [
         EvidenceSource::CiArtifact,
         EvidenceSource::Cached,
         EvidenceSource::RanLocal,
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: EvidenceSource = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: EvidenceSource = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn commit_match_all_variants_roundtrip() {
+fn commit_match_all_variants_roundtrip() -> anyhow::Result<()> {
     for variant in [
         CommitMatch::Exact,
         CommitMatch::Partial,
         CommitMatch::Stale,
         CommitMatch::Unknown,
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: CommitMatch = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: CommitMatch = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 // ─── 9. Evidence with all gates populated ───────────────────────────────────
 
 #[test]
-fn evidence_full_roundtrip() {
+fn evidence_full_roundtrip() -> anyhow::Result<()> {
     let evidence = Evidence {
         overall_status: GateStatus::Warn,
         mutation: MutationGate {
@@ -319,8 +329,8 @@ fn evidence_full_roundtrip() {
         }),
     };
 
-    let json = serde_json::to_string(&evidence).unwrap();
-    let back: Evidence = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&evidence)?;
+    let back: Evidence = serde_json::from_str(&json)?;
     assert_eq!(back.overall_status, GateStatus::Warn);
     assert_eq!(back.mutation.survivors.len(), 1);
     assert!(back.diff_coverage.is_some());
@@ -328,12 +338,13 @@ fn evidence_full_roundtrip() {
     assert!(back.supply_chain.is_some());
     assert!(back.determinism.is_some());
     assert!(back.complexity.is_some());
+    Ok(())
 }
 
 // ─── 10. TrendComparison roundtrip ──────────────────────────────────────────
 
 #[test]
-fn trend_comparison_full_roundtrip() {
+fn trend_comparison_full_roundtrip() -> anyhow::Result<()> {
     let trend = TrendComparison {
         baseline_available: true,
         baseline_path: Some("/path/to/baseline.json".to_string()),
@@ -362,20 +373,21 @@ fn trend_comparison_full_roundtrip() {
         }),
     };
 
-    let json = serde_json::to_string(&trend).unwrap();
-    let back: TrendComparison = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&trend)?;
+    let back: TrendComparison = serde_json::from_str(&json)?;
     assert!(back.baseline_available);
-    let health = back.health.unwrap();
+    let health = back.health.context("missing health")?;
     assert_eq!(health.direction, TrendDirection::Improving);
     assert_eq!(health.delta, 5.0);
-    let complexity = back.complexity.unwrap();
+    let complexity = back.complexity.context("missing complexity")?;
     assert_eq!(complexity.files_increased, 3);
+    Ok(())
 }
 
 // ─── 11. CockpitReceipt with trend populated ───────────────────────────────
 
 #[test]
-fn cockpit_receipt_with_trend_roundtrip() {
+fn cockpit_receipt_with_trend_roundtrip() -> anyhow::Result<()> {
     let mut receipt = sample_cockpit_receipt();
     receipt.trend = Some(TrendComparison {
         baseline_available: true,
@@ -392,40 +404,43 @@ fn cockpit_receipt_with_trend_roundtrip() {
         complexity: None,
     });
 
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: CockpitReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: CockpitReceipt = serde_json::from_str(&json)?;
     assert!(back.trend.is_some());
-    let trend = back.trend.unwrap();
+    let trend = back.trend.context("missing trend")?;
     assert!(trend.baseline_available);
+    Ok(())
 }
 
 // ─── 12. Deterministic JSON output ──────────────────────────────────────────
 
 #[test]
-fn deterministic_cockpit_json() {
+fn deterministic_cockpit_json() -> anyhow::Result<()> {
     let r1 = sample_cockpit_receipt();
     let r2 = sample_cockpit_receipt();
-    let json1 = serde_json::to_string(&r1).unwrap();
-    let json2 = serde_json::to_string(&r2).unwrap();
+    let json1 = serde_json::to_string(&r1)?;
+    let json2 = serde_json::to_string(&r2)?;
     assert_eq!(json1, json2, "JSON output must be deterministic");
+    Ok(())
 }
 
 // ─── 13. Optional evidence fields omitted when None ─────────────────────────
 
 #[test]
-fn optional_evidence_fields_omitted_when_none() {
+fn optional_evidence_fields_omitted_when_none() -> anyhow::Result<()> {
     let evidence = sample_evidence();
-    let json = serde_json::to_string(&evidence).unwrap();
+    let json = serde_json::to_string(&evidence)?;
     assert!(!json.contains("\"diff_coverage\""));
     assert!(!json.contains("\"supply_chain\""));
     assert!(!json.contains("\"determinism\""));
     assert!(!json.contains("\"complexity\""));
+    Ok(())
 }
 
 // ─── 14. ReviewItem roundtrip ───────────────────────────────────────────────
 
 #[test]
-fn review_item_roundtrip() {
+fn review_item_roundtrip() -> anyhow::Result<()> {
     let items = vec![
         ReviewItem {
             path: "src/api.rs".to_string(),
@@ -444,13 +459,14 @@ fn review_item_roundtrip() {
     ];
 
     for item in &items {
-        let json = serde_json::to_string(item).unwrap();
-        let back: ReviewItem = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(item)?;
+        let back: ReviewItem = serde_json::from_str(&json)?;
         assert_eq!(back.path, item.path);
         assert_eq!(back.priority, item.priority);
         assert_eq!(back.complexity, item.complexity);
         assert_eq!(back.lines_changed, item.lines_changed);
     }
+    Ok(())
 }
 
 // ─── 15. Property: health score and risk score survive roundtrip ────────────
@@ -466,8 +482,8 @@ proptest! {
             complexity_indicator: ComplexityIndicator::Low,
             warnings: vec![],
         };
-        let json = serde_json::to_string(&health).unwrap();
-        let back: CodeHealth = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&health)?;
+        let back: CodeHealth = serde_json::from_str(&json)?;
         prop_assert_eq!(back.score, score);
     }
 
@@ -479,8 +495,8 @@ proptest! {
             level: RiskLevel::Low,
             score,
         };
-        let json = serde_json::to_string(&risk).unwrap();
-        let back: Risk = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&risk)?;
+        let back: Risk = serde_json::from_str(&json)?;
         prop_assert_eq!(back.score, score);
     }
 
@@ -502,8 +518,8 @@ proptest! {
             churn_velocity: velocity,
             change_concentration: 0.5,
         };
-        let json = serde_json::to_string(&surface).unwrap();
-        let back: ChangeSurface = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&surface)?;
+        let back: ChangeSurface = serde_json::from_str(&json)?;
         prop_assert_eq!(back.commits, commits);
         prop_assert_eq!(back.files_changed, files);
         prop_assert_eq!(back.net_lines, net);

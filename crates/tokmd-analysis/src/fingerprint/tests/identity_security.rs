@@ -7,6 +7,7 @@
 //! - Interaction between corporate and public domains at scale
 
 use crate::fingerprint::build_corporate_fingerprint;
+use anyhow::Context;
 use tokmd_git::GitCommit;
 
 fn commit(author: &str) -> GitCommit {
@@ -145,7 +146,7 @@ fn thousand_commits_same_domain_pct_is_one() {
 // ===========================================================================
 
 #[test]
-fn many_ignored_with_few_valid_percentages_correct() {
+fn many_ignored_with_few_valid_percentages_correct() -> anyhow::Result<()> {
     let mut commits: Vec<GitCommit> = (0..50)
         .map(|i| commit(&format!("bot{i}@users.noreply.github.com")))
         .collect();
@@ -157,9 +158,14 @@ fn many_ignored_with_few_valid_percentages_correct() {
     let total: u32 = fp.domains.iter().map(|d| d.commits).sum();
     assert_eq!(total, 3, "only 3 non-ignored commits");
 
-    let real = fp.domains.iter().find(|d| d.domain == "real.com").unwrap();
+    let real = fp
+        .domains
+        .iter()
+        .find(|d| d.domain == "real.com")
+        .context("missing real.com domain")?;
     assert_eq!(real.commits, 2);
     assert!((real.pct - 2.0 / 3.0).abs() < 0.01);
+    Ok(())
 }
 
 // ===========================================================================
@@ -220,7 +226,7 @@ fn ten_consecutive_calls_produce_identical_results() {
 // ===========================================================================
 
 #[test]
-fn json_serialization_is_deterministic() {
+fn json_serialization_is_deterministic() -> anyhow::Result<()> {
     let commits = vec![
         commit("a@corp.com"),
         commit("b@corp.com"),
@@ -229,9 +235,10 @@ fn json_serialization_is_deterministic() {
 
     let fp1 = build_corporate_fingerprint(&commits);
     let fp2 = build_corporate_fingerprint(&commits);
-    let json1 = serde_json::to_string(&fp1).unwrap();
-    let json2 = serde_json::to_string(&fp2).unwrap();
+    let json1 = serde_json::to_string(&fp1)?;
+    let json2 = serde_json::to_string(&fp2)?;
     assert_eq!(json1, json2, "JSON serialization must be deterministic");
+    Ok(())
 }
 
 // ===========================================================================

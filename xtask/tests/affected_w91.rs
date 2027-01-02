@@ -2068,6 +2068,45 @@ fn analysis_file_scopes_run_the_library_with_walk() -> Result<()> {
 }
 
 #[test]
+fn analysis_grid_runs_preset_lookups_without_repeating_measurement() -> Result<()> {
+    let policy = workspace_root()?.join("ci/proof.toml");
+    for path in [
+        "crates/tokmd-analysis/src/grid/presets.rs",
+        "crates/tokmd-analysis/src/grid/tests.rs",
+        "crates/tokmd-analysis/src/grid/tests/properties.rs",
+    ] {
+        let report = affected_fixture(&[path], &policy)?;
+        ensure!(array_len(&report, "unknown_files")? == 0);
+        let grid = scope(&report, "analysis_grid")?;
+        let commands = grid
+            .get("proof")
+            .and_then(serde_json::Value::as_array)
+            .context("grid proof commands")?;
+        ensure!(
+            commands
+                .iter()
+                .filter(|value| value.as_str() == Some("cargo test --locked -p tokmd-analysis --all-features --lib grid:: --verbose"))
+                .count()
+                == 1,
+            "expected one grid test command for {path}"
+        );
+        for (name, measured) in [("analysis_orchestration", true), ("analysis_grid", false)] {
+            let selected = scope(&report, name)?;
+            for flag in ["coverage", "mutation"] {
+                ensure!(
+                    selected.get(flag).and_then(serde_json::Value::as_bool) == Some(measured),
+                    "{name} must set {flag} to {measured} for {path}"
+                );
+            }
+        }
+    }
+    let unrelated = affected_fixture(&["crates/tokmd-analysis/src/analysis/files.rs"], &policy)?;
+    scope(&unrelated, "analysis_orchestration")?;
+    ensure!(scope(&unrelated, "analysis_grid").is_err());
+    Ok(())
+}
+
+#[test]
 fn check_isolated_analysis_and_core_fixtures() -> Result<()> {
     let core = &["crates/tokmd-core/tests/support/git.rs"];
     require_proof_once(

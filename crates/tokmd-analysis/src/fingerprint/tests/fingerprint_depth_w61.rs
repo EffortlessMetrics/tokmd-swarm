@@ -5,6 +5,7 @@
 //! determinism, serde round-trips, and proptest properties.
 
 use crate::fingerprint::build_corporate_fingerprint;
+use anyhow::Context;
 use proptest::prelude::*;
 use tokmd_analysis_types::{CorporateFingerprint, DomainStat};
 use tokmd_git::GitCommit;
@@ -342,7 +343,7 @@ fn percentages_sum_to_one() {
 }
 
 #[test]
-fn large_scale_pct_accuracy() {
+fn large_scale_pct_accuracy() -> anyhow::Result<()> {
     let mut authors = Vec::new();
     for i in 0..300 {
         authors.push(format!("u{i}@gmail.com"));
@@ -352,12 +353,13 @@ fn large_scale_pct_accuracy() {
     }
     let commits: Vec<GitCommit> = authors.iter().map(|a| commit(a)).collect();
     let r = build_corporate_fingerprint(&commits);
-    let public = find_domain(&r, "public-email").unwrap();
+    let public = find_domain(&r, "public-email").context("missing public-email domain")?;
     assert_eq!(public.commits, 300);
     assert!((public.pct - 0.6).abs() < 0.01);
-    let corp = find_domain(&r, "bigcorp.com").unwrap();
+    let corp = find_domain(&r, "bigcorp.com").context("missing bigcorp.com domain")?;
     assert_eq!(corp.commits, 200);
     assert!((corp.pct - 0.4).abs() < 0.01);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -365,13 +367,14 @@ fn large_scale_pct_accuracy() {
 // ═══════════════════════════════════════════════════════════════
 
 #[test]
-fn deterministic_json_across_runs() {
+fn deterministic_json_across_runs() -> anyhow::Result<()> {
     let authors = &["a@one.io", "b@two.io", "c@gmail.com", "d@one.io"];
     let r1 = fp(authors);
     let r2 = fp(authors);
-    let j1 = serde_json::to_string(&r1).unwrap();
-    let j2 = serde_json::to_string(&r2).unwrap();
+    let j1 = serde_json::to_string(&r1)?;
+    let j2 = serde_json::to_string(&r2)?;
     assert_eq!(j1, j2, "JSON must be deterministic");
+    Ok(())
 }
 
 #[test]
@@ -443,38 +446,48 @@ fn hash_subject_files_do_not_affect_result() {
 // ═══════════════════════════════════════════════════════════════
 
 #[test]
-fn serde_round_trip_with_data() {
+fn serde_round_trip_with_data() -> anyhow::Result<()> {
     let r = fp(&["a@corp.io", "b@corp.io", "c@gmail.com"]);
-    let json = serde_json::to_string(&r).unwrap();
-    let rt: CorporateFingerprint = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&r)?;
+    let rt: CorporateFingerprint = serde_json::from_str(&json)?;
+    assert_eq!(
+        rt.domains
+            .iter()
+            .map(|d| (d.domain.as_str(), d.commits, d.pct))
+            .collect::<Vec<_>>(),
+        [("corp.io", 2, 2.0 / 3.0), ("public-email", 1, 1.0 / 3.0)]
+    );
     assert_eq!(r.domains.len(), rt.domains.len());
     for (a, b) in r.domains.iter().zip(rt.domains.iter()) {
         assert_eq!(a.domain, b.domain);
         assert_eq!(a.commits, b.commits);
         assert!((a.pct - b.pct).abs() < f32::EPSILON);
     }
+    Ok(())
 }
 
 #[test]
-fn serde_round_trip_empty() {
+fn serde_round_trip_empty() -> anyhow::Result<()> {
     let r = build_corporate_fingerprint(&[]);
-    let json = serde_json::to_string(&r).unwrap();
+    let json = serde_json::to_string(&r)?;
     assert_eq!(json, r#"{"domains":[]}"#);
-    let rt: CorporateFingerprint = serde_json::from_str(&json).unwrap();
+    let rt: CorporateFingerprint = serde_json::from_str(&json)?;
     assert!(rt.domains.is_empty());
+    Ok(())
 }
 
 #[test]
-fn domain_stat_json_shape() {
+fn domain_stat_json_shape() -> anyhow::Result<()> {
     let stat = DomainStat {
         domain: "test.org".to_string(),
         commits: 7,
         pct: 0.25,
     };
-    let v: serde_json::Value = serde_json::to_value(stat).unwrap();
+    let v: serde_json::Value = serde_json::to_value(stat)?;
     assert!(v.is_object());
     assert_eq!(v["domain"], "test.org");
     assert_eq!(v["commits"], 7);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -482,7 +495,7 @@ fn domain_stat_json_shape() {
 // ═══════════════════════════════════════════════════════════════
 
 #[test]
-fn large_mixed_batch() {
+fn large_mixed_batch() -> anyhow::Result<()> {
     let mut authors = Vec::new();
     // 20 ignored
     for i in 0..10 {
@@ -517,12 +530,13 @@ fn large_mixed_batch() {
     let total: u32 = r.domains.iter().map(|d| d.commits).sum();
     assert_eq!(total, 25);
 
-    let public = find_domain(&r, "public-email").unwrap();
+    let public = find_domain(&r, "public-email").context("missing public-email domain")?;
     assert_eq!(public.commits, 15);
-    let big = find_domain(&r, "bigcorp.com").unwrap();
+    let big = find_domain(&r, "bigcorp.com").context("missing bigcorp.com domain")?;
     assert_eq!(big.commits, 7);
-    let small = find_domain(&r, "smallco.io").unwrap();
+    let small = find_domain(&r, "smallco.io").context("missing smallco.io domain")?;
     assert_eq!(small.commits, 3);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -619,8 +633,8 @@ mod w61_properties {
             let commits: Vec<GitCommit> = emails.iter().map(|e| commit(e)).collect();
             let r1 = build_corporate_fingerprint(&commits);
             let r2 = build_corporate_fingerprint(&commits);
-            let j1 = serde_json::to_string(&r1).unwrap();
-            let j2 = serde_json::to_string(&r2).unwrap();
+            let j1 = serde_json::to_string(&r1)?;
+            let j2 = serde_json::to_string(&r2)?;
             prop_assert_eq!(j1, j2);
         }
     }

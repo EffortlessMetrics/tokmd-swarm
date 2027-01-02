@@ -2,6 +2,7 @@
 //!
 //! Each test is structured as Given / When / Then to document expected behavior.
 
+use anyhow::Context;
 use tokmd_cockpit::*;
 
 // ---------------------------------------------------------------------------
@@ -595,27 +596,26 @@ fn scenario_now_iso8601_format() {
 // ===========================================================================
 
 #[test]
-fn scenario_hash_files_from_paths_deterministic() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.rs"), "fn main() {}").unwrap();
-    std::fs::write(dir.path().join("b.rs"), "fn test() {}").unwrap();
+fn scenario_hash_files_from_paths_deterministic() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.rs"), "fn main() {}")?;
+    std::fs::write(dir.path().join("b.rs"), "fn test() {}")?;
 
-    let h1 =
-        tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs", "b.rs"]).unwrap();
-    let h2 =
-        tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["b.rs", "a.rs"]).unwrap();
+    let h1 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs", "b.rs"])?;
+    let h2 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["b.rs", "a.rs"])?;
 
     // Then: hashes are identical regardless of input order
     assert_eq!(h1, h2);
     assert_eq!(h1.len(), 64); // BLAKE3 hex digest
+    Ok(())
 }
 
 #[test]
-fn scenario_hash_skips_git_and_target_dirs() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.rs"), "fn main() {}").unwrap();
+fn scenario_hash_skips_git_and_target_dirs() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.rs"), "fn main() {}")?;
 
-    let h1 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs"]).unwrap();
+    let h1 = tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs"])?;
     let h2 = tokmd_cockpit::determinism::hash_files_from_paths(
         dir.path(),
         &[
@@ -624,44 +624,46 @@ fn scenario_hash_skips_git_and_target_dirs() {
             "target/debug/build",
             ".tokmd/baseline.json",
         ],
-    )
-    .unwrap();
+    )?;
 
     // Then: excluded paths don't affect hash
     assert_eq!(h1, h2);
+    Ok(())
 }
 
 #[test]
-fn scenario_hash_missing_file_skipped() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.rs"), "fn main() {}").unwrap();
+fn scenario_hash_missing_file_skipped() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.rs"), "fn main() {}")?;
 
     // NotFound files should be silently skipped
     let result =
         tokmd_cockpit::determinism::hash_files_from_paths(dir.path(), &["a.rs", "nonexistent.rs"]);
 
     assert!(result.is_ok());
+    Ok(())
 }
 
 #[test]
-fn scenario_hash_cargo_lock_present() {
-    let dir = tempfile::tempdir().unwrap();
+fn scenario_hash_cargo_lock_present() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     std::fs::write(
         dir.path().join("Cargo.lock"),
         "[[package]]\nname = \"test\"",
-    )
-    .unwrap();
+    )?;
 
-    let result = tokmd_cockpit::determinism::hash_cargo_lock(dir.path()).unwrap();
+    let result = tokmd_cockpit::determinism::hash_cargo_lock(dir.path())?;
     assert!(result.is_some());
-    assert_eq!(result.unwrap().len(), 64);
+    assert_eq!(result.context("missing lockfile hash")?.len(), 64);
+    Ok(())
 }
 
 #[test]
-fn scenario_hash_cargo_lock_absent() {
-    let dir = tempfile::tempdir().unwrap();
-    let result = tokmd_cockpit::determinism::hash_cargo_lock(dir.path()).unwrap();
+fn scenario_hash_cargo_lock_absent() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let result = tokmd_cockpit::determinism::hash_cargo_lock(dir.path())?;
     assert!(result.is_none());
+    Ok(())
 }
 
 // ===========================================================================
@@ -669,14 +671,15 @@ fn scenario_hash_cargo_lock_absent() {
 // ===========================================================================
 
 #[test]
-fn scenario_render_json_roundtrip() {
+fn scenario_render_json_roundtrip() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let json = tokmd_cockpit::render::render_json(&receipt).unwrap();
-    let parsed: CockpitReceipt = serde_json::from_str(&json).unwrap();
+    let json = tokmd_cockpit::render::render_json(&receipt)?;
+    let parsed: CockpitReceipt = serde_json::from_str(&json)?;
     assert_eq!(parsed.schema_version, COCKPIT_SCHEMA_VERSION);
     assert_eq!(parsed.mode, "cockpit");
     assert_eq!(parsed.base_ref, "main");
     assert_eq!(parsed.head_ref, "feature");
+    Ok(())
 }
 
 // ===========================================================================
@@ -735,20 +738,21 @@ fn scenario_render_comment_md_summary() {
 // ===========================================================================
 
 #[test]
-fn scenario_write_artifacts_creates_files() {
-    let dir = tempfile::tempdir().unwrap();
+fn scenario_write_artifacts_creates_files() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let receipt = minimal_receipt();
     let out = dir.path().join("output");
 
-    tokmd_cockpit::render::write_artifacts(&out, &receipt).unwrap();
+    tokmd_cockpit::render::write_artifacts(&out, &receipt)?;
 
     assert!(out.join("cockpit.json").exists());
     assert!(out.join("report.json").exists());
     assert!(out.join("comment.md").exists());
 
     // Verify cockpit.json is valid JSON
-    let content = std::fs::read_to_string(out.join("cockpit.json")).unwrap();
-    let _: CockpitReceipt = serde_json::from_str(&content).unwrap();
+    let content = std::fs::read_to_string(out.join("cockpit.json"))?;
+    let _: CockpitReceipt = serde_json::from_str(&content)?;
+    Ok(())
 }
 
 // ===========================================================================
@@ -756,8 +760,8 @@ fn scenario_write_artifacts_creates_files() {
 // ===========================================================================
 
 #[test]
-fn scenario_write_review_packet_creates_contract_files() {
-    let dir = tempfile::tempdir().unwrap();
+fn scenario_write_review_packet_creates_contract_files() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let mut receipt = minimal_receipt();
     receipt.evidence.mutation.meta.status = GateStatus::Pass;
     receipt.evidence.mutation.meta.commit_match = CommitMatch::Exact;
@@ -794,7 +798,7 @@ fn scenario_write_review_packet_creates_contract_files() {
     }];
     let out = dir.path().join("review");
 
-    tokmd_cockpit::render::write_review_packet(&out, &receipt).unwrap();
+    tokmd_cockpit::render::write_review_packet(&out, &receipt)?;
 
     assert!(out.join("manifest.json").exists());
     assert!(out.join("cockpit.json").exists());
@@ -804,7 +808,7 @@ fn scenario_write_review_packet_creates_contract_files() {
     assert!(out.join("comment.md").exists());
 
     let manifest: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("manifest.json")).unwrap()).unwrap();
+        serde_json::from_str(&std::fs::read_to_string(out.join("manifest.json"))?)?;
     assert_eq!(manifest["schema"], "tokmd.review_packet_manifest.v1");
     assert_eq!(manifest["generated_by"]["mode"], "cockpit");
     assert_eq!(manifest["verdict"]["blocking"].as_bool(), Some(false));
@@ -825,25 +829,34 @@ fn scenario_write_review_packet_creates_contract_files() {
         "diff_coverage"
     );
     assert!(
-        manifest["capabilities"]["evidence"]["unavailable"]
-            .as_array()
-            .unwrap()
+        manifest
+            .pointer("/capabilities/evidence/unavailable")
+            .and_then(|v| v.as_array())
+            .context("invalid /capabilities/evidence/unavailable")?
             .iter()
             .any(|gate| gate == "contracts")
     );
-    assert_eq!(manifest["artifacts"].as_array().unwrap().len(), 5);
+    assert_eq!(
+        manifest
+            .pointer("/artifacts")
+            .and_then(|v| v.as_array())
+            .context("invalid /artifacts")?
+            .len(),
+        5
+    );
     assert_eq!(manifest["artifacts"][0]["path"], "cockpit.json");
     assert_eq!(manifest["artifacts"][0]["hash"]["algo"], "blake3");
     assert_eq!(
-        manifest["artifacts"][0]["hash"]["hash"]
-            .as_str()
-            .unwrap()
+        manifest
+            .pointer("/artifacts/0/hash/hash")
+            .and_then(|v| v.as_str())
+            .context("invalid /artifacts/0/hash/hash")?
             .len(),
         64
     );
 
     let evidence: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("evidence.json")).unwrap()).unwrap();
+        serde_json::from_str(&std::fs::read_to_string(out.join("evidence.json"))?)?;
     assert_eq!(evidence["schema"], "tokmd.review_packet_evidence.v1");
     assert_eq!(evidence["gates"][0]["id"], "mutation");
     assert_eq!(evidence["gates"][0]["availability"], "available");
@@ -851,9 +864,10 @@ fn scenario_write_review_packet_creates_contract_files() {
     assert_eq!(evidence["gates"][1]["availability"], "missing");
     assert_eq!(evidence["gates"][1]["scope"]["relevant"][0], "src/lib.rs");
     assert_eq!(
-        evidence["gates"][1]["scope"]["tested"]
-            .as_array()
-            .unwrap()
+        evidence
+            .pointer("/gates/1/scope/tested")
+            .and_then(|v| v.as_array())
+            .context("invalid /gates/1/scope/tested")?
             .len(),
         0
     );
@@ -863,8 +877,7 @@ fn scenario_write_review_packet_creates_contract_files() {
     );
 
     let review_map: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("review-map.json")).unwrap())
-            .unwrap();
+        serde_json::from_str(&std::fs::read_to_string(out.join("review-map.json"))?)?;
     assert_eq!(review_map["schema"], "tokmd.review_map.v1");
     assert_eq!(
         review_map["evidence"]["summary"]["details"],
@@ -890,14 +903,15 @@ fn scenario_write_review_packet_creates_contract_files() {
         "diff_coverage"
     );
     assert!(
-        review_map["items"][0]["proof_refs"]
-            .as_array()
-            .unwrap()
+        review_map
+            .pointer("/items/0/proof_refs")
+            .and_then(|v| v.as_array())
+            .context("invalid /items/0/proof_refs")?
             .is_empty(),
         "review-map item proof refs should stay empty when no proof evidence is imported"
     );
 
-    let review_map_md = std::fs::read_to_string(out.join("review-map.md")).unwrap();
+    let review_map_md = std::fs::read_to_string(out.join("review-map.md"))?;
     assert!(!review_map_md.contains("Proof evidence overview"));
     assert!(review_map_md.contains("# Review Map"));
     assert!(review_map_md.contains("Evidence overview: 1 available"));
@@ -916,7 +930,7 @@ fn scenario_write_review_packet_creates_contract_files() {
         "tokmd cockpit --base main --head feature --review-packet-dir <REVIEW_PACKET_DIR>"
     ));
 
-    let comment_md = std::fs::read_to_string(out.join("comment.md")).unwrap();
+    let comment_md = std::fs::read_to_string(out.join("comment.md"))?;
     assert!(comment_md.contains("Evidence availability"));
     assert!(comment_md.contains("1 available"));
     assert!(comment_md.contains("4 unavailable"));
@@ -926,11 +940,12 @@ fn scenario_write_review_packet_creates_contract_files() {
     assert!(comment_md.contains("[Evidence gates](evidence.json)"));
     assert!(comment_md.contains("[Review map](review-map.md)"));
     assert!(comment_md.contains("[Full cockpit receipt](cockpit.json)"));
+    Ok(())
 }
 
 #[test]
-fn scenario_review_map_orders_review_first_by_evidence_risk() {
-    let dir = tempfile::tempdir().unwrap();
+fn scenario_review_map_orders_review_first_by_evidence_risk() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let mut receipt = minimal_receipt();
     receipt.evidence.mutation.meta.status = GateStatus::Pass;
     receipt.evidence.mutation.meta.commit_match = CommitMatch::Exact;
@@ -976,11 +991,10 @@ fn scenario_review_map_orders_review_first_by_evidence_risk() {
     ];
     let out = dir.path().join("review");
 
-    tokmd_cockpit::render::write_review_packet(&out, &receipt).unwrap();
+    tokmd_cockpit::render::write_review_packet(&out, &receipt)?;
 
     let review_map: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("review-map.json")).unwrap())
-            .unwrap();
+        serde_json::from_str(&std::fs::read_to_string(out.join("review-map.json"))?)?;
     assert_eq!(review_map["items"][0]["rank"], 1);
     assert_eq!(review_map["items"][0]["path"], "src/missing.rs");
     assert_eq!(review_map["items"][0]["source_index"], 1);
@@ -997,13 +1011,13 @@ fn scenario_review_map_orders_review_first_by_evidence_risk() {
         "cockpit.json#/review_plan/0"
     );
 
-    let review_map_md = std::fs::read_to_string(out.join("review-map.md")).unwrap();
+    let review_map_md = std::fs::read_to_string(out.join("review-map.md"))?;
     let missing_pos = review_map_md
         .find("1. `src/missing.rs`")
-        .expect("missing-evidence item should be first");
+        .context("missing-evidence item should be first")?;
     let available_pos = review_map_md
         .find("2. `src/available.rs`")
-        .expect("available-evidence item should be second");
+        .context("available-evidence item should be second")?;
     assert!(
         missing_pos < available_pos,
         "review-map Markdown should order missing evidence before raw size"
@@ -1012,11 +1026,13 @@ fn scenario_review_map_orders_review_first_by_evidence_risk() {
         "Review-first signal: Evidence is missing for this item; repair or acknowledge the missing proof before relying on it."
     ));
     assert!(review_map_md.contains("do not treat this packet as a merge verdict"));
+    Ok(())
 }
 
 #[test]
-fn scenario_review_map_orders_contract_paths_before_ordinary_low_priority_items() {
-    let dir = tempfile::tempdir().unwrap();
+fn scenario_review_map_orders_contract_paths_before_ordinary_low_priority_items()
+-> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let mut receipt = minimal_receipt();
     receipt.review_plan = vec![
         ReviewItem {
@@ -1036,11 +1052,10 @@ fn scenario_review_map_orders_contract_paths_before_ordinary_low_priority_items(
     ];
     let out = dir.path().join("review");
 
-    tokmd_cockpit::render::write_review_packet(&out, &receipt).unwrap();
+    tokmd_cockpit::render::write_review_packet(&out, &receipt)?;
 
     let review_map: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("review-map.json")).unwrap())
-            .unwrap();
+        serde_json::from_str(&std::fs::read_to_string(out.join("review-map.json"))?)?;
     assert_eq!(
         review_map["items"][0]["path"],
         "crates/tokmd/schemas/review-map.schema.json"
@@ -1053,13 +1068,13 @@ fn scenario_review_map_orders_contract_paths_before_ordinary_low_priority_items(
     assert_eq!(review_map["items"][1]["path"], "docs/tutorial.md");
     assert_eq!(review_map["items"][1]["source_index"], 0);
 
-    let review_map_md = std::fs::read_to_string(out.join("review-map.md")).unwrap();
+    let review_map_md = std::fs::read_to_string(out.join("review-map.md"))?;
     let schema_pos = review_map_md
         .find("1. `crates/tokmd/schemas/review-map.schema.json`")
-        .expect("schema contract item should be first");
+        .context("schema contract item should be first")?;
     let ordinary_pos = review_map_md
         .find("2. `docs/tutorial.md`")
-        .expect("ordinary low-priority item should be second");
+        .context("ordinary low-priority item should be second")?;
     assert!(
         schema_pos < ordinary_pos,
         "schema contract paths should be reviewed before ordinary low-priority docs"
@@ -1067,11 +1082,12 @@ fn scenario_review_map_orders_contract_paths_before_ordinary_low_priority_items(
     assert!(review_map_md.contains(
         "Review-first signal: Contract or policy path changed; review before ordinary implementation changes."
     ));
+    Ok(())
 }
 
 #[test]
-fn scenario_write_review_packet_includes_imported_proof_evidence() {
-    let dir = tempfile::tempdir().unwrap();
+fn scenario_write_review_packet_includes_imported_proof_evidence() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let mut receipt = minimal_receipt();
     receipt.review_plan = vec![
         ReviewItem {
@@ -1125,15 +1141,17 @@ fn scenario_write_review_packet_includes_imported_proof_evidence() {
   "unknown_files": []
 }"#,
         "proof-run-observation.json",
-    )
-    .unwrap();
+    )?;
 
-    tokmd_cockpit::render::write_review_packet_with_proof_evidence(&out, &receipt, &[proof])
-        .unwrap();
+    tokmd_cockpit::render::write_review_packet_with_proof_evidence(&out, &receipt, &[proof])?;
 
     let evidence: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("evidence.json")).unwrap()).unwrap();
-    let proof = evidence["proof"].as_array().expect("proof evidence array");
+        serde_json::from_str(&std::fs::read_to_string(out.join("evidence.json"))?)?;
+    let proof = evidence
+        .get("proof")
+        .context("missing proof")?
+        .as_array()
+        .context("proof evidence array")?;
     assert_eq!(proof.len(), 1);
     assert_eq!(proof[0]["kind"], "proof_run_observation");
     assert_eq!(proof[0]["source"], "proof/proof-run-observation.json");
@@ -1158,7 +1176,7 @@ fn scenario_write_review_packet_includes_imported_proof_evidence() {
     );
 
     let manifest: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("manifest.json")).unwrap()).unwrap();
+        serde_json::from_str(&std::fs::read_to_string(out.join("manifest.json"))?)?;
     assert_eq!(
         manifest["verdict"]["reason"],
         "cockpit review packets are advisory by default"
@@ -1167,9 +1185,11 @@ fn scenario_write_review_packet_includes_imported_proof_evidence() {
         manifest["verdict"]["evidence"]["details"], "evidence.json#/gates",
         "imported proof should not change gate verdict counts yet"
     );
-    let artifacts = manifest["artifacts"]
+    let artifacts = manifest
+        .get("artifacts")
+        .context("missing artifacts")?
         .as_array()
-        .expect("manifest artifacts");
+        .context("manifest artifacts")?;
     assert!(
         artifacts.iter().any(|artifact| {
             artifact["id"] == "proof-run-observation"
@@ -1181,14 +1201,18 @@ fn scenario_write_review_packet_includes_imported_proof_evidence() {
     );
 
     let review_map: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("review-map.json")).unwrap())
-            .unwrap();
-    let items = review_map["items"].as_array().expect("review-map items");
+        serde_json::from_str(&std::fs::read_to_string(out.join("review-map.json"))?)?;
+    let items = review_map
+        .get("items")
+        .context("missing items")?
+        .as_array()
+        .context("review-map items")?;
     assert_eq!(items.len(), 2);
     assert!(
-        review_map["evidence"]["refs"]
-            .as_array()
-            .unwrap()
+        review_map
+            .pointer("/evidence/refs")
+            .and_then(|v| v.as_array())
+            .context("invalid /evidence/refs")?
             .iter()
             .any(|reference| reference == "evidence.json#/proof"),
         "packet-level review-map evidence refs should link to imported proof evidence"
@@ -1203,11 +1227,16 @@ fn scenario_write_review_packet_includes_imported_proof_evidence() {
         "matching review item should link to packet-local source proof artifact"
     );
     assert!(
-        items[1]["proof_refs"].as_array().unwrap().is_empty(),
+        items
+            .get(1)
+            .and_then(|item| item.get("proof_refs"))
+            .and_then(|v| v.as_array())
+            .context("invalid /1/proof_refs")?
+            .is_empty(),
         "unrelated review item must not inherit proof refs"
     );
 
-    let review_map_md = std::fs::read_to_string(out.join("review-map.md")).unwrap();
+    let review_map_md = std::fs::read_to_string(out.join("review-map.md"))?;
     assert!(review_map_md.contains("Proof evidence overview:"));
     assert!(review_map_md.contains("- Required proof: 0 passed, 0 failed, 0 missing"));
     assert!(review_map_md.contains("- Advisory proof: 0 available, 0 missing"));
@@ -1225,11 +1254,12 @@ fn scenario_write_review_packet_includes_imported_proof_evidence() {
     assert!(review_map_md.contains("evidence.json#/proof/0"));
     assert!(review_map_md.contains("proof/proof-run-observation.json#/scopes/0"));
 
-    let comment_md = std::fs::read_to_string(out.join("comment.md")).unwrap();
+    let comment_md = std::fs::read_to_string(out.join("comment.md"))?;
     assert!(comment_md.contains("Proof evidence"));
     assert!(comment_md.contains("Required proof: 0 passed, 0 failed, 0 missing"));
     assert!(comment_md.contains("Advisory proof: 0 available, 0 missing"));
     assert!(comment_md.contains("Proof freshness: 0 exact, 1 partial, 0 stale, 0 unknown"));
+    Ok(())
 }
 
 #[test]
@@ -1350,8 +1380,9 @@ fn scenario_review_packet_preserves_command_failure_and_source() -> anyhow::Resu
 }
 
 #[test]
-fn scenario_write_review_packet_keeps_ambiguous_multiscope_proof_packet_level() {
-    let dir = tempfile::tempdir().unwrap();
+fn scenario_write_review_packet_keeps_ambiguous_multiscope_proof_packet_level() -> anyhow::Result<()>
+{
+    let dir = tempfile::tempdir()?;
     let mut receipt = minimal_receipt();
     receipt.review_plan = vec![
         ReviewItem {
@@ -1415,40 +1446,56 @@ fn scenario_write_review_packet_keeps_ambiguous_multiscope_proof_packet_level() 
   "unknown_files": []
 }"#,
         "proof-run-observation.json",
-    )
-    .unwrap();
+    )?;
 
-    tokmd_cockpit::render::write_review_packet_with_proof_evidence(&out, &receipt, &[proof])
-        .unwrap();
+    tokmd_cockpit::render::write_review_packet_with_proof_evidence(&out, &receipt, &[proof])?;
 
     let evidence: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("evidence.json")).unwrap()).unwrap();
-    let proof = evidence["proof"].as_array().expect("proof evidence array");
+        serde_json::from_str(&std::fs::read_to_string(out.join("evidence.json"))?)?;
+    let proof = evidence
+        .get("proof")
+        .context("missing proof")?
+        .as_array()
+        .context("proof evidence array")?;
     assert_eq!(proof.len(), 2);
 
     let review_map: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("review-map.json")).unwrap())
-            .unwrap();
-    let items = review_map["items"].as_array().expect("review-map items");
+        serde_json::from_str(&std::fs::read_to_string(out.join("review-map.json"))?)?;
+    let items = review_map
+        .get("items")
+        .context("missing items")?
+        .as_array()
+        .context("review-map items")?;
     assert_eq!(items.len(), 2);
     assert!(
-        review_map["evidence"]["refs"]
-            .as_array()
-            .unwrap()
+        review_map
+            .pointer("/evidence/refs")
+            .and_then(|v| v.as_array())
+            .context("invalid /evidence/refs")?
             .iter()
             .any(|reference| reference == "evidence.json#/proof"),
         "multi-scope proof should stay visible at packet level"
     );
     assert!(
-        items[0]["proof_refs"].as_array().unwrap().is_empty(),
+        items
+            .first()
+            .and_then(|item| item.get("proof_refs"))
+            .and_then(|v| v.as_array())
+            .context("invalid /0/proof_refs")?
+            .is_empty(),
         "ambiguous top-level changed_files must not attach all scopes to the cockpit item"
     );
     assert!(
-        items[1]["proof_refs"].as_array().unwrap().is_empty(),
+        items
+            .get(1)
+            .and_then(|item| item.get("proof_refs"))
+            .and_then(|v| v.as_array())
+            .context("invalid /1/proof_refs")?
+            .is_empty(),
         "ambiguous top-level changed_files must not attach all scopes to the CLI item"
     );
 
-    let review_map_md = std::fs::read_to_string(out.join("review-map.md")).unwrap();
+    let review_map_md = std::fs::read_to_string(out.join("review-map.md"))?;
     assert!(review_map_md.contains("Proof evidence overview:"));
     assert!(review_map_md.contains("- Required proof: 0 passed, 0 failed, 0 missing"));
     assert!(review_map_md.contains("- Freshness: 0 exact, 2 partial, 0 stale, 0 unknown"));
@@ -1458,11 +1505,12 @@ fn scenario_write_review_packet_keeps_ambiguous_multiscope_proof_packet_level() 
         0,
         "ambiguous multi-scope proof should not render item-level proof blocks"
     );
+    Ok(())
 }
 
 #[test]
-fn scenario_write_review_packet_includes_imported_doc_artifacts_evidence() {
-    let dir = tempfile::tempdir().unwrap();
+fn scenario_write_review_packet_includes_imported_doc_artifacts_evidence() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let mut receipt = minimal_receipt();
     receipt.review_plan = vec![
         ReviewItem {
@@ -1495,19 +1543,17 @@ fn scenario_write_review_packet_includes_imported_doc_artifacts_evidence() {
   "errors": []
 }"#,
         "target/docs/doc-artifacts-check.json",
-    )
-    .unwrap();
+    )?;
 
     tokmd_cockpit::render::write_review_packet_with_imported_evidence(
         &out,
         &receipt,
         &[],
         Some(&doc_artifacts),
-    )
-    .unwrap();
+    )?;
 
     let evidence: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("evidence.json")).unwrap()).unwrap();
+        serde_json::from_str(&std::fs::read_to_string(out.join("evidence.json"))?)?;
     assert_eq!(
         evidence["doc_artifacts"]["source"],
         "docs/doc-artifacts-check.json"
@@ -1538,10 +1584,12 @@ fn scenario_write_review_packet_includes_imported_doc_artifacts_evidence() {
     );
 
     let manifest: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("manifest.json")).unwrap()).unwrap();
-    let artifacts = manifest["artifacts"]
+        serde_json::from_str(&std::fs::read_to_string(out.join("manifest.json"))?)?;
+    let artifacts = manifest
+        .get("artifacts")
+        .context("missing artifacts")?
         .as_array()
-        .expect("manifest artifacts");
+        .context("manifest artifacts")?;
     assert!(
         artifacts.iter().any(|artifact| {
             artifact["id"] == "doc-artifacts-check"
@@ -1553,12 +1601,12 @@ fn scenario_write_review_packet_includes_imported_doc_artifacts_evidence() {
     );
 
     let review_map: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("review-map.json")).unwrap())
-            .unwrap();
+        serde_json::from_str(&std::fs::read_to_string(out.join("review-map.json"))?)?;
     assert!(
-        review_map["evidence"]["refs"]
-            .as_array()
-            .unwrap()
+        review_map
+            .pointer("/evidence/refs")
+            .and_then(|v| v.as_array())
+            .context("invalid /evidence/refs")?
             .iter()
             .any(|reference| reference == "evidence.json#/doc_artifacts"),
         "packet-level review-map evidence refs should link to doc-artifacts evidence"
@@ -1580,9 +1628,10 @@ fn scenario_write_review_packet_includes_imported_doc_artifacts_evidence() {
         "docs/doc-artifacts-check.json"
     );
     assert!(
-        review_map["items"][0]["reproduce"]
-            .as_array()
-            .unwrap()
+        review_map
+            .pointer("/items/0/reproduce")
+            .and_then(|v| v.as_array())
+            .context("invalid /items/0/reproduce")?
             .iter()
             .any(|command| command.as_str()
                 == Some(
@@ -1591,9 +1640,10 @@ fn scenario_write_review_packet_includes_imported_doc_artifacts_evidence() {
         "source-of-truth review items should include the docs checker receipt command"
     );
     assert!(
-        review_map["items"][1]["reproduce"]
-            .as_array()
-            .unwrap()
+        review_map
+            .pointer("/items/1/reproduce")
+            .and_then(|v| v.as_array())
+            .context("invalid /items/1/reproduce")?
             .iter()
             .any(|command| command.as_str()
                 == Some(
@@ -1602,7 +1652,7 @@ fn scenario_write_review_packet_includes_imported_doc_artifacts_evidence() {
         "active review-packet contract docs should include the docs checker receipt command"
     );
 
-    let review_map_md = std::fs::read_to_string(out.join("review-map.md")).unwrap();
+    let review_map_md = std::fs::read_to_string(out.join("review-map.md"))?;
     assert!(review_map_md.contains("Doc artifacts: verified"));
     assert!(review_map_md.contains("evidence.json#/doc_artifacts"));
     assert!(review_map_md.contains("docs/doc-artifacts-check.json"));
@@ -1612,16 +1662,18 @@ fn scenario_write_review_packet_includes_imported_doc_artifacts_evidence() {
         )
     );
 
-    let comment_md = std::fs::read_to_string(out.join("comment.md")).unwrap();
+    let comment_md = std::fs::read_to_string(out.join("comment.md"))?;
     assert!(comment_md.contains("Doc artifacts"));
     assert!(comment_md.contains(
         "verified (1 required docs, 11 family files, 1 active goals, 9 spec-index artifacts, 2 spec-index lanes)"
     ));
+    Ok(())
 }
 
 #[test]
-fn scenario_write_review_packet_marks_missing_doc_artifacts_for_source_of_truth_change() {
-    let dir = tempfile::tempdir().unwrap();
+fn scenario_write_review_packet_marks_missing_doc_artifacts_for_source_of_truth_change()
+-> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let mut receipt = minimal_receipt();
     receipt.review_plan = vec![ReviewItem {
         path: ".jules/goals/active.toml".to_string(),
@@ -1632,10 +1684,10 @@ fn scenario_write_review_packet_marks_missing_doc_artifacts_for_source_of_truth_
     }];
     let out = dir.path().join("review");
 
-    tokmd_cockpit::render::write_review_packet(&out, &receipt).unwrap();
+    tokmd_cockpit::render::write_review_packet(&out, &receipt)?;
 
     let evidence: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("evidence.json")).unwrap()).unwrap();
+        serde_json::from_str(&std::fs::read_to_string(out.join("evidence.json"))?)?;
     assert_eq!(evidence["doc_artifacts"]["availability"], "missing");
     assert_eq!(
         evidence["doc_artifacts"]["source_schema"],
@@ -1644,7 +1696,7 @@ fn scenario_write_review_packet_marks_missing_doc_artifacts_for_source_of_truth_
     assert!(evidence["doc_artifacts"]["source"].is_null());
     assert!(evidence["doc_artifacts"]["checked"].is_null());
 
-    let review_map_md = std::fs::read_to_string(out.join("review-map.md")).unwrap();
+    let review_map_md = std::fs::read_to_string(out.join("review-map.md"))?;
     assert!(review_map_md.contains(
         "Review-first signal: Source-of-truth artifact changed; review the governing contract before ordinary files."
     ));
@@ -1656,14 +1708,15 @@ fn scenario_write_review_packet_marks_missing_doc_artifacts_for_source_of_truth_
         )
     );
 
-    let comment_md = std::fs::read_to_string(out.join("comment.md")).unwrap();
+    let comment_md = std::fs::read_to_string(out.join("comment.md"))?;
     assert!(comment_md.contains("Doc artifacts"));
     assert!(comment_md.contains("missing for source-of-truth changes"));
+    Ok(())
 }
 
 #[test]
-fn scenario_review_map_md_includes_packet_level_proof_overview() {
-    let dir = tempfile::tempdir().unwrap();
+fn scenario_review_map_md_includes_packet_level_proof_overview() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let mut receipt = minimal_receipt();
     receipt.review_plan = vec![ReviewItem {
         path: "crates/tokmd-cockpit/src/render/review_map.rs".to_string(),
@@ -1703,15 +1756,17 @@ fn scenario_review_map_md_includes_packet_level_proof_overview() {
   }
 }"#,
         "coverage-receipt.json",
-    )
-    .unwrap();
+    )?;
 
-    tokmd_cockpit::render::write_review_packet_with_proof_evidence(&out, &receipt, &[proof])
-        .unwrap();
+    tokmd_cockpit::render::write_review_packet_with_proof_evidence(&out, &receipt, &[proof])?;
 
     let evidence: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("evidence.json")).unwrap()).unwrap();
-    let proof = evidence["proof"].as_array().expect("proof evidence array");
+        serde_json::from_str(&std::fs::read_to_string(out.join("evidence.json"))?)?;
+    let proof = evidence
+        .get("proof")
+        .context("missing proof")?
+        .as_array()
+        .context("proof evidence array")?;
     assert_eq!(proof.len(), 1);
     assert_eq!(proof[0]["kind"], "coverage_receipt");
     assert_eq!(proof[0]["run_id"], "12345");
@@ -1724,7 +1779,7 @@ fn scenario_review_map_md_includes_packet_level_proof_overview() {
     assert_eq!(proof[0]["event_name"], "pull_request");
     assert_eq!(proof[0]["ref_name"], "feature");
 
-    let review_map_md = std::fs::read_to_string(out.join("review-map.md")).unwrap();
+    let review_map_md = std::fs::read_to_string(out.join("review-map.md"))?;
     assert!(review_map_md.contains("Proof evidence overview:"));
     assert!(review_map_md.contains("- Required proof: 0 passed, 0 failed, 0 missing"));
     assert!(review_map_md.contains("- Advisory proof: 0 available, 0 missing"));
@@ -1738,6 +1793,7 @@ fn scenario_review_map_md_includes_packet_level_proof_overview() {
         review_map_md.contains("Evidence references:"),
         "review map should still point reviewers to packet evidence refs"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -1745,14 +1801,15 @@ fn scenario_review_map_md_includes_packet_level_proof_overview() {
 // ===========================================================================
 
 #[test]
-fn scenario_load_trend_missing_baseline() {
-    let dir = tempfile::tempdir().unwrap();
+fn scenario_load_trend_missing_baseline() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let receipt = minimal_receipt();
     let missing = dir.path().join("nonexistent.json");
 
-    let trend = load_and_compute_trend(&missing, &receipt).unwrap();
+    let trend = load_and_compute_trend(&missing, &receipt)?;
 
     assert!(!trend.baseline_available);
+    Ok(())
 }
 
 // ===========================================================================
@@ -1760,15 +1817,16 @@ fn scenario_load_trend_missing_baseline() {
 // ===========================================================================
 
 #[test]
-fn scenario_load_trend_invalid_json() {
-    let dir = tempfile::tempdir().unwrap();
+fn scenario_load_trend_invalid_json() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let receipt = minimal_receipt();
     let path = dir.path().join("baseline.json");
-    std::fs::write(&path, "not valid json").unwrap();
+    std::fs::write(&path, "not valid json")?;
 
-    let trend = load_and_compute_trend(&path, &receipt).unwrap();
+    let trend = load_and_compute_trend(&path, &receipt)?;
 
     assert!(!trend.baseline_available);
+    Ok(())
 }
 
 // ===========================================================================
@@ -1776,29 +1834,30 @@ fn scenario_load_trend_invalid_json() {
 // ===========================================================================
 
 #[test]
-fn scenario_load_trend_valid_baseline() {
-    let dir = tempfile::tempdir().unwrap();
+fn scenario_load_trend_valid_baseline() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let mut baseline = minimal_receipt();
     baseline.code_health.score = 70;
     baseline.risk.score = 30;
-    let baseline_json = serde_json::to_string_pretty(&baseline).unwrap();
+    let baseline_json = serde_json::to_string_pretty(&baseline)?;
     let path = dir.path().join("baseline.json");
-    std::fs::write(&path, &baseline_json).unwrap();
+    std::fs::write(&path, &baseline_json)?;
 
     let mut current = minimal_receipt();
     current.code_health.score = 90;
     current.risk.score = 10;
 
-    let trend = load_and_compute_trend(&path, &current).unwrap();
+    let trend = load_and_compute_trend(&path, &current)?;
 
     assert!(trend.baseline_available);
-    let health = trend.health.unwrap();
+    let health = trend.health.context("missing health")?;
     assert_eq!(health.direction, TrendDirection::Improving);
     assert_eq!(health.current, 90.0);
     assert_eq!(health.previous, 70.0);
 
-    let risk = trend.risk.unwrap();
+    let risk = trend.risk.context("missing risk")?;
     assert_eq!(risk.direction, TrendDirection::Improving); // lower risk is better
+    Ok(())
 }
 
 #[test]
