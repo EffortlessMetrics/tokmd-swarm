@@ -1,6 +1,7 @@
 //! Deep tests for cockpit receipt construction, evidence gates, sparklines,
 //! trend comparison, change surface, review plan ranking, and rendering.
 
+use anyhow::Context;
 use serde_json::Value;
 use tokmd_cockpit::*;
 
@@ -117,14 +118,14 @@ fn cockpit_receipt_empty_files_produces_valid_receipt() {
 // =============================================================================
 
 #[test]
-fn cockpit_receipt_json_roundtrip_preserves_all_fields() {
+fn cockpit_receipt_json_roundtrip_preserves_all_fields() -> anyhow::Result<()> {
     let stats = vec![
         make_file_stat("src/lib.rs", 100, 20),
         make_file_stat("tests/test.rs", 50, 10),
     ];
     let r = build_receipt(&stats);
-    let json_str = serde_json::to_string_pretty(&r).unwrap();
-    let back: CockpitReceipt = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string_pretty(&r)?;
+    let back: CockpitReceipt = serde_json::from_str(&json_str)?;
 
     assert_eq!(back.schema_version, r.schema_version);
     assert_eq!(back.mode, r.mode);
@@ -137,20 +138,22 @@ fn cockpit_receipt_json_roundtrip_preserves_all_fields() {
     );
     assert_eq!(back.review_plan.len(), r.review_plan.len());
     assert_eq!(back.code_health.score, r.code_health.score);
+    Ok(())
 }
 
 #[test]
-fn cockpit_receipt_serialized_twice_is_deterministic() {
+fn cockpit_receipt_serialized_twice_is_deterministic() -> anyhow::Result<()> {
     let r = build_receipt(&[make_file_stat("src/main.rs", 50, 10)]);
-    let json1 = serde_json::to_string(&r).unwrap();
-    let json2 = serde_json::to_string(&r).unwrap();
+    let json1 = serde_json::to_string(&r)?;
+    let json2 = serde_json::to_string(&r)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 #[test]
-fn cockpit_receipt_json_has_required_envelope_keys() {
+fn cockpit_receipt_json_has_required_envelope_keys() -> anyhow::Result<()> {
     let r = build_receipt(&[make_file_stat("src/lib.rs", 10, 0)]);
-    let val: Value = serde_json::to_value(r).unwrap();
+    let val: Value = serde_json::to_value(r)?;
     for key in &[
         "schema_version",
         "mode",
@@ -167,6 +170,7 @@ fn cockpit_receipt_json_has_required_envelope_keys() {
     ] {
         assert!(val.get(key).is_some(), "missing key: {key}");
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -359,7 +363,7 @@ fn evidence_mutation_gate_survivors_accessible() {
 }
 
 #[test]
-fn evidence_diff_coverage_roundtrip() {
+fn evidence_diff_coverage_roundtrip() -> anyhow::Result<()> {
     let gate = DiffCoverageGate {
         meta: minimal_gate_meta(GateStatus::Pass),
         lines_added: 100,
@@ -367,10 +371,11 @@ fn evidence_diff_coverage_roundtrip() {
         coverage_pct: 95.0,
         uncovered_hunks: vec![],
     };
-    let json = serde_json::to_string(&gate).unwrap();
-    let back: DiffCoverageGate = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&gate)?;
+    let back: DiffCoverageGate = serde_json::from_str(&json)?;
     assert_eq!(back.coverage_pct, 95.0);
     assert_eq!(back.lines_covered, 95);
+    Ok(())
 }
 
 #[test]
@@ -393,7 +398,7 @@ fn evidence_complexity_gate_threshold() {
 }
 
 #[test]
-fn evidence_all_optional_gates_serialized_when_present() {
+fn evidence_all_optional_gates_serialized_when_present() -> anyhow::Result<()> {
     let evidence = Evidence {
         overall_status: GateStatus::Warn,
         mutation: MutationGate {
@@ -439,23 +444,25 @@ fn evidence_all_optional_gates_serialized_when_present() {
             threshold_exceeded: false,
         }),
     };
-    let val: Value = serde_json::to_value(evidence).unwrap();
+    let val: Value = serde_json::to_value(evidence)?;
     assert!(val["diff_coverage"].is_object());
     assert!(val["contracts"].is_object());
     assert!(val["supply_chain"].is_object());
     assert!(val["determinism"].is_object());
     assert!(val["complexity"].is_object());
+    Ok(())
 }
 
 #[test]
-fn evidence_optional_gates_omitted_when_none() {
+fn evidence_optional_gates_omitted_when_none() -> anyhow::Result<()> {
     let evidence = minimal_evidence();
-    let json = serde_json::to_string(&evidence).unwrap();
+    let json = serde_json::to_string(&evidence)?;
     assert!(!json.contains("\"diff_coverage\""));
     assert!(!json.contains("\"contracts\""));
     assert!(!json.contains("\"supply_chain\""));
     assert!(!json.contains("\"determinism\""));
     assert!(!json.contains("\"complexity\""));
+    Ok(())
 }
 
 // =============================================================================
@@ -615,7 +622,7 @@ fn trend_metric_degrading_has_negative_delta() {
 }
 
 #[test]
-fn trend_comparison_with_all_metrics_roundtrips() {
+fn trend_comparison_with_all_metrics_roundtrips() -> anyhow::Result<()> {
     let trend = TrendComparison {
         baseline_available: true,
         baseline_path: Some("baseline.json".to_string()),
@@ -643,10 +650,14 @@ fn trend_comparison_with_all_metrics_roundtrips() {
             avg_cognitive_delta: Some(0.0),
         }),
     };
-    let json_str = serde_json::to_string(&trend).unwrap();
-    let back: TrendComparison = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&trend)?;
+    let back: TrendComparison = serde_json::from_str(&json_str)?;
     assert!(back.baseline_available);
-    assert_eq!(back.health.unwrap().direction, TrendDirection::Improving);
+    assert_eq!(
+        back.health.context("missing health")?.direction,
+        TrendDirection::Improving
+    );
+    Ok(())
 }
 
 // =============================================================================
@@ -693,10 +704,11 @@ fn round_pct_rounds_correctly() {
 // =============================================================================
 
 #[test]
-fn render_json_produces_valid_json() {
+fn render_json_produces_valid_json() -> anyhow::Result<()> {
     let r = build_receipt(&[make_file_stat("src/lib.rs", 10, 5)]);
-    let json_str = render::render_json(&r).unwrap();
-    let _val: Value = serde_json::from_str(&json_str).unwrap();
+    let json_str = render::render_json(&r)?;
+    let _val: Value = serde_json::from_str(&json_str)?;
+    Ok(())
 }
 
 #[test]
@@ -734,7 +746,7 @@ fn render_comment_md_contains_summary() {
 // =============================================================================
 
 #[test]
-fn gate_status_all_variants_roundtrip() {
+fn gate_status_all_variants_roundtrip() -> anyhow::Result<()> {
     for status in [
         GateStatus::Pass,
         GateStatus::Warn,
@@ -742,10 +754,11 @@ fn gate_status_all_variants_roundtrip() {
         GateStatus::Skipped,
         GateStatus::Pending,
     ] {
-        let json = serde_json::to_string(&status).unwrap();
-        let back: GateStatus = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&status)?;
+        let back: GateStatus = serde_json::from_str(&json)?;
         assert_eq!(back, status);
     }
+    Ok(())
 }
 
 #[test]

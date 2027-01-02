@@ -117,9 +117,9 @@ mod tests {
 }"#;
 
     #[test]
-    fn parses_doc_artifacts_check_receipt() {
+    fn parses_doc_artifacts_check_receipt() -> anyhow::Result<()> {
         let input = parse_doc_artifacts_evidence_input(VALID_RECEIPT, "target/docs/check.json")
-            .expect("valid doc artifacts receipt");
+            .context("valid doc artifacts receipt")?;
 
         assert_eq!(input.receipt.schema, DOC_ARTIFACTS_CHECK_SCHEMA);
         assert_eq!(input.receipt.checked.required_docs, 1);
@@ -128,18 +128,20 @@ mod tests {
         assert_eq!(input.receipt.checked.spec_index_artifacts, 9);
         assert_eq!(input.receipt.checked.spec_index_lanes, 2);
         assert_eq!(input.availability(), "available");
+        Ok(())
     }
 
     #[test]
-    fn parses_legacy_doc_artifacts_check_receipt_without_spec_index_counts() {
+    fn parses_legacy_doc_artifacts_check_receipt_without_spec_index_counts() -> anyhow::Result<()> {
         let input = parse_doc_artifacts_evidence_input(LEGACY_RECEIPT, "target/docs/check.json")
-            .expect("legacy doc artifacts receipt");
+            .context("legacy doc artifacts receipt")?;
 
         assert_eq!(input.receipt.checked.required_docs, 1);
         assert_eq!(input.receipt.checked.family_files, 11);
         assert_eq!(input.receipt.checked.active_goals, 1);
         assert_eq!(input.receipt.checked.spec_index_artifacts, 0);
         assert_eq!(input.receipt.checked.spec_index_lanes, 0);
+        Ok(())
     }
 
     #[test]

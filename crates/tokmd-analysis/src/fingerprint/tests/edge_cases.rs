@@ -1,6 +1,7 @@
 //! Edge-case BDD tests for corporate fingerprint detection.
 
 use crate::fingerprint::build_corporate_fingerprint;
+use anyhow::Context;
 use tokmd_git::GitCommit;
 
 fn commit(author: &str) -> GitCommit {
@@ -135,18 +136,23 @@ fn given_mixed_valid_ignored_and_malformed_when_fingerprinted_then_only_valid_co
 // ── Scenario: serialization preserves all fields ────────────────────
 
 #[test]
-fn given_fingerprint_when_serialized_then_contains_expected_fields() {
+fn given_fingerprint_when_serialized_then_contains_expected_fields() -> anyhow::Result<()> {
     let commits = vec![commit("a@foo.com"), commit("b@foo.com"), commit("c@bar.io")];
     let fp = build_corporate_fingerprint(&commits);
-    let json = serde_json::to_value(fp).expect("should serialize");
+    let json = serde_json::to_value(fp).context("should serialize")?;
 
-    let domains = json["domains"].as_array().unwrap();
+    let domains = json
+        .get("domains")
+        .context("missing domains")?
+        .as_array()
+        .context("domains must be an array")?;
     assert_eq!(domains.len(), 2);
 
-    let first = &domains[0];
+    let first = domains.first().context("missing domain")?;
     assert!(first.get("domain").is_some());
     assert!(first.get("commits").is_some());
     assert!(first.get("pct").is_some());
+    Ok(())
 }
 
 // ── Scenario: pct is exactly 1.0 for single domain ─────────────────

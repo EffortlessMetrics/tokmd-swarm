@@ -17,6 +17,7 @@
 //! - CorporateFingerprint Clone preserves all fields
 
 use crate::fingerprint::build_corporate_fingerprint;
+use anyhow::Context;
 use tokmd_analysis_types::{CorporateFingerprint, DomainStat};
 use tokmd_git::GitCommit;
 
@@ -35,17 +36,18 @@ fn commit(author: &str) -> GitCommit {
 // ===========================================================================
 
 #[test]
-fn domain_stat_serde_round_trip() {
+fn domain_stat_serde_round_trip() -> anyhow::Result<()> {
     let stat = DomainStat {
         domain: "acme.com".to_string(),
         commits: 42,
         pct: 0.75,
     };
-    let json = serde_json::to_string(&stat).unwrap();
-    let deserialized: DomainStat = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&stat)?;
+    let deserialized: DomainStat = serde_json::from_str(&json)?;
     assert_eq!(stat.domain, deserialized.domain);
     assert_eq!(stat.commits, deserialized.commits);
     assert!((stat.pct - deserialized.pct).abs() < f32::EPSILON);
+    Ok(())
 }
 
 // ===========================================================================
@@ -53,17 +55,18 @@ fn domain_stat_serde_round_trip() {
 // ===========================================================================
 
 #[test]
-fn domain_stat_json_shape() {
+fn domain_stat_json_shape() -> anyhow::Result<()> {
     let stat = DomainStat {
         domain: "example.org".to_string(),
         commits: 10,
         pct: 0.5,
     };
-    let v: serde_json::Value = serde_json::to_value(stat).unwrap();
+    let v: serde_json::Value = serde_json::to_value(stat)?;
     assert!(v.is_object());
     assert_eq!(v["domain"], "example.org");
     assert_eq!(v["commits"], 10);
     assert_eq!(v["pct"], 0.5);
+    Ok(())
 }
 
 // ===========================================================================
@@ -71,13 +74,14 @@ fn domain_stat_json_shape() {
 // ===========================================================================
 
 #[test]
-fn corporate_fingerprint_deserializes_from_known_json() {
+fn corporate_fingerprint_deserializes_from_known_json() -> anyhow::Result<()> {
     let json = r#"{"domains":[{"domain":"acme.com","commits":5,"pct":0.625},{"domain":"public-email","commits":3,"pct":0.375}]}"#;
-    let fp: CorporateFingerprint = serde_json::from_str(json).unwrap();
+    let fp: CorporateFingerprint = serde_json::from_str(json)?;
     assert_eq!(fp.domains.len(), 2);
     assert_eq!(fp.domains[0].domain, "acme.com");
     assert_eq!(fp.domains[0].commits, 5);
     assert_eq!(fp.domains[1].domain, "public-email");
+    Ok(())
 }
 
 // ===========================================================================
@@ -85,15 +89,23 @@ fn corporate_fingerprint_deserializes_from_known_json() {
 // ===========================================================================
 
 #[test]
-fn corporate_fingerprint_serde_round_trip() {
+fn corporate_fingerprint_serde_round_trip() -> anyhow::Result<()> {
     let commits = vec![
         commit("a@corp.io"),
         commit("b@corp.io"),
         commit("c@gmail.com"),
     ];
     let original = build_corporate_fingerprint(&commits);
-    let json = serde_json::to_string(&original).unwrap();
-    let deserialized: CorporateFingerprint = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&original)?;
+    let deserialized: CorporateFingerprint = serde_json::from_str(&json)?;
+    assert_eq!(
+        deserialized
+            .domains
+            .iter()
+            .map(|d| (d.domain.as_str(), d.commits, d.pct))
+            .collect::<Vec<_>>(),
+        [("corp.io", 2, 2.0 / 3.0), ("public-email", 1, 1.0 / 3.0)]
+    );
 
     assert_eq!(original.domains.len(), deserialized.domains.len());
     for (a, b) in original.domains.iter().zip(deserialized.domains.iter()) {
@@ -101,6 +113,7 @@ fn corporate_fingerprint_serde_round_trip() {
         assert_eq!(a.commits, b.commits);
         assert!((a.pct - b.pct).abs() < f32::EPSILON);
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -177,7 +190,7 @@ fn three_way_tie_sorted_alphabetically() {
 // ===========================================================================
 
 #[test]
-fn large_mixed_batch_correct_counts() {
+fn large_mixed_batch_correct_counts() -> anyhow::Result<()> {
     let mut commits: Vec<GitCommit> = Vec::new();
 
     // 20 ignored
@@ -218,22 +231,23 @@ fn large_mixed_batch_correct_counts() {
         .domains
         .iter()
         .find(|d| d.domain == "public-email")
-        .unwrap();
+        .context("missing public-email domain")?;
     assert_eq!(public.commits, 15);
 
     let bigcorp = fp
         .domains
         .iter()
         .find(|d| d.domain == "bigcorp.com")
-        .unwrap();
+        .context("missing bigcorp.com domain")?;
     assert_eq!(bigcorp.commits, 7);
 
     let smallco = fp
         .domains
         .iter()
         .find(|d| d.domain == "smallco.io")
-        .unwrap();
+        .context("missing smallco.io domain")?;
     assert_eq!(smallco.commits, 3);
+    Ok(())
 }
 
 // ===========================================================================
@@ -373,7 +387,7 @@ fn full_commit_fields_do_not_affect_extraction() {
 // ===========================================================================
 
 #[test]
-fn public_email_pct_accurate_at_scale() {
+fn public_email_pct_accurate_at_scale() -> anyhow::Result<()> {
     let mut commits: Vec<GitCommit> = Vec::new();
     // 300 public
     for i in 0..300 {
@@ -389,7 +403,7 @@ fn public_email_pct_accurate_at_scale() {
         .domains
         .iter()
         .find(|d| d.domain == "public-email")
-        .unwrap();
+        .context("missing public-email domain")?;
     assert_eq!(public.commits, 300);
     assert!(
         (public.pct - 0.6).abs() < 0.01,
@@ -401,13 +415,14 @@ fn public_email_pct_accurate_at_scale() {
         .domains
         .iter()
         .find(|d| d.domain == "bigcorp.com")
-        .unwrap();
+        .context("missing bigcorp.com domain")?;
     assert_eq!(corp.commits, 200);
     assert!(
         (corp.pct - 0.4).abs() < 0.01,
         "expected ~0.4, got {}",
         corp.pct
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -415,10 +430,11 @@ fn public_email_pct_accurate_at_scale() {
 // ===========================================================================
 
 #[test]
-fn empty_fingerprint_serializes_correctly() {
+fn empty_fingerprint_serializes_correctly() -> anyhow::Result<()> {
     let fp = build_corporate_fingerprint(&[]);
-    let json = serde_json::to_string(&fp).unwrap();
+    let json = serde_json::to_string(&fp)?;
     assert_eq!(json, r#"{"domains":[]}"#);
+    Ok(())
 }
 
 // ===========================================================================
@@ -463,11 +479,12 @@ fn various_noreply_github_prefixes_all_ignored() {
 // ===========================================================================
 
 #[test]
-fn json_round_trip_preserves_empty_domains() {
+fn json_round_trip_preserves_empty_domains() -> anyhow::Result<()> {
     let fp = CorporateFingerprint { domains: vec![] };
-    let json = serde_json::to_string(&fp).unwrap();
-    let deserialized: CorporateFingerprint = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&fp)?;
+    let deserialized: CorporateFingerprint = serde_json::from_str(&json)?;
     assert!(deserialized.domains.is_empty());
+    Ok(())
 }
 
 // ===========================================================================
@@ -475,7 +492,7 @@ fn json_round_trip_preserves_empty_domains() {
 // ===========================================================================
 
 #[test]
-fn subdomains_are_kept_distinct_not_merged() {
+fn subdomains_are_kept_distinct_not_merged() -> anyhow::Result<()> {
     let commits = vec![
         commit("a@eng.corp.com"),
         commit("b@sales.corp.com"),
@@ -488,15 +505,16 @@ fn subdomains_are_kept_distinct_not_merged() {
         .domains
         .iter()
         .find(|d| d.domain == "eng.corp.com")
-        .unwrap();
+        .context("missing eng.corp.com domain")?;
     assert_eq!(eng.commits, 2);
 
     let sales = fp
         .domains
         .iter()
         .find(|d| d.domain == "sales.corp.com")
-        .unwrap();
+        .context("missing sales.corp.com domain")?;
     assert_eq!(sales.commits, 1);
+    Ok(())
 }
 
 // ===========================================================================

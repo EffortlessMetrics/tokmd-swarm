@@ -201,24 +201,27 @@ mod tests {
     }
 
     #[test]
-    fn read_head_empty() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn read_head_empty() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("empty");
-        File::create(&path).unwrap();
+        File::create(&path)?;
 
-        let bytes = read_head(&path, 10).unwrap();
+        let bytes = read_head(&path, 10)?;
         assert!(bytes.is_empty());
+
+        Ok(())
     }
 
     #[test]
-    fn read_head_small() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn read_head_small() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("small");
-        let mut f = File::create(&path).unwrap();
-        f.write_all(b"hello").unwrap();
+        let mut f = File::create(&path)?;
+        f.write_all(b"hello")?;
 
-        let bytes = read_head(&path, 10).unwrap();
+        let bytes = read_head(&path, 10)?;
         assert_eq!(bytes, b"hello");
+        Ok(())
     }
 
     #[test]
@@ -245,14 +248,15 @@ mod tests {
     }
 
     #[test]
-    fn read_head_limit() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn read_head_limit() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("limit");
-        let mut f = File::create(&path).unwrap();
-        f.write_all(b"hello world").unwrap();
+        let mut f = File::create(&path)?;
+        f.write_all(b"hello world")?;
 
-        let bytes = read_head(&path, 5).unwrap();
+        let bytes = read_head(&path, 5)?;
         assert_eq!(bytes, b"hello");
+        Ok(())
     }
 
     #[test]
@@ -325,142 +329,160 @@ mod tests {
     }
 
     #[test]
-    fn read_head_tail_small() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn read_head_tail_small() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("small");
-        let mut f = File::create(&path).unwrap();
-        f.write_all(b"hello").unwrap();
+        let mut f = File::create(&path)?;
+        f.write_all(b"hello")?;
 
-        let bytes = read_head_tail(&path, 10).unwrap();
+        let bytes = read_head_tail(&path, 10)?;
         assert_eq!(bytes, b"hello");
+
+        Ok(())
     }
 
     #[test]
-    fn read_head_tail_large() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn read_head_tail_large() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("large");
-        let mut f = File::create(&path).unwrap();
-        f.write_all(b"0123456789").unwrap();
+        let mut f = File::create(&path)?;
+        f.write_all(b"0123456789")?;
 
-        let bytes = read_head_tail(&path, 4).unwrap();
+        let bytes = read_head_tail(&path, 4)?;
         assert_eq!(bytes, b"0189");
+
+        Ok(())
     }
 
     #[test]
-    fn read_head_tail_odd() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn read_head_tail_odd() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("odd");
-        let mut f = File::create(&path).unwrap();
-        f.write_all(b"0123456789").unwrap();
+        let mut f = File::create(&path)?;
+        f.write_all(b"0123456789")?;
 
-        let bytes = read_head_tail(&path, 5).unwrap();
+        let bytes = read_head_tail(&path, 5)?;
         assert_eq!(bytes, b"01789");
+
+        Ok(())
     }
 
     #[test]
-    fn read_lines_returns_actual_content() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn read_lines_returns_actual_content() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("lines.txt");
-        let mut f = File::create(&path).unwrap();
-        writeln!(f, "first line").unwrap();
-        writeln!(f, "second line").unwrap();
-        writeln!(f, "third line").unwrap();
+        let mut f = File::create(&path)?;
+        writeln!(f, "first line")?;
+        writeln!(f, "second line")?;
+        writeln!(f, "third line")?;
 
-        let lines = read_lines(&path, 10, 10000).unwrap();
+        let lines = read_lines(&path, 10, 10000)?;
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[0], "first line");
         assert_eq!(lines[1], "second line");
         assert_eq!(lines[2], "third line");
+
+        Ok(())
     }
 
     #[test]
-    fn read_lines_respects_max_lines_limit() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn read_lines_respects_max_lines_limit() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("many_lines.txt");
-        let mut f = File::create(&path).unwrap();
+        let mut f = File::create(&path)?;
         for i in 0..10 {
-            writeln!(f, "line {}", i).unwrap();
+            writeln!(f, "line {}", i)?;
         }
 
-        let lines = read_lines(&path, 3, 10000).unwrap();
+        let lines = read_lines(&path, 3, 10000)?;
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[0], "line 0");
         assert_eq!(lines[1], "line 1");
         assert_eq!(lines[2], "line 2");
+
+        Ok(())
     }
 
     #[test]
-    fn read_lines_respects_max_bytes_limit() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn read_lines_respects_max_bytes_limit() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("bytes_limited.txt");
-        let mut f = File::create(&path).unwrap();
+        let mut f = File::create(&path)?;
         for i in 0..10 {
-            writeln!(f, "line {:04}", i).unwrap();
+            writeln!(f, "line {:04}", i)?;
         }
 
-        let lines = read_lines(&path, 100, 25).unwrap();
+        let lines = read_lines(&path, 100, 25)?;
         assert_eq!(lines, ["line 0000", "line 0001"]);
+        Ok(())
     }
 
     #[test]
-    fn read_lines_bytes_accumulate_correctly() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn read_lines_bytes_accumulate_correctly() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("accumulate.txt");
-        let mut f = File::create(&path).unwrap();
-        writeln!(f, "12345").unwrap();
-        writeln!(f, "67890").unwrap();
-        writeln!(f, "abcde").unwrap();
-        writeln!(f, "fghij").unwrap();
+        let mut f = File::create(&path)?;
+        writeln!(f, "12345")?;
+        writeln!(f, "67890")?;
+        writeln!(f, "abcde")?;
+        writeln!(f, "fghij")?;
 
-        let lines = read_lines(&path, 100, 10).unwrap();
+        let lines = read_lines(&path, 100, 10)?;
         assert_eq!(lines, ["12345"], "line terminators spend the budget");
+        Ok(())
     }
 
     #[test]
-    fn read_lines_single_line_at_limit() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn read_lines_single_line_at_limit() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("single.txt");
-        let mut f = File::create(&path).unwrap();
-        writeln!(f, "exactlyten").unwrap();
+        let mut f = File::create(&path)?;
+        writeln!(f, "exactlyten")?;
 
-        let lines = read_lines(&path, 1, 10000).unwrap();
+        let lines = read_lines(&path, 1, 10000)?;
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0], "exactlyten");
+
+        Ok(())
     }
 
     #[test]
-    fn read_lines_bytes_limit_stops_after_reaching_threshold() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn read_lines_bytes_limit_stops_after_reaching_threshold() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("threshold.txt");
-        let mut f = File::create(&path).unwrap();
-        writeln!(f, "aaaaa").unwrap();
-        writeln!(f, "bbbbb").unwrap();
-        writeln!(f, "ccccc").unwrap();
+        let mut f = File::create(&path)?;
+        writeln!(f, "aaaaa")?;
+        writeln!(f, "bbbbb")?;
+        writeln!(f, "ccccc")?;
 
-        let lines = read_lines(&path, 100, 9).unwrap();
+        let lines = read_lines(&path, 100, 9)?;
         assert_eq!(lines, ["aaaaa"]);
+        Ok(())
     }
 
     #[test]
-    fn read_text_capped_returns_actual_content() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn read_text_capped_returns_actual_content() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("text.txt");
-        let mut f = File::create(&path).unwrap();
-        f.write_all(b"Hello, World!").unwrap();
+        let mut f = File::create(&path)?;
+        f.write_all(b"Hello, World!")?;
 
-        let text = read_text_capped(&path, 100).unwrap();
+        let text = read_text_capped(&path, 100)?;
         assert_eq!(text, "Hello, World!");
+
+        Ok(())
     }
 
     #[test]
-    fn read_text_capped_respects_limit() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn read_text_capped_respects_limit() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("long_text.txt");
-        let mut f = File::create(&path).unwrap();
-        f.write_all(b"The quick brown fox jumps over the lazy dog")
-            .unwrap();
+        let mut f = File::create(&path)?;
+        f.write_all(b"The quick brown fox jumps over the lazy dog")?;
 
-        let text = read_text_capped(&path, 9).unwrap();
+        let text = read_text_capped(&path, 9)?;
         assert_eq!(text, "The quick");
+
+        Ok(())
     }
 }

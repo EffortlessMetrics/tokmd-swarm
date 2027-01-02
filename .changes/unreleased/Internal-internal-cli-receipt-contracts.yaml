@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Require successful CLI runs and check receipt rows, embedded totals, path redaction and stable output."

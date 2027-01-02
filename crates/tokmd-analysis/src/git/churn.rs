@@ -130,6 +130,7 @@ fn classify_trend(slope: f64) -> TrendClass {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Context;
     use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
     fn export_with_paths(paths: &[&str]) -> ExportData {
@@ -157,7 +158,7 @@ mod tests {
     }
 
     #[test]
-    fn slope_signs_make_sense() {
+    fn slope_signs_make_sense() -> anyhow::Result<()> {
         let export = export_with_paths(&["src/lib.rs"]);
         let commits = vec![
             tokmd_git::GitCommit {
@@ -183,7 +184,11 @@ mod tests {
             },
         ];
         let report = build_predictive_churn_report(&export, &commits, std::path::Path::new("."));
-        let trend = report.per_module.get("core").unwrap();
+        let trend = report
+            .per_module
+            .get("core")
+            .context("missing core module")?;
         assert!(trend.slope >= 0.0);
+        Ok(())
     }
 }

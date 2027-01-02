@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Use the active Cargo checkout for no-panic checks when worktrees share a test build."

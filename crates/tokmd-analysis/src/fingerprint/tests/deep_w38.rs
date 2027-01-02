@@ -14,6 +14,7 @@
 //! - Two corporate domains with unequal counts sort by count desc
 
 use crate::fingerprint::build_corporate_fingerprint;
+use anyhow::Context;
 use tokmd_analysis_types::DomainStat;
 use tokmd_git::GitCommit;
 
@@ -132,14 +133,18 @@ fn higher_commit_count_sorted_first() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn corporate_fingerprint_json_shape() {
+fn corporate_fingerprint_json_shape() -> anyhow::Result<()> {
     let commits = vec![commit("dev@corp.io"), commit("user@gmail.com")];
     let fp = build_corporate_fingerprint(&commits);
-    let v: serde_json::Value = serde_json::to_value(fp).unwrap();
+    let v: serde_json::Value = serde_json::to_value(fp)?;
 
     assert!(v.is_object());
     assert!(v.get("domains").is_some());
-    let domains = v["domains"].as_array().unwrap();
+    let domains = v
+        .get("domains")
+        .context("missing domains")?
+        .as_array()
+        .context("domains must be an array")?;
     assert_eq!(domains.len(), 2);
 
     // Each domain entry has domain, commits, pct
@@ -151,6 +156,7 @@ fn corporate_fingerprint_json_shape() {
         assert!(d["commits"].is_number());
         assert!(d["pct"].is_number());
     }
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -174,7 +180,7 @@ fn single_corporate_commit_pct_one() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn mixed_ignored_and_corporate_pct() {
+fn mixed_ignored_and_corporate_pct() -> anyhow::Result<()> {
     let mut commits = Vec::new();
     // 5 ignored
     for i in 0..5 {
@@ -191,7 +197,11 @@ fn mixed_ignored_and_corporate_pct() {
     let total: u32 = fp.domains.iter().map(|d| d.commits).sum();
     assert_eq!(total, 5, "4 corporate + 1 public = 5");
 
-    let acme = fp.domains.iter().find(|d| d.domain == "acme.com").unwrap();
+    let acme = fp
+        .domains
+        .iter()
+        .find(|d| d.domain == "acme.com")
+        .context("missing acme.com domain")?;
     assert_eq!(acme.commits, 4);
     assert!(
         (acme.pct - 0.8).abs() < 0.01,
@@ -203,13 +213,14 @@ fn mixed_ignored_and_corporate_pct() {
         .domains
         .iter()
         .find(|d| d.domain == "public-email")
-        .unwrap();
+        .context("missing public-email domain")?;
     assert_eq!(public.commits, 1);
     assert!(
         (public.pct - 0.2).abs() < 0.01,
         "public should be 20%, got {}",
         public.pct
     );
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -251,12 +262,13 @@ fn localhost_is_ignored() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn domain_stat_deserializes_from_json() {
+fn domain_stat_deserializes_from_json() -> anyhow::Result<()> {
     let json = r#"{"domain":"test.org","commits":7,"pct":0.35}"#;
-    let stat: DomainStat = serde_json::from_str(json).unwrap();
+    let stat: DomainStat = serde_json::from_str(json)?;
     assert_eq!(stat.domain, "test.org");
     assert_eq!(stat.commits, 7);
     assert!((stat.pct - 0.35).abs() < 0.01);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -264,7 +276,7 @@ fn domain_stat_deserializes_from_json() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn deterministic_output_across_calls() {
+fn deterministic_output_across_calls() -> anyhow::Result<()> {
     let commits = vec![
         commit("a@alpha.com"),
         commit("b@beta.com"),
@@ -274,9 +286,10 @@ fn deterministic_output_across_calls() {
     let fp1 = build_corporate_fingerprint(&commits);
     let fp2 = build_corporate_fingerprint(&commits);
 
-    let json1 = serde_json::to_string(&fp1).unwrap();
-    let json2 = serde_json::to_string(&fp2).unwrap();
+    let json1 = serde_json::to_string(&fp1)?;
+    let json2 = serde_json::to_string(&fp2)?;
     assert_eq!(json1, json2, "output must be deterministic");
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════

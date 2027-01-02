@@ -3,6 +3,7 @@
 //! Additional coverage for churn falling trend, coupling sort order,
 //! intent unknown percentage, bus factor sorting, and freshness edge cases.
 
+use anyhow::Context;
 use std::path::Path;
 
 use super::super::{build_git_report, build_predictive_churn_report};
@@ -55,7 +56,7 @@ fn commit(ts: i64, author: &str, subject: &str, files: &[&str]) -> GitCommit {
 // Scenario: Churn with decreasing activity has falling trend
 // ===========================================================================
 #[test]
-fn scenario_churn_decreasing_activity_falling() {
+fn scenario_churn_decreasing_activity_falling() -> anyhow::Result<()> {
     // Given: decreasing commits per week: 5, 4, 3, 2, 1
     let exp = export(vec![file_row("src/lib.rs", "src", 100)]);
     let mut commits = Vec::new();
@@ -70,20 +71,21 @@ fn scenario_churn_decreasing_activity_falling() {
     let report = build_predictive_churn_report(&exp, &commits, Path::new("."));
 
     // Then: negative slope → falling
-    let trend = report.per_module.get("src").expect("module present");
+    let trend = report.per_module.get("src").context("module present")?;
     assert!(
         trend.slope < 0.0,
         "decreasing activity should have negative slope, got {}",
         trend.slope
     );
     assert_eq!(trend.classification, TrendClass::Falling);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Churn with multiple modules tracks each independently
 // ===========================================================================
 #[test]
-fn scenario_churn_multiple_modules_independent() {
+fn scenario_churn_multiple_modules_independent() -> anyhow::Result<()> {
     // Given: two modules, one active and one dormant
     let exp = export(vec![
         file_row("api/handler.rs", "api", 100),
@@ -103,16 +105,17 @@ fn scenario_churn_multiple_modules_independent() {
     assert!(report.per_module.contains_key("api"));
     assert!(report.per_module.contains_key("db"));
     // db has only 1 data point → flat
-    let db_trend = report.per_module.get("db").unwrap();
+    let db_trend = report.per_module.get("db").context("missing db module")?;
     assert_eq!(db_trend.slope, 0.0);
     assert_eq!(db_trend.classification, TrendClass::Flat);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Coupling rows sorted by count descending
 // ===========================================================================
 #[test]
-fn scenario_coupling_sorted_by_count_desc() {
+fn scenario_coupling_sorted_by_count_desc() -> anyhow::Result<()> {
     // Given: three modules with different coupling strengths
     let exp = export(vec![
         file_row("a/f.rs", "a", 50),
@@ -132,20 +135,21 @@ fn scenario_coupling_sorted_by_count_desc() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: coupling sorted by count desc: a-b(3), b-c(2), a-c(1)
     assert_eq!(report.coupling.len(), 3);
     assert_eq!(report.coupling[0].count, 3);
     assert_eq!(report.coupling[1].count, 2);
     assert_eq!(report.coupling[2].count, 1);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Intent with unconventional messages yields high unknown_pct
 // ===========================================================================
 #[test]
-fn scenario_intent_unconventional_messages_high_unknown_pct() {
+fn scenario_intent_unconventional_messages_high_unknown_pct() -> anyhow::Result<()> {
     // Given: commits with non-conventional messages
     let exp = export(vec![file_row("src/lib.rs", "src", 100)]);
     let commits = vec![
@@ -156,21 +160,22 @@ fn scenario_intent_unconventional_messages_high_unknown_pct() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: 3 out of 4 are "other" → unknown_pct = 0.75
-    let intent = report.intent.as_ref().expect("intent present");
+    let intent = report.intent.as_ref().context("intent present")?;
     assert_eq!(intent.overall.other, 3);
     assert_eq!(intent.overall.feat, 1);
     assert_eq!(intent.overall.total, 4);
     assert_eq!(intent.unknown_pct, 0.75);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Bus factor sorted by authors ascending then module name
 // ===========================================================================
 #[test]
-fn scenario_bus_factor_sort_order() {
+fn scenario_bus_factor_sort_order() -> anyhow::Result<()> {
     // Given: three modules with varying author counts
     let exp = export(vec![
         file_row("z/f.rs", "z", 50),
@@ -189,7 +194,7 @@ fn scenario_bus_factor_sort_order() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: sorted by authors asc, then module name asc
     assert_eq!(report.bus_factor.len(), 3);
@@ -199,13 +204,14 @@ fn scenario_bus_factor_sort_order() {
     assert_eq!(report.bus_factor[1].authors, 2);
     assert_eq!(report.bus_factor[2].module, "z"); // 2 authors, "z" > "a"
     assert_eq!(report.bus_factor[2].authors, 2);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Freshness all stale files yields 100% stale
 // ===========================================================================
 #[test]
-fn scenario_freshness_all_stale() {
+fn scenario_freshness_all_stale() -> anyhow::Result<()> {
     // Given: all files changed over 365 days ago
     let now = 1000 * DAY;
     let exp = export(vec![
@@ -220,19 +226,20 @@ fn scenario_freshness_all_stale() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: all tracked files are stale
     assert_eq!(report.freshness.stale_files, 2);
     assert_eq!(report.freshness.total_files, 2);
     assert_eq!(report.freshness.stale_pct, 1.0);
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Freshness module p90 and avg reflect data
 // ===========================================================================
 #[test]
-fn scenario_freshness_module_p90_positive() {
+fn scenario_freshness_module_p90_positive() -> anyhow::Result<()> {
     // Given: a module with files of different ages
     let now = 500 * DAY;
     let exp = export(vec![
@@ -247,22 +254,27 @@ fn scenario_freshness_module_p90_positive() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
     // Then: module freshness has positive avg_days and p90
     assert_eq!(report.freshness.by_module.len(), 1);
-    let module = &report.freshness.by_module[0];
+    let module = report
+        .freshness
+        .by_module
+        .first()
+        .context("missing module freshness")?;
     assert_eq!(module.module, "src");
     assert!(module.avg_days > 0.0, "avg_days should be positive");
     assert!(module.p90_days > 0.0, "p90_days should be positive");
     assert!(module.p90_days >= module.avg_days, "p90 should be >= avg");
+    Ok(())
 }
 
 // ===========================================================================
 // Scenario: Churn r2 is between 0.0 and 1.0
 // ===========================================================================
 #[test]
-fn scenario_churn_r2_bounded() {
+fn scenario_churn_r2_bounded() -> anyhow::Result<()> {
     // Given: multiple commits over several weeks
     let exp = export(vec![file_row("src/lib.rs", "src", 100)]);
     let commits: Vec<GitCommit> = (1..=10)
@@ -273,10 +285,11 @@ fn scenario_churn_r2_bounded() {
     let report = build_predictive_churn_report(&exp, &commits, Path::new("."));
 
     // Then: r2 is in [0.0, 1.0]
-    let trend = report.per_module.get("src").expect("module present");
+    let trend = report.per_module.get("src").context("module present")?;
     assert!(
         trend.r2 >= 0.0 && trend.r2 <= 1.0,
         "r2 should be bounded [0,1], got {}",
         trend.r2
     );
+    Ok(())
 }

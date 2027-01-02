@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Check rendered analysis values and require the specific errors for unavailable OBJ and MIDI formats."

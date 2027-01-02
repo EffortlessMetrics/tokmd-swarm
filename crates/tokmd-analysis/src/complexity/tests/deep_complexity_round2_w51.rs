@@ -3,6 +3,7 @@
 //! Focuses on cyclomatic complexity with varied control flow patterns,
 //! cognitive complexity scoring, risk indicator thresholds, and sorting.
 
+use anyhow::Context;
 use std::fs;
 use std::path::PathBuf;
 
@@ -37,23 +38,26 @@ fn make_export(rows: Vec<FileRow>) -> ExportData {
     }
 }
 
-fn write_temp_files(files: &[(&str, &str)]) -> (tempfile::TempDir, Vec<PathBuf>) {
-    let dir = tempfile::tempdir().expect("create tempdir");
+fn write_temp_files(files: &[(&str, &str)]) -> anyhow::Result<(tempfile::TempDir, Vec<PathBuf>)> {
+    let dir = tempfile::tempdir().context("create tempdir")?;
     let mut paths = Vec::new();
     for (rel, content) in files {
         let full = dir.path().join(rel);
         if let Some(parent) = full.parent() {
-            fs::create_dir_all(parent).unwrap();
+            fs::create_dir_all(parent)?;
         }
-        fs::write(&full, content).unwrap();
+        fs::write(&full, content)?;
         paths.push(PathBuf::from(rel));
     }
-    (dir, paths)
+    Ok((dir, paths))
 }
 
-fn analyze(files: &[(&str, &str, &str)], detail: bool) -> tokmd_analysis_types::ComplexityReport {
+fn analyze(
+    files: &[(&str, &str, &str)],
+    detail: bool,
+) -> anyhow::Result<tokmd_analysis_types::ComplexityReport> {
     let file_entries: Vec<(&str, &str)> = files.iter().map(|(p, _, c)| (*p, *c)).collect();
-    let (dir, paths) = write_temp_files(&file_entries);
+    let (dir, paths) = write_temp_files(&file_entries)?;
     let rows: Vec<FileRow> = files
         .iter()
         .map(|(p, lang, c)| make_row(p, lang, c.lines().count()))
@@ -66,7 +70,6 @@ fn analyze(files: &[(&str, &str, &str)], detail: bool) -> tokmd_analysis_types::
         &AnalysisLimits::default(),
         detail,
     )
-    .unwrap()
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -77,39 +80,43 @@ mod cyclomatic_patterns {
     use super::*;
 
     #[test]
-    fn while_loop_adds_one() {
+    fn while_loop_adds_one() -> anyhow::Result<()> {
         let code = "fn run() {\n    while true {\n        break;\n    }\n}\n";
-        let r = analyze(&[("w.rs", "Rust", code)], false);
+        let r = analyze(&[("w.rs", "Rust", code)], false)?;
         // Base 1 + 1 while = 2
         assert_eq!(r.files[0].cyclomatic_complexity, 2);
+        Ok(())
     }
 
     #[test]
-    fn loop_keyword_adds_one() {
+    fn loop_keyword_adds_one() -> anyhow::Result<()> {
         let code = "fn run() {\n    loop {\n        break;\n    }\n}\n";
-        let r = analyze(&[("l.rs", "Rust", code)], false);
+        let r = analyze(&[("l.rs", "Rust", code)], false)?;
         // Base 1 + 1 loop = 2
         assert_eq!(r.files[0].cyclomatic_complexity, 2);
+        Ok(())
     }
 
     #[test]
-    fn logical_and_or_adds_complexity() {
+    fn logical_and_or_adds_complexity() -> anyhow::Result<()> {
         let code = "fn check(a: bool, b: bool, c: bool) -> bool {\n    a && b || c\n}\n";
-        let r = analyze(&[("logic.rs", "Rust", code)], false);
+        let r = analyze(&[("logic.rs", "Rust", code)], false)?;
         // Base 1 + 1 && + 1 || = 3
         assert_eq!(r.files[0].cyclomatic_complexity, 3);
+        Ok(())
     }
 
     #[test]
-    fn question_mark_operator_adds_one() {
+    fn question_mark_operator_adds_one() -> anyhow::Result<()> {
         let code = "fn try_it() -> Result<(), ()> {\n    let x = ok()?;\n    Ok(())\n}\n";
-        let r = analyze(&[("q.rs", "Rust", code)], false);
+        let r = analyze(&[("q.rs", "Rust", code)], false)?;
         // Base 1 + 1 ? = 2
         assert_eq!(r.files[0].cyclomatic_complexity, 2);
+        Ok(())
     }
 
     #[test]
-    fn deeply_nested_ifs_accumulate() {
+    fn deeply_nested_ifs_accumulate() -> anyhow::Result<()> {
         let code = r#"fn deep(x: i32) {
     if x > 0 {
         if x > 10 {
@@ -122,21 +129,23 @@ mod cyclomatic_patterns {
     }
 }
 "#;
-        let r = analyze(&[("deep.rs", "Rust", code)], false);
+        let r = analyze(&[("deep.rs", "Rust", code)], false)?;
         // Base 1 + 4 ifs = 5
         assert_eq!(r.files[0].cyclomatic_complexity, 5);
+        Ok(())
     }
 
     #[test]
-    fn python_for_while_if() {
+    fn python_for_while_if() -> anyhow::Result<()> {
         let code = "def f(items):\n    for item in items:\n        while item > 0:\n            if item % 2 == 0:\n                item -= 1\n";
-        let r = analyze(&[("f.py", "Python", code)], false);
+        let r = analyze(&[("f.py", "Python", code)], false)?;
         // Base 1 + 1 for + 1 while + 1 if = 4
         assert_eq!(r.files[0].cyclomatic_complexity, 4);
+        Ok(())
     }
 
     #[test]
-    fn go_select_case() {
+    fn go_select_case() -> anyhow::Result<()> {
         let code = r#"func main() {
     select {
     case msg := <-ch1:
@@ -146,20 +155,22 @@ mod cyclomatic_patterns {
     }
 }
 "#;
-        let r = analyze(&[("main.go", "Go", code)], false);
+        let r = analyze(&[("main.go", "Go", code)], false)?;
         // Base 1 + select + 2 case = depends on implementation
         assert!(r.files[0].cyclomatic_complexity >= 2);
+        Ok(())
     }
 
     #[test]
-    fn javascript_ternary_adds_one() {
+    fn javascript_ternary_adds_one() -> anyhow::Result<()> {
         let code = "function f(x) {\n    return x > 0 ? 'pos' : 'neg';\n}\n";
-        let r = analyze(&[("f.js", "JavaScript", code)], false);
+        let r = analyze(&[("f.js", "JavaScript", code)], false)?;
         // Base 1 + 1 ? (ternary)
         assert!(
             r.files[0].cyclomatic_complexity >= 2,
             "ternary should increase complexity"
         );
+        Ok(())
     }
 }
 
@@ -171,16 +182,21 @@ mod cognitive_scoring {
     use super::*;
 
     #[test]
-    fn linear_code_low_cognitive() {
+    fn linear_code_low_cognitive() -> anyhow::Result<()> {
         let code = "fn linear() {\n    let a = 1;\n    let b = 2;\n    let c = a + b;\n}\n";
-        let r = analyze(&[("lin.rs", "Rust", code)], false);
-        if let Some(cog) = r.files[0].cognitive_complexity {
-            assert!(cog <= 1, "linear code → cognitive ≤ 1, got {cog}");
-        }
+        let r = analyze(&[("lin.rs", "Rust", code)], false)?;
+        let cog = r
+            .files
+            .first()
+            .context("missing file")?
+            .cognitive_complexity
+            .context("missing cognitive complexity")?;
+        assert!(cog <= 1, "linear code → cognitive ≤ 1, got {cog}");
+        Ok(())
     }
 
     #[test]
-    fn nested_code_higher_cognitive_than_flat() {
+    fn nested_code_higher_cognitive_than_flat() -> anyhow::Result<()> {
         let flat = r#"fn flat(x: i32) {
     if x > 0 { println!("a"); }
     if x > 10 { println!("b"); }
@@ -197,15 +213,26 @@ mod cognitive_scoring {
     }
 }
 "#;
-        let r_flat = analyze(&[("flat.rs", "Rust", flat)], false);
-        let r_nested = analyze(&[("nested.rs", "Rust", nested)], false);
+        let r_flat = analyze(&[("flat.rs", "Rust", flat)], false)?;
+        let r_nested = analyze(&[("nested.rs", "Rust", nested)], false)?;
 
-        let cog_flat = r_flat.files[0].cognitive_complexity.unwrap_or(0);
-        let cog_nested = r_nested.files[0].cognitive_complexity.unwrap_or(0);
+        let cog_flat = r_flat
+            .files
+            .first()
+            .context("missing file")?
+            .cognitive_complexity
+            .unwrap_or(0);
+        let cog_nested = r_nested
+            .files
+            .first()
+            .context("missing file")?
+            .cognitive_complexity
+            .unwrap_or(0);
         assert!(
             cog_nested >= cog_flat,
             "nested ({cog_nested}) should be >= flat ({cog_flat})"
         );
+        Ok(())
     }
 }
 
@@ -217,25 +244,26 @@ mod risk_thresholds {
     use super::*;
 
     #[test]
-    fn simple_code_is_low_risk() {
+    fn simple_code_is_low_risk() -> anyhow::Result<()> {
         let code = "fn simple() {\n    let x = 1;\n}\n";
-        let r = analyze(&[("simple.rs", "Rust", code)], false);
+        let r = analyze(&[("simple.rs", "Rust", code)], false)?;
         assert_eq!(
             r.files[0].risk_level,
             ComplexityRisk::Low,
             "trivial code → low risk"
         );
+        Ok(())
     }
 
     #[test]
-    fn high_cyclomatic_elevates_risk() {
+    fn high_cyclomatic_elevates_risk() -> anyhow::Result<()> {
         // Generate code with many branches to push cyclomatic complexity high
         let mut code = String::from("fn complex(x: i32) {\n");
         for i in 0..30 {
             code.push_str(&format!("    if x > {i} {{ println!(\"{i}\"); }}\n"));
         }
         code.push_str("}\n");
-        let r = analyze(&[("complex.rs", "Rust", &code)], false);
+        let r = analyze(&[("complex.rs", "Rust", &code)], false)?;
         assert!(
             r.files[0].cyclomatic_complexity > 20,
             "should have high cyclomatic"
@@ -244,10 +272,11 @@ mod risk_thresholds {
             r.files[0].risk_level != ComplexityRisk::Low,
             "high cyclomatic → not low risk"
         );
+        Ok(())
     }
 
     #[test]
-    fn high_risk_files_count_matches() {
+    fn high_risk_files_count_matches() -> anyhow::Result<()> {
         let simple = "fn a() {}\n";
         let complex_code = {
             let mut s = String::from("fn b(x: i32) {\n");
@@ -263,7 +292,7 @@ mod risk_thresholds {
                 ("complex.rs", "Rust", &complex_code),
             ],
             false,
-        );
+        )?;
         let actual_high = r
             .files
             .iter()
@@ -275,6 +304,7 @@ mod risk_thresholds {
             })
             .count();
         assert_eq!(r.high_risk_files, actual_high);
+        Ok(())
     }
 }
 
@@ -286,7 +316,7 @@ mod sorting {
     use super::*;
 
     #[test]
-    fn files_sorted_by_cyclomatic_descending() {
+    fn files_sorted_by_cyclomatic_descending() -> anyhow::Result<()> {
         let low = "fn a() { let x = 1; }\n";
         let mid = "fn b(x: i32) {\n    if x > 0 { println!(\"a\"); }\n    if x > 1 { println!(\"b\"); }\n}\n";
         let high = {
@@ -304,7 +334,7 @@ mod sorting {
                 ("mid.rs", "Rust", mid),
             ],
             false,
-        );
+        )?;
         for w in r.files.windows(2) {
             assert!(
                 w[0].cyclomatic_complexity >= w[1].cyclomatic_complexity,
@@ -313,10 +343,11 @@ mod sorting {
                 w[1].cyclomatic_complexity
             );
         }
+        Ok(())
     }
 
     #[test]
-    fn tie_breaking_is_deterministic() {
+    fn tie_breaking_is_deterministic() -> anyhow::Result<()> {
         let code = "fn f() { let x = 1; }\n";
         let r1 = analyze(
             &[
@@ -325,7 +356,7 @@ mod sorting {
                 ("c.rs", "Rust", code),
             ],
             false,
-        );
+        )?;
         let r2 = analyze(
             &[
                 ("c.rs", "Rust", code),
@@ -333,10 +364,11 @@ mod sorting {
                 ("b.rs", "Rust", code),
             ],
             false,
-        );
+        )?;
         let paths1: Vec<&str> = r1.files.iter().map(|f| f.path.as_str()).collect();
         let paths2: Vec<&str> = r2.files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(paths1, paths2, "same complexity → deterministic path order");
+        Ok(())
     }
 }
 

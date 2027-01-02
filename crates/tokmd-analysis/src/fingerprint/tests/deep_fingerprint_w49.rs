@@ -4,6 +4,7 @@
 //! ignored domains, serde roundtrips, and property-based tests.
 
 use crate::fingerprint::build_corporate_fingerprint;
+use anyhow::Context;
 use tokmd_analysis_types::CorporateFingerprint;
 use tokmd_git::GitCommit;
 
@@ -97,7 +98,7 @@ fn ignored_domains_filtered() {
 // ── 6. Percentage calculation ───────────────────────────────────
 
 #[test]
-fn percentage_calculation() {
+fn percentage_calculation() -> anyhow::Result<()> {
     let commits = vec![
         commit("a@corp.io"),
         commit("b@corp.io"),
@@ -108,16 +109,17 @@ fn percentage_calculation() {
         .domains
         .iter()
         .find(|d| d.domain == "corp.io")
-        .unwrap();
+        .context("missing corp.io domain")?;
     let startup = report
         .domains
         .iter()
         .find(|d| d.domain == "startup.dev")
-        .unwrap();
+        .context("missing startup.dev domain")?;
     // 2/3 ≈ 0.6667
     assert!((corp.pct - 2.0 / 3.0).abs() < 0.001);
     // 1/3 ≈ 0.3333
     assert!((startup.pct - 1.0 / 3.0).abs() < 0.001);
+    Ok(())
 }
 
 // ── 7. Sorting: commits desc, domain asc ────────────────────────
@@ -174,7 +176,7 @@ fn domain_normalization() {
 // ── 10. Serde roundtrip preserves all fields ────────────────────
 
 #[test]
-fn serde_roundtrip_preserves_all_fields() {
+fn serde_roundtrip_preserves_all_fields() -> anyhow::Result<()> {
     let commits = vec![
         commit("a@acme.com"),
         commit("b@gmail.com"),
@@ -182,8 +184,20 @@ fn serde_roundtrip_preserves_all_fields() {
     ];
     let report = build_corporate_fingerprint(&commits);
 
-    let json = serde_json::to_string(&report).unwrap();
-    let deser: CorporateFingerprint = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let deser: CorporateFingerprint = serde_json::from_str(&json)?;
+    assert_eq!(
+        deser
+            .domains
+            .iter()
+            .map(|d| (d.domain.as_str(), d.commits, d.pct))
+            .collect::<Vec<_>>(),
+        [
+            ("acme.com", 1, 1.0 / 3.0),
+            ("public-email", 1, 1.0 / 3.0),
+            ("startup.dev", 1, 1.0 / 3.0)
+        ]
+    );
 
     assert_eq!(deser.domains.len(), report.domains.len());
     for (orig, rt) in report.domains.iter().zip(deser.domains.iter()) {
@@ -191,6 +205,7 @@ fn serde_roundtrip_preserves_all_fields() {
         assert_eq!(orig.commits, rt.commits);
         assert!((orig.pct - rt.pct).abs() < f32::EPSILON);
     }
+    Ok(())
 }
 
 // ── 11. Multiple @ signs → skipped ──────────────────────────────

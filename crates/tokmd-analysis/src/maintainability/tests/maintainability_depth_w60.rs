@@ -71,56 +71,84 @@ fn sample_complexity(cc: f64, loc: f64) -> ComplexityReport {
 // ===========================================================================
 
 #[test]
-fn given_trivial_code_when_simplified_then_near_max_score() {
+fn given_trivial_code_when_simplified_then_near_max_score() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // MI = 171 - 0.23*1 - 16.2*ln(1) = 170.77
-    let mi = compute_maintainability_index(1.0, 1.0, None).unwrap();
+    let mi =
+        compute_maintainability_index(1.0, 1.0, None).context("missing maintainability index")?;
     assert!((mi.score - 170.77).abs() < f64::EPSILON);
     assert_eq!(mi.grade, "A");
+
+    Ok(())
 }
 
 #[test]
-fn given_100_loc_10_cc_when_simplified_then_known_value() {
+fn given_100_loc_10_cc_when_simplified_then_known_value() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // MI = 171 - 0.23*10 - 16.2*ln(100) = 171 - 2.3 - 74.60 = 94.10
-    let mi = compute_maintainability_index(10.0, 100.0, None).unwrap();
+    let mi = compute_maintainability_index(10.0, 100.0, None)
+        .context("missing maintainability index")?;
     assert!((mi.score - 94.1).abs() < 0.01);
     assert_eq!(mi.grade, "A");
     assert_eq!(mi.avg_halstead_volume, None);
+
+    Ok(())
 }
 
 #[test]
-fn given_500_loc_20_cc_when_simplified_then_grade_b() {
+fn given_500_loc_20_cc_when_simplified_then_grade_b() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // MI = 171 - 0.23*20 - 16.2*ln(500) = 171 - 4.6 - 100.59 = 65.81
-    let mi = compute_maintainability_index(20.0, 500.0, None).unwrap();
+    let mi = compute_maintainability_index(20.0, 500.0, None)
+        .context("missing maintainability index")?;
     assert!(mi.score >= 65.0);
     assert!(mi.score < 85.0);
     assert_eq!(mi.grade, "B");
+
+    Ok(())
 }
 
 #[test]
-fn given_10000_loc_100_cc_when_simplified_then_grade_c() {
+fn given_10000_loc_100_cc_when_simplified_then_grade_c() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // MI = 171 - 0.23*100 - 16.2*ln(10000) = 171 - 23 - 149.21 = -1.21 -> clamped 0
-    let mi = compute_maintainability_index(100.0, 10000.0, None).unwrap();
+    let mi = compute_maintainability_index(100.0, 10000.0, None)
+        .context("missing maintainability index")?;
     assert_eq!(mi.score, 0.0);
     assert_eq!(mi.grade, "C");
+
+    Ok(())
 }
 
 #[test]
-fn given_zero_cc_when_simplified_then_only_loc_matters() {
-    let mi = compute_maintainability_index(0.0, 100.0, None).unwrap();
+fn given_zero_cc_when_simplified_then_only_loc_matters() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi =
+        compute_maintainability_index(0.0, 100.0, None).context("missing maintainability index")?;
     // MI = 171 - 0 - 16.2*ln(100) = 96.40
     assert!((mi.score - 96.4).abs() < 0.01);
+
+    Ok(())
 }
 
 #[test]
-fn given_fractional_loc_when_simplified_then_loc_rounded() {
-    let mi = compute_maintainability_index(5.0, 99.999, None).unwrap();
+fn given_fractional_loc_when_simplified_then_loc_rounded() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi = compute_maintainability_index(5.0, 99.999, None)
+        .context("missing maintainability index")?;
     assert_eq!(mi.avg_loc, 100.0);
+
+    Ok(())
 }
 
 #[test]
-fn given_small_fractional_loc_then_rounded_correctly() {
-    let mi = compute_maintainability_index(3.0, 0.005, None).unwrap();
+fn given_small_fractional_loc_then_rounded_correctly() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi =
+        compute_maintainability_index(3.0, 0.005, None).context("missing maintainability index")?;
     assert_eq!(mi.avg_loc, 0.01);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -128,33 +156,51 @@ fn given_small_fractional_loc_then_rounded_correctly() {
 // ===========================================================================
 
 #[test]
-fn given_halstead_200_when_full_then_known_value() {
+fn given_halstead_200_when_full_then_known_value() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // MI = 171 - 5.2*ln(200) - 0.23*10 - 16.2*ln(100) = 66.54
-    let mi = compute_maintainability_index(10.0, 100.0, Some(200.0)).unwrap();
+    let mi = compute_maintainability_index(10.0, 100.0, Some(200.0))
+        .context("missing maintainability index")?;
     assert!((mi.score - 66.54).abs() < 0.01);
     assert_eq!(mi.grade, "B");
     assert_eq!(mi.avg_halstead_volume, Some(200.0));
+
+    Ok(())
 }
 
 #[test]
-fn given_halstead_1_when_full_then_equals_simplified() {
+fn given_halstead_1_when_full_then_equals_simplified() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // ln(1) = 0, so 5.2*0 = 0
-    let simplified = compute_maintainability_index(10.0, 100.0, None).unwrap();
-    let full = compute_maintainability_index(10.0, 100.0, Some(1.0)).unwrap();
+    let simplified = compute_maintainability_index(10.0, 100.0, None)
+        .context("missing maintainability index")?;
+    let full = compute_maintainability_index(10.0, 100.0, Some(1.0))
+        .context("missing maintainability index")?;
     assert!((full.score - simplified.score).abs() < 0.01);
+
+    Ok(())
 }
 
 #[test]
-fn given_large_halstead_then_grade_c() {
-    let mi = compute_maintainability_index(50.0, 5000.0, Some(100000.0)).unwrap();
+fn given_large_halstead_then_grade_c() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi = compute_maintainability_index(50.0, 5000.0, Some(100000.0))
+        .context("missing maintainability index")?;
     assert_eq!(mi.grade, "C");
+
+    Ok(())
 }
 
 #[test]
-fn given_moderate_halstead_then_score_lower_than_simplified() {
-    let s = compute_maintainability_index(10.0, 100.0, None).unwrap();
-    let f = compute_maintainability_index(10.0, 100.0, Some(500.0)).unwrap();
+fn given_moderate_halstead_then_score_lower_than_simplified() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let s = compute_maintainability_index(10.0, 100.0, None)
+        .context("missing maintainability index")?;
+    let f = compute_maintainability_index(10.0, 100.0, Some(500.0))
+        .context("missing maintainability index")?;
     assert!(f.score < s.score);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -186,19 +232,29 @@ fn given_negative_loc_with_halstead_then_none() {
 // ===========================================================================
 
 #[test]
-fn given_zero_volume_then_simplified_used() {
-    let s = compute_maintainability_index(10.0, 100.0, None).unwrap();
-    let z = compute_maintainability_index(10.0, 100.0, Some(0.0)).unwrap();
+fn given_zero_volume_then_simplified_used() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let s = compute_maintainability_index(10.0, 100.0, None)
+        .context("missing maintainability index")?;
+    let z = compute_maintainability_index(10.0, 100.0, Some(0.0))
+        .context("missing maintainability index")?;
     assert!((z.score - s.score).abs() < f64::EPSILON);
     assert_eq!(z.avg_halstead_volume, None);
+
+    Ok(())
 }
 
 #[test]
-fn given_negative_volume_then_simplified_used() {
-    let s = compute_maintainability_index(10.0, 100.0, None).unwrap();
-    let n = compute_maintainability_index(10.0, 100.0, Some(-50.0)).unwrap();
+fn given_negative_volume_then_simplified_used() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let s = compute_maintainability_index(10.0, 100.0, None)
+        .context("missing maintainability index")?;
+    let n = compute_maintainability_index(10.0, 100.0, Some(-50.0))
+        .context("missing maintainability index")?;
     assert!((n.score - s.score).abs() < f64::EPSILON);
     assert_eq!(n.avg_halstead_volume, None);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -206,16 +262,24 @@ fn given_negative_volume_then_simplified_used() {
 // ===========================================================================
 
 #[test]
-fn given_extreme_values_then_score_clamped_to_zero() {
-    let mi = compute_maintainability_index(10000.0, 1e15, Some(1e15)).unwrap();
+fn given_extreme_values_then_score_clamped_to_zero() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi = compute_maintainability_index(10000.0, 1e15, Some(1e15))
+        .context("missing maintainability index")?;
     assert_eq!(mi.score, 0.0);
     assert_eq!(mi.grade, "C");
+
+    Ok(())
 }
 
 #[test]
-fn given_enormous_cc_then_score_clamped() {
-    let mi = compute_maintainability_index(1e6, 10.0, None).unwrap();
+fn given_enormous_cc_then_score_clamped() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi =
+        compute_maintainability_index(1e6, 10.0, None).context("missing maintainability index")?;
     assert_eq!(mi.score, 0.0);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -223,41 +287,57 @@ fn given_enormous_cc_then_score_clamped() {
 // ===========================================================================
 
 #[test]
-fn grade_a_requires_score_at_least_85() {
+fn grade_a_requires_score_at_least_85() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // CC=0, LOC=200 => MI = 171 - 16.2*ln(200) ≈ 171 - 85.88 = 85.12 -> A
-    let mi = compute_maintainability_index(0.0, 200.0, None).unwrap();
+    let mi =
+        compute_maintainability_index(0.0, 200.0, None).context("missing maintainability index")?;
     assert!(mi.score >= 85.0);
     assert_eq!(mi.grade, "A");
+
+    Ok(())
 }
 
 #[test]
-fn grade_b_for_score_between_65_and_85() {
+fn grade_b_for_score_between_65_and_85() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // CC=0, LOC=500 => MI = 171 - 16.2*ln(500) ≈ 171 - 100.59 = 70.41 -> B
-    let mi = compute_maintainability_index(0.0, 500.0, None).unwrap();
+    let mi =
+        compute_maintainability_index(0.0, 500.0, None).context("missing maintainability index")?;
     assert!(mi.score >= 65.0);
     assert!(mi.score < 85.0);
     assert_eq!(mi.grade, "B");
+
+    Ok(())
 }
 
 #[test]
-fn grade_c_for_score_below_65() {
+fn grade_c_for_score_below_65() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // CC=0, LOC=1000 => MI = 171 - 16.2*ln(1000) ≈ 171 - 111.89 = 59.11 -> C
-    let mi = compute_maintainability_index(0.0, 1000.0, None).unwrap();
+    let mi = compute_maintainability_index(0.0, 1000.0, None)
+        .context("missing maintainability index")?;
     assert!(mi.score < 65.0);
     assert_eq!(mi.grade, "C");
+
+    Ok(())
 }
 
 #[test]
-fn grade_transitions_at_exact_boundaries() {
+fn grade_transitions_at_exact_boundaries() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Find a LOC that gives score just above 85
     // 171 - 16.2*ln(LOC) = 85 => ln(LOC) = 86/16.2 => LOC ≈ 201.8
-    let above = compute_maintainability_index(0.0, 201.0, None).unwrap();
-    assert_eq!(above.grade, "A");
+    let above =
+        compute_maintainability_index(0.0, 201.0, None).context("missing maintainability index")?;
+    assert_eq!((above.score, above.grade.as_str()), (85.09, "A"));
 
     // LOC ≈ 203 should still be near boundary
-    let below = compute_maintainability_index(0.0, 203.0, None).unwrap();
-    // This might still be A or B depending on rounding
-    assert!(below.grade == "A" || below.grade == "B");
+    let below =
+        compute_maintainability_index(0.0, 203.0, None).context("missing maintainability index")?;
+    assert_eq!((below.score, below.grade.as_str()), (84.93, "B"));
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -265,24 +345,39 @@ fn grade_transitions_at_exact_boundaries() {
 // ===========================================================================
 
 #[test]
-fn increasing_cc_decreases_score() {
-    let low = compute_maintainability_index(5.0, 100.0, None).unwrap();
-    let high = compute_maintainability_index(50.0, 100.0, None).unwrap();
+fn increasing_cc_decreases_score() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let low =
+        compute_maintainability_index(5.0, 100.0, None).context("missing maintainability index")?;
+    let high = compute_maintainability_index(50.0, 100.0, None)
+        .context("missing maintainability index")?;
     assert!(high.score < low.score);
+
+    Ok(())
 }
 
 #[test]
-fn increasing_loc_decreases_score() {
-    let small = compute_maintainability_index(10.0, 50.0, None).unwrap();
-    let large = compute_maintainability_index(10.0, 5000.0, None).unwrap();
+fn increasing_loc_decreases_score() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let small =
+        compute_maintainability_index(10.0, 50.0, None).context("missing maintainability index")?;
+    let large = compute_maintainability_index(10.0, 5000.0, None)
+        .context("missing maintainability index")?;
     assert!(large.score < small.score);
+
+    Ok(())
 }
 
 #[test]
-fn increasing_halstead_volume_decreases_score() {
-    let low_v = compute_maintainability_index(10.0, 100.0, Some(50.0)).unwrap();
-    let high_v = compute_maintainability_index(10.0, 100.0, Some(5000.0)).unwrap();
+fn increasing_halstead_volume_decreases_score() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let low_v = compute_maintainability_index(10.0, 100.0, Some(50.0))
+        .context("missing maintainability index")?;
+    let high_v = compute_maintainability_index(10.0, 100.0, Some(5000.0))
+        .context("missing maintainability index")?;
     assert!(high_v.score < low_v.score);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -290,17 +385,25 @@ fn increasing_halstead_volume_decreases_score() {
 // ===========================================================================
 
 #[test]
-fn score_rounded_to_two_decimals() {
-    let mi = compute_maintainability_index(7.0, 77.0, None).unwrap();
+fn score_rounded_to_two_decimals() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi =
+        compute_maintainability_index(7.0, 77.0, None).context("missing maintainability index")?;
     let rounded = (mi.score * 100.0).round() / 100.0;
     assert!((mi.score - rounded).abs() < f64::EPSILON);
+
+    Ok(())
 }
 
 #[test]
-fn avg_loc_rounded_to_two_decimals() {
-    let mi = compute_maintainability_index(5.0, 33.333, None).unwrap();
+fn avg_loc_rounded_to_two_decimals() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi = compute_maintainability_index(5.0, 33.333, None)
+        .context("missing maintainability index")?;
     let rounded = (mi.avg_loc * 100.0).round() / 100.0;
     assert!((mi.avg_loc - rounded).abs() < f64::EPSILON);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -308,22 +411,30 @@ fn avg_loc_rounded_to_two_decimals() {
 // ===========================================================================
 
 #[test]
-fn simplified_index_preserves_all_fields() {
-    let mi = compute_maintainability_index(15.0, 250.0, None).unwrap();
+fn simplified_index_preserves_all_fields() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi = compute_maintainability_index(15.0, 250.0, None)
+        .context("missing maintainability index")?;
     assert!((mi.avg_cyclomatic - 15.0).abs() < f64::EPSILON);
     assert!((mi.avg_loc - 250.0).abs() < f64::EPSILON);
     assert!(mi.avg_halstead_volume.is_none());
     assert!(!mi.grade.is_empty());
     assert!(mi.score >= 0.0);
+
+    Ok(())
 }
 
 #[test]
-fn full_index_preserves_all_fields() {
-    let mi = compute_maintainability_index(15.0, 250.0, Some(300.0)).unwrap();
+fn full_index_preserves_all_fields() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi = compute_maintainability_index(15.0, 250.0, Some(300.0))
+        .context("missing maintainability index")?;
     assert!((mi.avg_cyclomatic - 15.0).abs() < f64::EPSILON);
     assert!((mi.avg_loc - 250.0).abs() < f64::EPSILON);
     assert_eq!(mi.avg_halstead_volume, Some(300.0));
     assert!(!mi.grade.is_empty());
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -331,20 +442,30 @@ fn full_index_preserves_all_fields() {
 // ===========================================================================
 
 #[test]
-fn deterministic_simplified_computation() {
-    let a = compute_maintainability_index(12.0, 300.0, None).unwrap();
-    let b = compute_maintainability_index(12.0, 300.0, None).unwrap();
+fn deterministic_simplified_computation() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let a = compute_maintainability_index(12.0, 300.0, None)
+        .context("missing maintainability index")?;
+    let b = compute_maintainability_index(12.0, 300.0, None)
+        .context("missing maintainability index")?;
     assert!((a.score - b.score).abs() < f64::EPSILON);
     assert_eq!(a.grade, b.grade);
     assert_eq!(a.avg_halstead_volume, b.avg_halstead_volume);
+
+    Ok(())
 }
 
 #[test]
-fn deterministic_full_computation() {
-    let a = compute_maintainability_index(12.0, 300.0, Some(150.0)).unwrap();
-    let b = compute_maintainability_index(12.0, 300.0, Some(150.0)).unwrap();
+fn deterministic_full_computation() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let a = compute_maintainability_index(12.0, 300.0, Some(150.0))
+        .context("missing maintainability index")?;
+    let b = compute_maintainability_index(12.0, 300.0, Some(150.0))
+        .context("missing maintainability index")?;
     assert!((a.score - b.score).abs() < f64::EPSILON);
     assert_eq!(a.grade, b.grade);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -352,22 +473,43 @@ fn deterministic_full_computation() {
 // ===========================================================================
 
 #[test]
-fn attach_halstead_recomputes_mi_with_volume() {
+fn attach_halstead_recomputes_mi_with_volume() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let mut cr = sample_complexity(10.0, 100.0);
-    let before = cr.maintainability_index.as_ref().unwrap().score;
+    let before = cr
+        .maintainability_index
+        .as_ref()
+        .context("missing maintainability index")?
+        .score;
     attach_halstead_metrics(&mut cr, make_halstead(200.0));
-    let after = cr.maintainability_index.as_ref().unwrap();
+    let after = cr
+        .maintainability_index
+        .as_ref()
+        .context("missing maintainability index")?;
     assert!(after.score < before);
     assert_eq!(after.avg_halstead_volume, Some(200.0));
+
+    Ok(())
 }
 
 #[test]
-fn attach_halstead_zero_volume_preserves_mi() {
+fn attach_halstead_zero_volume_preserves_mi() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let mut cr = sample_complexity(10.0, 100.0);
-    let before = cr.maintainability_index.as_ref().unwrap().score;
+    let before = cr
+        .maintainability_index
+        .as_ref()
+        .context("missing maintainability index")?
+        .score;
     attach_halstead_metrics(&mut cr, make_halstead(0.0));
-    let after = cr.maintainability_index.as_ref().unwrap().score;
+    let after = cr
+        .maintainability_index
+        .as_ref()
+        .context("missing maintainability index")?
+        .score;
     assert!((before - after).abs() < f64::EPSILON);
+
+    Ok(())
 }
 
 #[test]
@@ -404,15 +546,18 @@ fn attach_halstead_preserves_volume_value() {
 }
 
 #[test]
-fn attach_halstead_preserves_operator_counts() {
+fn attach_halstead_preserves_operator_counts() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let mut cr = sample_complexity(10.0, 100.0);
     let h = make_halstead(100.0);
     attach_halstead_metrics(&mut cr, h);
-    let stored = cr.halstead.as_ref().unwrap();
+    let stored = cr.halstead.as_ref().context("missing Halstead metrics")?;
     assert_eq!(stored.distinct_operators, 12);
     assert_eq!(stored.distinct_operands, 18);
     assert_eq!(stored.total_operators, 72);
     assert_eq!(stored.total_operands, 108);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -420,43 +565,63 @@ fn attach_halstead_preserves_operator_counts() {
 // ===========================================================================
 
 #[test]
-fn scripting_language_low_cc_moderate_loc() {
+fn scripting_language_low_cc_moderate_loc() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Typical Python/Ruby: low complexity, moderate LOC
     // MI = 171 - 0.23*3 - 16.2*ln(200) ≈ 84.43 -> B
-    let mi = compute_maintainability_index(3.0, 200.0, None).unwrap();
+    let mi =
+        compute_maintainability_index(3.0, 200.0, None).context("missing maintainability index")?;
     assert!(mi.score > 65.0);
     assert_eq!(mi.grade, "B");
+
+    Ok(())
 }
 
 #[test]
-fn enterprise_java_moderate_cc_large_loc() {
+fn enterprise_java_moderate_cc_large_loc() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Typical enterprise: moderate complexity, lots of boilerplate
-    let mi = compute_maintainability_index(25.0, 2000.0, Some(800.0)).unwrap();
+    let mi = compute_maintainability_index(25.0, 2000.0, Some(800.0))
+        .context("missing maintainability index")?;
     assert!(mi.score < 85.0);
+
+    Ok(())
 }
 
 #[test]
-fn embedded_c_high_cc_small_loc() {
+fn embedded_c_high_cc_small_loc() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Tight embedded code: high complexity, small files
-    let mi = compute_maintainability_index(40.0, 80.0, None).unwrap();
+    let mi =
+        compute_maintainability_index(40.0, 80.0, None).context("missing maintainability index")?;
     // MI = 171 - 0.23*40 - 16.2*ln(80) = 171 - 9.2 - 70.97 = 90.83
     assert!(mi.score > 85.0);
     assert_eq!(mi.grade, "A");
+
+    Ok(())
 }
 
 #[test]
-fn legacy_cobol_very_high_cc_very_large_loc() {
-    let mi = compute_maintainability_index(200.0, 50000.0, Some(20000.0)).unwrap();
+fn legacy_cobol_very_high_cc_very_large_loc() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi = compute_maintainability_index(200.0, 50000.0, Some(20000.0))
+        .context("missing maintainability index")?;
     assert_eq!(mi.score, 0.0);
     assert_eq!(mi.grade, "C");
+
+    Ok(())
 }
 
 #[test]
-fn microservice_low_cc_low_loc() {
-    let mi = compute_maintainability_index(2.0, 30.0, None).unwrap();
+fn microservice_low_cc_low_loc() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi =
+        compute_maintainability_index(2.0, 30.0, None).context("missing maintainability index")?;
     // Very maintainable
     assert!(mi.score > 100.0);
     assert_eq!(mi.grade, "A");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -464,31 +629,42 @@ fn microservice_low_cc_low_loc() {
 // ===========================================================================
 
 #[test]
-fn maintainability_index_serializes_to_json() {
-    let mi = compute_maintainability_index(10.0, 100.0, Some(200.0)).unwrap();
-    let json = serde_json::to_string(&mi).unwrap();
+fn maintainability_index_serializes_to_json() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi = compute_maintainability_index(10.0, 100.0, Some(200.0))
+        .context("missing maintainability index")?;
+    let json = serde_json::to_string(&mi)?;
     assert!(json.contains("\"score\""));
     assert!(json.contains("\"grade\""));
     assert!(json.contains("\"avg_halstead_volume\""));
+
+    Ok(())
 }
 
 #[test]
-fn maintainability_index_roundtrips_through_json() {
-    let mi = compute_maintainability_index(10.0, 100.0, Some(200.0)).unwrap();
-    let json = serde_json::to_string(&mi).unwrap();
-    let deserialized: tokmd_analysis_types::MaintainabilityIndex =
-        serde_json::from_str(&json).unwrap();
+fn maintainability_index_roundtrips_through_json() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi = compute_maintainability_index(10.0, 100.0, Some(200.0))
+        .context("missing maintainability index")?;
+    let json = serde_json::to_string(&mi)?;
+    let deserialized: tokmd_analysis_types::MaintainabilityIndex = serde_json::from_str(&json)?;
     assert!((deserialized.score - mi.score).abs() < f64::EPSILON);
     assert_eq!(deserialized.grade, mi.grade);
     assert_eq!(deserialized.avg_halstead_volume, mi.avg_halstead_volume);
+
+    Ok(())
 }
 
 #[test]
-fn simplified_index_omits_halstead_volume_in_json() {
-    let mi = compute_maintainability_index(10.0, 100.0, None).unwrap();
-    let json = serde_json::to_string(&mi).unwrap();
+fn simplified_index_omits_halstead_volume_in_json() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let mi = compute_maintainability_index(10.0, 100.0, None)
+        .context("missing maintainability index")?;
+    let json = serde_json::to_string(&mi)?;
     // skip_serializing_if = "Option::is_none"
     assert!(!json.contains("avg_halstead_volume"));
+
+    Ok(())
 }
 
 // ===========================================================================

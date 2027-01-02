@@ -5,6 +5,7 @@
 //! deterministic ordering.
 
 use crate::derived::derive_report;
+use anyhow::Context;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
@@ -163,50 +164,55 @@ mod cocomo_w38 {
     use super::*;
 
     #[test]
-    fn cocomo_1k_lines() {
+    fn cocomo_1k_lines() -> anyhow::Result<()> {
         let rows = vec![make_simple("src/a.rs", "Rust", 1000)];
         let r = derive_report(&export(rows), None);
-        let c = r.cocomo.unwrap();
+        let c = r.cocomo.context("missing COCOMO estimate")?;
         assert!((c.kloc - 1.0).abs() < 0.001);
         // effort = 2.4 * 1.0^1.05 = 2.4
         assert!((c.effort_pm - 2.4).abs() < 0.1);
+        Ok(())
     }
 
     #[test]
-    fn cocomo_50k_lines() {
+    fn cocomo_50k_lines() -> anyhow::Result<()> {
         let rows = vec![make_simple("src/a.rs", "Rust", 50_000)];
         let r = derive_report(&export(rows), None);
-        let c = r.cocomo.unwrap();
+        let c = r.cocomo.context("missing COCOMO estimate")?;
         assert!((c.kloc - 50.0).abs() < 0.001);
         let expected = 2.4 * 50.0_f64.powf(1.05);
         assert!((c.effort_pm - expected).abs() < 0.5);
+        Ok(())
     }
 
     #[test]
-    fn cocomo_staff_positive() {
+    fn cocomo_staff_positive() -> anyhow::Result<()> {
         let rows = vec![make_simple("src/a.rs", "Rust", 5000)];
         let r = derive_report(&export(rows), None);
-        let c = r.cocomo.unwrap();
+        let c = r.cocomo.context("missing COCOMO estimate")?;
         assert!(c.staff > 0.0);
+        Ok(())
     }
 
     #[test]
-    fn cocomo_duration_positive() {
+    fn cocomo_duration_positive() -> anyhow::Result<()> {
         let rows = vec![make_simple("src/a.rs", "Rust", 5000)];
         let r = derive_report(&export(rows), None);
-        let c = r.cocomo.unwrap();
+        let c = r.cocomo.context("missing COCOMO estimate")?;
         assert!(c.duration_months > 0.0);
+        Ok(())
     }
 
     #[test]
-    fn cocomo_aggregates_across_files() {
+    fn cocomo_aggregates_across_files() -> anyhow::Result<()> {
         let rows = vec![
             make_simple("src/a.rs", "Rust", 500),
             make_simple("src/b.rs", "Rust", 500),
         ];
         let r = derive_report(&export(rows), None);
-        let c = r.cocomo.unwrap();
+        let c = r.cocomo.context("missing COCOMO estimate")?;
         assert!((c.kloc - 1.0).abs() < 0.001);
+        Ok(())
     }
 }
 
@@ -317,20 +323,20 @@ mod determinism_w38 {
     use super::*;
 
     #[test]
-    fn report_identical_across_runs() {
+    fn report_identical_across_runs() -> anyhow::Result<()> {
         let rows = vec![
             make_row("src/a.rs", "src", "Rust", 100, 20, 5, 4000, 800),
             make_row("lib/b.py", "lib", "Python", 200, 40, 10, 8000, 1600),
             make_row("src/c.go", "src", "Go", 50, 10, 3, 2000, 400),
         ];
-        let j1 =
-            serde_json::to_string(&derive_report(&export(rows.clone()), Some(128000))).unwrap();
-        let j2 = serde_json::to_string(&derive_report(&export(rows), Some(128000))).unwrap();
+        let j1 = serde_json::to_string(&derive_report(&export(rows.clone()), Some(128000)))?;
+        let j2 = serde_json::to_string(&derive_report(&export(rows), Some(128000)))?;
         assert_eq!(j1, j2);
+        Ok(())
     }
 
     #[test]
-    fn report_stable_regardless_of_input_order() {
+    fn report_stable_regardless_of_input_order() -> anyhow::Result<()> {
         let a = vec![
             make_simple("src/z.rs", "Rust", 300),
             make_simple("src/a.rs", "Rust", 100),
@@ -341,9 +347,10 @@ mod determinism_w38 {
             make_simple("src/m.rs", "Rust", 200),
             make_simple("src/z.rs", "Rust", 300),
         ];
-        let j1 = serde_json::to_string(&derive_report(&export(a), None)).unwrap();
-        let j2 = serde_json::to_string(&derive_report(&export(b), None)).unwrap();
+        let j1 = serde_json::to_string(&derive_report(&export(a), None))?;
+        let j2 = serde_json::to_string(&derive_report(&export(b), None))?;
         assert_eq!(j1, j2);
+        Ok(())
     }
 
     #[test]

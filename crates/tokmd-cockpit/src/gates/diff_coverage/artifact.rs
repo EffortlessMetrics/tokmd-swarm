@@ -42,38 +42,43 @@ pub(super) fn find_lcov_artifact(repo_root: &Path) -> Option<PathBuf> {
 #[cfg(all(test, feature = "git"))]
 mod tests {
     use super::*;
+    use anyhow::Context;
 
     #[test]
-    fn returns_none_when_no_artifact_exists() {
-        let dir = tempfile::tempdir().unwrap();
+    fn returns_none_when_no_artifact_exists() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         assert!(find_lcov_artifact(dir.path()).is_none());
+        Ok(())
     }
 
     #[test]
-    fn finds_lcov_at_repo_root() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("lcov.info"), "SF:src/lib.rs\n").unwrap();
-        let found = find_lcov_artifact(dir.path()).expect("should find lcov.info");
+    fn finds_lcov_at_repo_root() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::write(dir.path().join("lcov.info"), "SF:src/lib.rs\n")?;
+        let found = find_lcov_artifact(dir.path()).context("should find lcov.info")?;
         assert!(found.ends_with("lcov.info"));
+        Ok(())
     }
 
     #[test]
-    fn finds_lcov_under_coverage_dir() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("coverage")).unwrap();
-        std::fs::write(dir.path().join("coverage/lcov.info"), "SF:src/lib.rs\n").unwrap();
-        let found = find_lcov_artifact(dir.path()).expect("should find coverage/lcov.info");
+    fn finds_lcov_under_coverage_dir() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::create_dir_all(dir.path().join("coverage"))?;
+        std::fs::write(dir.path().join("coverage/lcov.info"), "SF:src/lib.rs\n")?;
+        let found = find_lcov_artifact(dir.path()).context("should find coverage/lcov.info")?;
         assert!(found.ends_with("lcov.info"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_non_lcov_artifact() {
+    fn rejects_non_lcov_artifact() -> anyhow::Result<()> {
         // A cobertura.xml shows up first in the search list at coverage/cobertura.xml
         // before coverage.json, so a present cobertura file should short-circuit
         // to None (we cannot parse it yet) rather than scan further.
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("coverage")).unwrap();
-        std::fs::write(dir.path().join("coverage/cobertura.xml"), "<x/>").unwrap();
+        let dir = tempfile::tempdir()?;
+        std::fs::create_dir_all(dir.path().join("coverage"))?;
+        std::fs::write(dir.path().join("coverage/cobertura.xml"), "<x/>")?;
         assert!(find_lcov_artifact(dir.path()).is_none());
+        Ok(())
     }
 }
