@@ -66,25 +66,26 @@ fn sensor_report_add_finding_pushes() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn serde_roundtrip_minimal_report() {
+fn serde_roundtrip_minimal_report() -> Result<(), Box<dyn std::error::Error>> {
     let r = SensorReport::new(
         ToolMeta::tokmd("1.0.0", "analyze"),
         "2025-06-01T12:00:00Z".into(),
         Verdict::Skip,
         "skipped".into(),
     );
-    let json = serde_json::to_string(&r).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&r)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.verdict, Verdict::Skip);
     assert_eq!(back.summary, "skipped");
     // Optional fields must be absent in JSON
     assert!(!json.contains("\"artifacts\""));
     assert!(!json.contains("\"capabilities\""));
     assert!(!json.contains("\"data\""));
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_full_report() {
+fn serde_roundtrip_full_report() -> Result<(), Box<dyn std::error::Error>> {
     let mut caps = BTreeMap::new();
     caps.insert("git".into(), CapabilityStatus::available());
     caps.insert("content".into(), CapabilityStatus::unavailable("no feat"));
@@ -99,12 +100,25 @@ fn serde_roundtrip_full_report() {
     .with_capabilities(caps)
     .with_data(serde_json::json!({"extra": 42}));
 
-    let json = serde_json::to_string_pretty(&r).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&r)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.verdict, Verdict::Fail);
-    assert_eq!(back.artifacts.as_ref().unwrap().len(), 1);
-    assert_eq!(back.capabilities.as_ref().unwrap().len(), 2);
-    assert_eq!(back.data.as_ref().unwrap()["extra"], 42);
+    assert_eq!(
+        back.artifacts.as_ref().ok_or("expected Some value")?.len(),
+        1
+    );
+    assert_eq!(
+        back.capabilities
+            .as_ref()
+            .ok_or("expected Some value")?
+            .len(),
+        2
+    );
+    assert_eq!(
+        back.data.as_ref().ok_or("expected Some value")?["extra"],
+        42
+    );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -117,15 +131,16 @@ fn schema_constant_is_v1() {
 }
 
 #[test]
-fn schema_present_in_serialised_json() {
+fn schema_present_in_serialised_json() -> Result<(), Box<dyn std::error::Error>> {
     let r = SensorReport::new(
         ToolMeta::tokmd("0.1.0", "lang"),
         "t".into(),
         Verdict::Pass,
         "s".into(),
     );
-    let v: serde_json::Value = serde_json::to_value(r).unwrap();
+    let v: serde_json::Value = serde_json::to_value(r)?;
     assert_eq!(v["schema"], "sensor.report.v1");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -235,17 +250,18 @@ fn capability_with_reason_builder() {
 }
 
 #[test]
-fn capability_serde_roundtrip_all_states() {
+fn capability_serde_roundtrip_all_states() -> Result<(), Box<dyn std::error::Error>> {
     for state in [
         CapabilityState::Available,
         CapabilityState::Unavailable,
         CapabilityState::Skipped,
     ] {
         let c = CapabilityStatus::new(state);
-        let json = serde_json::to_string(&c).unwrap();
-        let back: CapabilityStatus = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&c)?;
+        let back: CapabilityStatus = serde_json::from_str(&json)?;
         assert_eq!(back.status, state);
     }
+    Ok(())
 }
 
 #[test]
@@ -319,7 +335,7 @@ fn artifact_constructors() {
 }
 
 #[test]
-fn gate_results_roundtrip() {
+fn gate_results_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let g = GateResults::new(
         Verdict::Fail,
         vec![
@@ -330,15 +346,16 @@ fn gate_results_roundtrip() {
                 .with_artifact_path("mutants.json"),
         ],
     );
-    let json = serde_json::to_string(&g).unwrap();
-    let back: GateResults = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&g)?;
+    let back: GateResults = serde_json::from_str(&json)?;
     assert_eq!(back.status, Verdict::Fail);
     assert_eq!(back.items.len(), 1);
-    let item = &back.items[0];
+    let item = back.items.first().ok_or("expected gate item")?;
     assert_eq!(item.threshold, Some(80.0));
     assert_eq!(item.actual, Some(72.0));
     assert_eq!(item.source.as_deref(), Some("ci"));
     assert_eq!(item.artifact_path.as_deref(), Some("mutants.json"));
+    Ok(())
 }
 
 #[test]
@@ -361,25 +378,27 @@ fn finding_location_variants() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn optional_fields_omitted_when_none() {
+fn optional_fields_omitted_when_none() -> Result<(), Box<dyn std::error::Error>> {
     let f = Finding::new("risk", "hotspot", FindingSeverity::Warn, "t", "m");
-    let json = serde_json::to_string(&f).unwrap();
+    let json = serde_json::to_string(&f)?;
     assert!(!json.contains("\"location\""));
     assert!(!json.contains("\"evidence\""));
     assert!(!json.contains("\"docs_url\""));
     assert!(!json.contains("\"fingerprint\""));
+    Ok(())
 }
 
 #[test]
-fn optional_fields_present_when_set() {
+fn optional_fields_present_when_set() -> Result<(), Box<dyn std::error::Error>> {
     let f = Finding::new("risk", "hotspot", FindingSeverity::Warn, "t", "m")
         .with_location(FindingLocation::path("x.rs"))
         .with_evidence(serde_json::json!({"k": 1}))
         .with_docs_url("https://example.com")
         .with_fingerprint("tokmd");
-    let json = serde_json::to_string(&f).unwrap();
+    let json = serde_json::to_string(&f)?;
     assert!(json.contains("\"location\""));
     assert!(json.contains("\"evidence\""));
     assert!(json.contains("\"docs_url\""));
     assert!(json.contains("\"fingerprint\""));
+    Ok(())
 }

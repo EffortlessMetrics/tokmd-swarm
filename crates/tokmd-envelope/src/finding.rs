@@ -218,16 +218,17 @@ mod tests {
     use crate::findings;
 
     #[test]
-    fn finding_severity_display_matches_serde() {
+    fn finding_severity_display_matches_serde() -> Result<(), Box<dyn std::error::Error>> {
         for (variant, expected) in [
             (FindingSeverity::Error, "error"),
             (FindingSeverity::Warn, "warn"),
             (FindingSeverity::Info, "info"),
         ] {
             assert_eq!(variant.to_string(), expected);
-            let json = serde_json::to_value(variant).unwrap();
-            assert_eq!(json.as_str().unwrap(), expected);
+            let json = serde_json::to_value(variant)?;
+            assert_eq!(json.as_str().ok_or("expected JSON string")?, expected);
         }
+        Ok(())
     }
 
     #[test]
@@ -252,7 +253,7 @@ mod tests {
             location.path
         );
         let expected_hash = blake3::hash(expected_identity.as_bytes()).to_hex();
-        let expected_fingerprint = expected_hash[..32].to_string();
+        let expected_fingerprint: String = expected_hash.chars().take(32).collect();
 
         assert_eq!(finding.compute_fingerprint("tokmd"), expected_fingerprint);
 
@@ -294,7 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn finding_omits_optional_fields_when_none() {
+    fn finding_omits_optional_fields_when_none() -> Result<(), Box<dyn std::error::Error>> {
         let finding = Finding::new(
             findings::risk::CHECK_ID,
             findings::risk::HOTSPOT,
@@ -302,7 +303,7 @@ mod tests {
             "Hotspot",
             "Churn is elevated",
         );
-        let json = serde_json::to_value(&finding).unwrap();
+        let json = serde_json::to_value(&finding)?;
 
         assert_eq!(json["check_id"], findings::risk::CHECK_ID);
         assert_eq!(json["code"], findings::risk::HOTSPOT);
@@ -311,5 +312,6 @@ mod tests {
         assert!(json.get("evidence").is_none());
         assert!(json.get("docs_url").is_none());
         assert!(json.get("fingerprint").is_none());
+        Ok(())
     }
 }

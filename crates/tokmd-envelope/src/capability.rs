@@ -71,23 +71,25 @@ mod tests {
     use super::{CapabilityState, CapabilityStatus};
 
     #[test]
-    fn capability_status_serde_roundtrip() {
+    fn capability_status_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
         let status = CapabilityStatus::available();
-        let json = serde_json::to_string(&status).unwrap();
-        let back: CapabilityStatus = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&status)?;
+        let back: CapabilityStatus = serde_json::from_str(&json)?;
 
         assert_eq!(back.status, CapabilityState::Available);
         assert!(back.reason.is_none());
+        Ok(())
     }
 
     #[test]
-    fn capability_status_with_reason() {
+    fn capability_status_with_reason() -> Result<(), Box<dyn std::error::Error>> {
         let status = CapabilityStatus::unavailable("cargo-mutants not installed");
-        let json = serde_json::to_string(&status).unwrap();
-        let back: CapabilityStatus = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&status)?;
+        let back: CapabilityStatus = serde_json::from_str(&json)?;
 
         assert_eq!(back.status, CapabilityState::Unavailable);
         assert_eq!(back.reason.as_deref(), Some("cargo-mutants not installed"));
+        Ok(())
     }
 
     #[test]
@@ -99,14 +101,15 @@ mod tests {
     }
 
     #[test]
-    fn capability_state_serde_names_are_lowercase() {
+    fn capability_state_serde_names_are_lowercase() -> Result<(), Box<dyn std::error::Error>> {
         for (state, expected) in [
             (CapabilityState::Available, "available"),
             (CapabilityState::Unavailable, "unavailable"),
             (CapabilityState::Skipped, "skipped"),
         ] {
-            let json = serde_json::to_value(state).unwrap();
+            let json = serde_json::to_value(state)?;
             assert_eq!(json.as_str(), Some(expected));
         }
+        Ok(())
     }
 }

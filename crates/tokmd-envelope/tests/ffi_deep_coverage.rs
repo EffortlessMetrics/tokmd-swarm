@@ -14,7 +14,7 @@ use tokmd_envelope::ffi::{
 // ===========================================================================
 
 #[test]
-fn envelope_with_nested_object_payload() {
+fn envelope_with_nested_object_payload() -> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({
         "ok": true,
         "data": {
@@ -24,54 +24,60 @@ fn envelope_with_nested_object_payload() {
             }
         }
     });
-    let data = extract_data(envelope).unwrap();
+    let data = extract_data(envelope)?;
     assert_eq!(data["receipt"]["total_code"], 1000);
     assert_eq!(data["receipt"]["languages"]["Rust"], 800);
+    Ok(())
 }
 
 #[test]
-fn envelope_with_mixed_type_array_payload() {
+fn envelope_with_mixed_type_array_payload() -> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({
         "ok": true,
         "data": [1, "two", true, null, {"nested": 3}]
     });
-    let data = extract_data(envelope).unwrap();
-    let arr = data.as_array().unwrap();
+    let data = extract_data(envelope)?;
+    let arr = data.as_array().ok_or("expected JSON array")?;
     assert_eq!(arr.len(), 5);
     assert_eq!(arr[0], 1);
     assert_eq!(arr[1], "two");
     assert_eq!(arr[2], true);
     assert!(arr[3].is_null());
     assert_eq!(arr[4]["nested"], 3);
+    Ok(())
 }
 
 #[test]
-fn envelope_with_numeric_payload() {
+fn envelope_with_numeric_payload() -> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({"ok": true, "data": 3.15});
-    let data = extract_data(envelope).unwrap();
-    assert!((data.as_f64().unwrap() - 3.15).abs() < 0.001);
+    let data = extract_data(envelope)?;
+    assert!((data.as_f64().ok_or("expected f64")? - 3.15).abs() < 0.001);
+    Ok(())
 }
 
 #[test]
-fn envelope_with_large_string_payload() {
+fn envelope_with_large_string_payload() -> Result<(), Box<dyn std::error::Error>> {
     let big = "x".repeat(100_000);
     let envelope = json!({"ok": true, "data": big});
-    let data = extract_data(envelope).unwrap();
-    assert_eq!(data.as_str().unwrap().len(), 100_000);
+    let data = extract_data(envelope)?;
+    assert_eq!(data.as_str().ok_or("expected JSON string")?.len(), 100_000);
+    Ok(())
 }
 
 #[test]
-fn envelope_with_empty_data_object() {
+fn envelope_with_empty_data_object() -> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({"ok": true, "data": {}});
-    let data = extract_data(envelope).unwrap();
-    assert!(data.as_object().unwrap().is_empty());
+    let data = extract_data(envelope)?;
+    assert!(data.as_object().ok_or("expected JSON object")?.is_empty());
+    Ok(())
 }
 
 #[test]
-fn envelope_with_empty_data_array() {
+fn envelope_with_empty_data_array() -> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({"ok": true, "data": []});
-    let data = extract_data(envelope).unwrap();
-    assert!(data.as_array().unwrap().is_empty());
+    let data = extract_data(envelope)?;
+    assert!(data.as_array().ok_or("expected JSON array")?.is_empty());
+    Ok(())
 }
 
 // ===========================================================================
@@ -79,36 +85,46 @@ fn envelope_with_empty_data_array() {
 // ===========================================================================
 
 #[test]
-fn extract_data_json_produces_valid_json() {
+fn extract_data_json_produces_valid_json() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":{"count":42,"items":[1,2,3]}}"#;
-    let output = extract_data_json(input).unwrap();
-    let parsed: Value = serde_json::from_str(&output).unwrap();
+    let output = extract_data_json(input)?;
+    let parsed: Value = serde_json::from_str(&output)?;
     assert_eq!(parsed["count"], 42);
-    assert_eq!(parsed["items"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        parsed["items"]
+            .as_array()
+            .ok_or("expected JSON array")?
+            .len(),
+        3
+    );
+    Ok(())
 }
 
 #[test]
-fn extract_data_json_preserves_nested_structure() {
+fn extract_data_json_preserves_nested_structure() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":{"a":{"b":{"c":true}}}}"#;
-    let output = extract_data_json(input).unwrap();
-    let parsed: Value = serde_json::from_str(&output).unwrap();
+    let output = extract_data_json(input)?;
+    let parsed: Value = serde_json::from_str(&output)?;
     assert_eq!(parsed["a"]["b"]["c"], true);
+    Ok(())
 }
 
 #[test]
-fn extract_data_json_scalar_payload() {
+fn extract_data_json_scalar_payload() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":"hello world"}"#;
-    let output = extract_data_json(input).unwrap();
-    let parsed: Value = serde_json::from_str(&output).unwrap();
+    let output = extract_data_json(input)?;
+    let parsed: Value = serde_json::from_str(&output)?;
     assert_eq!(parsed, "hello world");
+    Ok(())
 }
 
 #[test]
-fn extract_data_json_null_payload() {
+fn extract_data_json_null_payload() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":null}"#;
-    let output = extract_data_json(input).unwrap();
-    let parsed: Value = serde_json::from_str(&output).unwrap();
+    let output = extract_data_json(input)?;
+    let parsed: Value = serde_json::from_str(&output)?;
     assert!(parsed.is_null());
+    Ok(())
 }
 
 // ===========================================================================
@@ -116,7 +132,7 @@ fn extract_data_json_null_payload() {
 // ===========================================================================
 
 #[test]
-fn error_envelope_with_all_fields() {
+fn error_envelope_with_all_fields() -> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({
         "ok": false,
         "error": {"code": "scan_failed", "message": "No files found"}
@@ -128,36 +144,39 @@ fn error_envelope_with_all_fields() {
             assert!(msg.contains("No files found"));
             assert!(msg.starts_with("["));
         }
-        other => panic!("Expected Upstream, got {other:?}"),
+        other => return Err(format!("Expected Upstream, got {other:?}").into()),
     }
+    Ok(())
 }
 
 #[test]
-fn error_envelope_missing_error_field() {
+fn error_envelope_missing_error_field() -> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({"ok": false});
     let err = extract_data(envelope).unwrap_err();
     match err {
         EnvelopeExtractError::Upstream(msg) => {
             assert_eq!(msg, "Unknown error");
         }
-        other => panic!("Expected Upstream, got {other:?}"),
+        other => return Err(format!("Expected Upstream, got {other:?}").into()),
     }
+    Ok(())
 }
 
 #[test]
-fn error_envelope_empty_error_object() {
+fn error_envelope_empty_error_object() -> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({"ok": false, "error": {}});
     let err = extract_data(envelope).unwrap_err();
     match err {
         EnvelopeExtractError::Upstream(msg) => {
             assert_eq!(msg, "[unknown] Unknown error");
         }
-        other => panic!("Expected Upstream, got {other:?}"),
+        other => return Err(format!("Expected Upstream, got {other:?}").into()),
     }
+    Ok(())
 }
 
 #[test]
-fn error_envelope_with_extra_fields_ignored() {
+fn error_envelope_with_extra_fields_ignored() -> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({
         "ok": false,
         "error": {"code": "e", "message": "m", "trace": "stacktrace", "debug": true}
@@ -167,20 +186,22 @@ fn error_envelope_with_extra_fields_ignored() {
         EnvelopeExtractError::Upstream(msg) => {
             assert_eq!(msg, "[e] m");
         }
-        other => panic!("Expected Upstream, got {other:?}"),
+        other => return Err(format!("Expected Upstream, got {other:?}").into()),
     }
+    Ok(())
 }
 
 #[test]
-fn error_format_non_object_error_field() {
+fn error_format_non_object_error_field() -> Result<(), Box<dyn std::error::Error>> {
     let envelope = json!({"ok": false, "error": "just a string"});
     let err = extract_data(envelope).unwrap_err();
     match err {
         EnvelopeExtractError::Upstream(msg) => {
             assert_eq!(msg, "Unknown error");
         }
-        other => panic!("Expected Upstream, got {other:?}"),
+        other => return Err(format!("Expected Upstream, got {other:?}").into()),
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -228,23 +249,26 @@ fn ok_integer_one_treated_as_false() {
 // ===========================================================================
 
 #[test]
-fn parse_deeply_nested_json() {
+fn parse_deeply_nested_json() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"a":{"b":{"c":{"d":{"e":{"f":42}}}}}}"#;
-    let val = parse_envelope(input).unwrap();
+    let val = parse_envelope(input)?;
     assert_eq!(val["a"]["b"]["c"]["d"]["e"]["f"], 42);
+    Ok(())
 }
 
 #[test]
-fn parse_unicode_content() {
+fn parse_unicode_content() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":"こんにちは🦀"}"#;
-    let val = parse_envelope(input).unwrap();
+    let val = parse_envelope(input)?;
     assert_eq!(val["data"], "こんにちは🦀");
+    Ok(())
 }
 
 #[test]
-fn parse_whitespace_padded_json() {
-    let val = parse_envelope("  \n  { \"ok\": true }  \n  ").unwrap();
+fn parse_whitespace_padded_json() -> Result<(), Box<dyn std::error::Error>> {
+    let val = parse_envelope("  \n  { \"ok\": true }  \n  ")?;
     assert_eq!(val["ok"], true);
+    Ok(())
 }
 
 // ===========================================================================
@@ -252,11 +276,12 @@ fn parse_whitespace_padded_json() {
 // ===========================================================================
 
 #[test]
-fn from_json_ok_without_data_returns_full_envelope() {
+fn from_json_ok_without_data_returns_full_envelope() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"version":"1.0"}"#;
-    let data = extract_data_from_json(input).unwrap();
+    let data = extract_data_from_json(input)?;
     assert_eq!(data["ok"], true);
     assert_eq!(data["version"], "1.0");
+    Ok(())
 }
 
 #[test]
@@ -295,19 +320,21 @@ fn upstream_error_display_passthrough() {
 // ===========================================================================
 
 #[test]
-fn parse_and_extract_deterministic() {
+fn parse_and_extract_deterministic() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":{"k":"v","n":1,"a":[true]}}"#;
-    let r1 = extract_data_from_json(input).unwrap();
-    let r2 = extract_data_from_json(input).unwrap();
+    let r1 = extract_data_from_json(input)?;
+    let r2 = extract_data_from_json(input)?;
     assert_eq!(r1, r2);
+    Ok(())
 }
 
 #[test]
-fn extract_data_json_deterministic() {
+fn extract_data_json_deterministic() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":{"z":1,"a":2}}"#;
-    let o1 = extract_data_json(input).unwrap();
-    let o2 = extract_data_json(input).unwrap();
+    let o1 = extract_data_json(input)?;
+    let o2 = extract_data_json(input)?;
     assert_eq!(o1, o2);
+    Ok(())
 }
 
 // ===========================================================================

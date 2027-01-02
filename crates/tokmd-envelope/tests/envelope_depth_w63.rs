@@ -125,20 +125,22 @@ fn add_finding_increments_count() {
 }
 
 #[test]
-fn finding_with_location() {
+fn finding_with_location() -> Result<(), Box<dyn std::error::Error>> {
     let f = sample_finding(FindingSeverity::Warn)
         .with_location(FindingLocation::path_line("src/lib.rs", 42));
-    let loc = f.location.as_ref().unwrap();
+    let loc = f.location.as_ref().ok_or("expected Some value")?;
     assert_eq!(loc.path, "src/lib.rs");
     assert_eq!(loc.line, Some(42));
     assert!(loc.column.is_none());
+    Ok(())
 }
 
 #[test]
-fn finding_with_evidence() {
+fn finding_with_evidence() -> Result<(), Box<dyn std::error::Error>> {
     let f = sample_finding(FindingSeverity::Info).with_evidence(serde_json::json!({"churn": 30}));
-    let ev = f.evidence.as_ref().unwrap();
+    let ev = f.evidence.as_ref().ok_or("expected Some value")?;
     assert_eq!(ev["churn"], 30);
+    Ok(())
 }
 
 #[test]
@@ -204,13 +206,14 @@ fn artifact_with_id_and_mime() {
 }
 
 #[test]
-fn report_with_artifacts() {
+fn report_with_artifacts() -> Result<(), Box<dyn std::error::Error>> {
     let r =
         minimal_report().with_artifacts(vec![Artifact::comment("c.md"), Artifact::badge("b.svg")]);
-    let arts = r.artifacts.as_ref().unwrap();
+    let arts = r.artifacts.as_ref().ok_or("expected Some value")?;
     assert_eq!(arts.len(), 2);
     assert_eq!(arts[0].artifact_type, "comment");
     assert_eq!(arts[1].artifact_type, "badge");
+    Ok(())
 }
 
 // ===========================================================================
@@ -249,7 +252,7 @@ fn gate_item_full_builder() {
 }
 
 #[test]
-fn gate_results_roundtrip() {
+fn gate_results_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let gates = GateResults::new(
         Verdict::Fail,
         vec![
@@ -257,23 +260,26 @@ fn gate_results_roundtrip() {
             GateItem::new("coverage", Verdict::Pass).with_threshold(70.0, 85.0),
         ],
     );
-    let json = serde_json::to_string(&gates).unwrap();
-    let back: GateResults = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&gates)?;
+    let back: GateResults = serde_json::from_str(&json)?;
     assert_eq!(back.status, Verdict::Fail);
     assert_eq!(back.items.len(), 2);
     assert_eq!(back.items[0].id, "mutation");
     assert_eq!(back.items[1].status, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn gate_results_embedded_in_report_data() {
+fn gate_results_embedded_in_report_data() -> Result<(), Box<dyn std::error::Error>> {
     let gates = GateResults::new(Verdict::Pass, vec![GateItem::new("quality", Verdict::Pass)]);
     let r = minimal_report().with_data(serde_json::json!({
-        "gates": serde_json::to_value(&gates).unwrap(),
+        "gates": serde_json::to_value(&gates)?,
     }));
-    let data = r.data.as_ref().unwrap();
-    let recovered: GateResults = serde_json::from_value(data["gates"].clone()).unwrap();
+    let data = r.data.as_ref().ok_or("expected Some value")?;
+    let gates_val = data.get("gates").ok_or("expected gates key")?.clone();
+    let recovered: GateResults = serde_json::from_value(gates_val)?;
     assert_eq!(recovered.items[0].id, "quality");
+    Ok(())
 }
 
 // ===========================================================================
@@ -308,14 +314,15 @@ fn capability_with_reason_builder() {
 }
 
 #[test]
-fn report_add_capability() {
+fn report_add_capability() -> Result<(), Box<dyn std::error::Error>> {
     let mut r = minimal_report();
     r.add_capability("git", CapabilityStatus::available());
     r.add_capability("content", CapabilityStatus::unavailable("missing"));
-    let caps = r.capabilities.as_ref().unwrap();
+    let caps = r.capabilities.as_ref().ok_or("expected Some value")?;
     assert_eq!(caps.len(), 2);
     assert_eq!(caps["git"].status, CapabilityState::Available);
     assert_eq!(caps["content"].status, CapabilityState::Unavailable);
+    Ok(())
 }
 
 #[test]
@@ -337,9 +344,10 @@ fn schema_constant_is_v1() {
 }
 
 #[test]
-fn schema_present_in_json() {
-    let json = serde_json::to_string(&minimal_report()).unwrap();
+fn schema_present_in_json() -> Result<(), Box<dyn std::error::Error>> {
+    let json = serde_json::to_string(&minimal_report())?;
     assert!(json.contains("\"schema\":\"sensor.report.v1\""));
+    Ok(())
 }
 
 // ===========================================================================
@@ -347,17 +355,18 @@ fn schema_present_in_json() {
 // ===========================================================================
 
 #[test]
-fn minimal_report_roundtrip() {
+fn minimal_report_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let r = minimal_report();
-    let json = serde_json::to_string(&r).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&r)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.schema, r.schema);
     assert_eq!(back.verdict, r.verdict);
     assert_eq!(back.summary, r.summary);
+    Ok(())
 }
 
 #[test]
-fn full_report_roundtrip() {
+fn full_report_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let mut r = SensorReport::new(
         ToolMeta::tokmd("1.5.0", "cockpit"),
         "2025-06-01T12:00:00Z".to_string(),
@@ -376,17 +385,18 @@ fn full_report_roundtrip() {
         .with_artifacts(vec![Artifact::receipt("r.json").with_id("main")])
         .with_data(serde_json::json!({"extra": true}));
 
-    let json = serde_json::to_string_pretty(&r).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&r)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.findings.len(), 1);
     assert_eq!(back.findings[0].fingerprint.as_ref().unwrap().len(), 32);
     assert!(back.artifacts.is_some());
     assert!(back.data.is_some());
     assert!(back.capabilities.is_some());
+    Ok(())
 }
 
 #[test]
-fn finding_roundtrip_preserves_all_fields() {
+fn finding_roundtrip_preserves_all_fields() -> Result<(), Box<dyn std::error::Error>> {
     let f = Finding::new(
         "contract",
         "schema_changed",
@@ -398,18 +408,22 @@ fn finding_roundtrip_preserves_all_fields() {
     .with_evidence(serde_json::json!({"old": 1, "new": 2}))
     .with_docs_url("https://example.com")
     .with_fingerprint("tokmd");
-    let json = serde_json::to_string(&f).unwrap();
-    let back: Finding = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&f)?;
+    let back: Finding = serde_json::from_str(&json)?;
     assert_eq!(back.check_id, "contract");
     assert_eq!(back.code, "schema_changed");
-    assert_eq!(back.location.as_ref().unwrap().path, "schema.json");
+    assert_eq!(
+        back.location.as_ref().ok_or("expected Some value")?.path,
+        "schema.json"
+    );
     assert!(back.evidence.is_some());
     assert!(back.docs_url.is_some());
     assert!(back.fingerprint.is_some());
+    Ok(())
 }
 
 #[test]
-fn verdict_serde_all_variants() {
+fn verdict_serde_all_variants() -> Result<(), Box<dyn std::error::Error>> {
     for v in [
         Verdict::Pass,
         Verdict::Fail,
@@ -417,37 +431,40 @@ fn verdict_serde_all_variants() {
         Verdict::Skip,
         Verdict::Pending,
     ] {
-        let json = serde_json::to_value(v).unwrap();
-        let back: Verdict = serde_json::from_value(json.clone()).unwrap();
+        let json = serde_json::to_value(v)?;
+        let back: Verdict = serde_json::from_value(json.clone())?;
         assert_eq!(back, v);
-        assert_eq!(json.as_str().unwrap(), v.to_string());
+        assert_eq!(json.as_str().ok_or("expected JSON string")?, v.to_string());
     }
+    Ok(())
 }
 
 #[test]
-fn severity_serde_all_variants() {
+fn severity_serde_all_variants() -> Result<(), Box<dyn std::error::Error>> {
     for s in [
         FindingSeverity::Error,
         FindingSeverity::Warn,
         FindingSeverity::Info,
     ] {
-        let json = serde_json::to_value(s).unwrap();
-        let back: FindingSeverity = serde_json::from_value(json).unwrap();
+        let json = serde_json::to_value(s)?;
+        let back: FindingSeverity = serde_json::from_value(json)?;
         assert_eq!(back, s);
     }
+    Ok(())
 }
 
 #[test]
-fn capability_state_serde_all_variants() {
+fn capability_state_serde_all_variants() -> Result<(), Box<dyn std::error::Error>> {
     for s in [
         CapabilityState::Available,
         CapabilityState::Unavailable,
         CapabilityState::Skipped,
     ] {
-        let json = serde_json::to_value(s).unwrap();
-        let back: CapabilityState = serde_json::from_value(json).unwrap();
+        let json = serde_json::to_value(s)?;
+        let back: CapabilityState = serde_json::from_value(json)?;
         assert_eq!(back, s);
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -455,65 +472,74 @@ fn capability_state_serde_all_variants() {
 // ===========================================================================
 
 #[test]
-fn none_artifacts_absent_from_json() {
-    let json = serde_json::to_string(&minimal_report()).unwrap();
+fn none_artifacts_absent_from_json() -> Result<(), Box<dyn std::error::Error>> {
+    let json = serde_json::to_string(&minimal_report())?;
     assert!(!json.contains("\"artifacts\""));
+    Ok(())
 }
 
 #[test]
-fn none_capabilities_absent_from_json() {
-    let json = serde_json::to_string(&minimal_report()).unwrap();
+fn none_capabilities_absent_from_json() -> Result<(), Box<dyn std::error::Error>> {
+    let json = serde_json::to_string(&minimal_report())?;
     assert!(!json.contains("\"capabilities\""));
+    Ok(())
 }
 
 #[test]
-fn none_data_absent_from_json() {
-    let json = serde_json::to_string(&minimal_report()).unwrap();
+fn none_data_absent_from_json() -> Result<(), Box<dyn std::error::Error>> {
+    let json = serde_json::to_string(&minimal_report())?;
     assert!(!json.contains("\"data\""));
+    Ok(())
 }
 
 #[test]
-fn finding_none_location_absent() {
+fn finding_none_location_absent() -> Result<(), Box<dyn std::error::Error>> {
     let f = Finding::new("a", "b", FindingSeverity::Info, "t", "m");
-    let json = serde_json::to_string(&f).unwrap();
+    let json = serde_json::to_string(&f)?;
     assert!(!json.contains("\"location\""));
+    Ok(())
 }
 
 #[test]
-fn finding_none_evidence_absent() {
+fn finding_none_evidence_absent() -> Result<(), Box<dyn std::error::Error>> {
     let f = Finding::new("a", "b", FindingSeverity::Info, "t", "m");
-    let json = serde_json::to_string(&f).unwrap();
+    let json = serde_json::to_string(&f)?;
     assert!(!json.contains("\"evidence\""));
+    Ok(())
 }
 
 #[test]
-fn finding_none_docs_url_absent() {
+fn finding_none_docs_url_absent() -> Result<(), Box<dyn std::error::Error>> {
     let f = Finding::new("a", "b", FindingSeverity::Info, "t", "m");
-    let json = serde_json::to_string(&f).unwrap();
+    let json = serde_json::to_string(&f)?;
     assert!(!json.contains("\"docs_url\""));
+    Ok(())
 }
 
 #[test]
-fn finding_none_fingerprint_absent() {
+fn finding_none_fingerprint_absent() -> Result<(), Box<dyn std::error::Error>> {
     let f = Finding::new("a", "b", FindingSeverity::Info, "t", "m");
-    let json = serde_json::to_string(&f).unwrap();
+    let json = serde_json::to_string(&f)?;
     assert!(!json.contains("\"fingerprint\""));
+    Ok(())
 }
 
 #[test]
-fn location_none_line_absent() {
+fn location_none_line_absent() -> Result<(), Box<dyn std::error::Error>> {
     let loc = FindingLocation::path("x.rs");
-    let json = serde_json::to_string(&loc).unwrap();
+    let json = serde_json::to_string(&loc)?;
     assert!(!json.contains("\"line\""));
     assert!(!json.contains("\"column\""));
+    Ok(())
 }
 
 #[test]
-fn location_none_column_absent() {
+fn location_none_column_absent() -> Result<(), Box<dyn std::error::Error>> {
     let loc = FindingLocation::path_line("x.rs", 1);
-    let json = serde_json::to_string(&loc).unwrap();
+    let json = serde_json::to_string(&loc)?;
     assert!(json.contains("\"line\""));
     assert!(!json.contains("\"column\""));
+    Ok(())
 }
 
 // ===========================================================================
@@ -521,14 +547,15 @@ fn location_none_column_absent() {
 // ===========================================================================
 
 #[test]
-fn deterministic_minimal_report() {
-    let a = serde_json::to_string(&minimal_report()).unwrap();
-    let b = serde_json::to_string(&minimal_report()).unwrap();
+fn deterministic_minimal_report() -> Result<(), Box<dyn std::error::Error>> {
+    let a = serde_json::to_string(&minimal_report())?;
+    let b = serde_json::to_string(&minimal_report())?;
     assert_eq!(a, b);
+    Ok(())
 }
 
 #[test]
-fn deterministic_report_with_findings() {
+fn deterministic_report_with_findings() -> Result<(), Box<dyn std::error::Error>> {
     let make = || {
         let mut r = minimal_report();
         r.add_finding(
@@ -538,22 +565,24 @@ fn deterministic_report_with_findings() {
         );
         r
     };
-    let a = serde_json::to_string(&make()).unwrap();
-    let b = serde_json::to_string(&make()).unwrap();
+    let a = serde_json::to_string(&make())?;
+    let b = serde_json::to_string(&make())?;
     assert_eq!(a, b);
+    Ok(())
 }
 
 #[test]
-fn deterministic_report_with_capabilities() {
+fn deterministic_report_with_capabilities() -> Result<(), Box<dyn std::error::Error>> {
     let make = || {
         let mut caps = BTreeMap::new();
         caps.insert("alpha".to_string(), CapabilityStatus::available());
         caps.insert("beta".to_string(), CapabilityStatus::unavailable("no"));
         minimal_report().with_capabilities(caps)
     };
-    let a = serde_json::to_string(&make()).unwrap();
-    let b = serde_json::to_string(&make()).unwrap();
+    let a = serde_json::to_string(&make())?;
+    let b = serde_json::to_string(&make())?;
     assert_eq!(a, b);
+    Ok(())
 }
 
 #[test]

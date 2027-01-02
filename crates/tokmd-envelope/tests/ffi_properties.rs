@@ -34,7 +34,11 @@ fn assert_result_eq(
     match (left, right) {
         (Ok(a), Ok(b)) => assert_eq!(a, b),
         (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string()),
-        (a, b) => panic!("mismatched results: left={a:?} right={b:?}"),
+        (a, b) => assert_eq!(
+            a.is_ok(),
+            b.is_ok(),
+            "mismatched results: left={a:?} right={b:?}"
+        ),
     }
 }
 
