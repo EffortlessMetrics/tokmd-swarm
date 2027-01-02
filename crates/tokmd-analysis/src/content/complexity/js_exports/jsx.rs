@@ -11,7 +11,7 @@ pub(super) struct Markup {
 
 enum Group {
     Members,
-    JsxExpression,
+    JsxExpression { assertion: bool },
     ExpressionsOrStatements,
 }
 
@@ -43,7 +43,7 @@ impl Markup {
         match token {
             b"(" | b"[" => self.groups.push(Group::ExpressionsOrStatements),
             b"{" if matches!(self.stack.last(), Some(Part::Expr(1))) => {
-                self.groups.push(Group::JsxExpression)
+                self.groups.push(Group::JsxExpression { assertion: false })
             }
             b"{" if self.block_next => self.groups.push(Group::ExpressionsOrStatements),
             b"{" => self.groups.push(Group::Members),
@@ -52,10 +52,23 @@ impl Markup {
             }
             _ => {}
         }
+        // A type assertion in an attribute can itself be a function type.
+        // Keep it scoped to this expression and this conditional arm.
+        if let Some(Group::JsxExpression { assertion }) = self.groups.last_mut() {
+            match token {
+                b"as" | b"satisfies" => *assertion = true,
+                b"?" | b":" | b"," | b";" => *assertion = false,
+                _ => {}
+            }
+        }
         // A direct JSX callback starts a statement block. A nested arrow
         // in its parameter type may instead return an object type.
         self.block_next = matches!(token, b")" | b"do" | b"else" | b"try" | b"finally")
-            || (token == b"=>" && matches!(self.groups.last(), Some(Group::JsxExpression)));
+            || (token == b"=>"
+                && matches!(
+                    self.groups.last(),
+                    Some(Group::JsxExpression { assertion: false })
+                ));
         self.member_start = matches!(self.groups.last(), Some(Group::Members))
             && matches!(token, b"{" | b"," | b";" | b"new");
     }

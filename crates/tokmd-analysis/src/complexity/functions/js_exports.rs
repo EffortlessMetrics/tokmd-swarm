@@ -545,3 +545,31 @@ fn a_type_alias_is_not_an_arrow_implementation() {
         &[("type", 1, 1)],
     );
 }
+
+#[test]
+fn jsx_can_assert_a_function_type_returning_generic_members() {
+    for expression in [
+        "factory as () => { <T>(): T }",
+        "factory satisfies () => { <T>(): T }",
+        "factory as (v: string) => { new <T>(arg: T): T }",
+        "factory as () => () => { <T>(): T }",
+    ] {
+        let source = format!(
+            "export function Page() {{ return <Box render={{{expression}}} />; }}\nfunction keep() {{}}"
+        );
+        check("TSX", &source, &[("Page", 1, 1), ("keep", 2, 2)]);
+    }
+}
+
+#[test]
+fn a_jsx_assertion_does_not_change_the_next_callback() {
+    for expression in [
+        "ok as boolean ? () => { return log(), <b>(UTC): https://example.org</b>; } : undefined",
+        "cond ? first as Render : () => { return log(), <b>(UTC): https://example.org</b>; }",
+    ] {
+        let source = format!(
+            "export function Page() {{ return <Box render={{{expression}}} />; }}\nfunction keep() {{}}"
+        );
+        check("TSX", &source, &[("Page", 1, 1), ("keep", 2, 2)]);
+    }
+}
