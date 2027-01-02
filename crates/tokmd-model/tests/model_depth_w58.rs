@@ -100,13 +100,13 @@ fn lang_report_name_tiebreak_ascending() {
     let langs = scan(&crate_src());
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
 
-    for w in report.rows.windows(2) {
-        if w[0].code == w[1].code {
+    for (a, b) in report.rows.iter().zip(report.rows.iter().skip(1)) {
+        if a.code == b.code {
             assert!(
-                w[0].lang <= w[1].lang,
+                a.lang <= b.lang,
                 "equal-code rows must sort by name ascending: '{}' <= '{}'",
-                w[0].lang,
-                w[1].lang
+                a.lang,
+                b.lang
             );
         }
     }

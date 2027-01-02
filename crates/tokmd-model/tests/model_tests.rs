@@ -122,7 +122,7 @@ fn lang_report_top_truncates_and_adds_other() {
         );
 
         // "Other" should contain sum of remaining rows
-        let other_code: usize = full_report.rows[1..].iter().map(|r| r.code).sum();
+        let other_code: usize = full_report.rows.iter().skip(1).map(|r| r.code).sum();
         assert_eq!(
             top1_report.rows[1].code, other_code,
             "Other code should sum remaining"
@@ -258,10 +258,8 @@ fn export_data_min_code_filters_correctly() {
         0,
     );
 
-    if !all_data.rows.is_empty() {
+    if let Some(max_code) = all_data.rows.iter().map(|r| r.code).max() {
         // Find a threshold that will filter some but not all
-        let max_code = all_data.rows.iter().map(|r| r.code).max().unwrap();
-
         if max_code > 1 {
             let filtered = create_export_data(
                 &languages,
@@ -337,10 +335,7 @@ fn export_data_sorted_by_code_then_path() {
         0,
     );
 
-    for i in 1..data.rows.len() {
-        let prev = &data.rows[i - 1];
-        let curr = &data.rows[i];
-
+    for (prev, curr) in data.rows.iter().zip(data.rows.iter().skip(1)) {
         // Should be sorted descending by code, then ascending by path
         assert!(
             prev.code > curr.code || (prev.code == curr.code && prev.path <= curr.path),
@@ -978,9 +973,9 @@ fn export_data_min_code_filter_uses_greater_or_equal() {
         0,
     );
 
-    if !all_data.rows.is_empty() {
+    if let Some(first) = all_data.rows.first() {
         // Find a code value that exists
-        let some_code = all_data.rows[0].code;
+        let some_code = first.code;
         if some_code > 0 {
             // Filter with min_code = some_code should include rows with exactly that code
             let filtered = create_export_data(

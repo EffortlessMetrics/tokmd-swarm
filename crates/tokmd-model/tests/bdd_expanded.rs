@@ -39,11 +39,9 @@ fn workspace_src() -> String {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     manifest
         .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned()
+        .and_then(|p| p.parent())
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| manifest.join("../..").to_string_lossy().into_owned())
 }
 
 // ===========================================================================
@@ -229,8 +227,7 @@ fn given_export_data_then_rows_sorted_desc_code_then_asc_path() {
         0,
     );
 
-    for pair in data.rows.windows(2) {
-        let (a, b) = (&pair[0], &pair[1]);
+    for (a, b) in data.rows.iter().zip(data.rows.iter().skip(1)) {
         assert!(
             a.code > b.code || (a.code == b.code && a.path <= b.path),
             "export sort violation: ({}, {}) vs ({}, {})",
@@ -253,8 +250,7 @@ fn given_module_report_then_rows_sorted_desc_code_then_asc_module() {
         0,
     );
 
-    for pair in report.rows.windows(2) {
-        let (a, b) = (&pair[0], &pair[1]);
+    for (a, b) in report.rows.iter().zip(report.rows.iter().skip(1)) {
         assert!(
             a.code > b.code || (a.code == b.code && a.module <= b.module),
             "module sort violation: ({}, {}) vs ({}, {})",
@@ -342,10 +338,10 @@ fn given_top_n_lang_report_then_other_bucket_totals_are_correct() {
         let other = top2.rows.iter().find(|r| r.lang == "Other");
         assert!(other.is_some(), "should have Other bucket with top=2");
 
-        let expected_other_code: usize = full.rows[2..].iter().map(|r| r.code).sum();
+        let expected_other_code: usize = full.rows.iter().skip(2).map(|r| r.code).sum();
         assert_eq!(
-            other.unwrap().code,
-            expected_other_code,
+            other.map(|r| r.code),
+            Some(expected_other_code),
             "Other bucket code must equal sum of truncated rows"
         );
     }

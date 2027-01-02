@@ -23,14 +23,13 @@ fn scan_self_src() -> Languages {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn single_file_zero_code_positive_blanks_comments() {
-    let dir = tempfile::tempdir().unwrap();
+fn single_file_zero_code_positive_blanks_comments() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
     // A file with only comments and blanks, no code
     std::fs::write(
         dir.path().join("empty_code.rs"),
         "// comment\n// another comment\n\n\n\n",
-    )
-    .unwrap();
+    )?;
     let mut langs = Languages::new();
     langs.get_statistics(&[dir.path().to_path_buf()], &[], &Config::default());
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
@@ -38,6 +37,7 @@ fn single_file_zero_code_positive_blanks_comments() {
         assert_eq!(report.rows[0].code, 0);
     }
     assert_eq!(report.total.code, 0);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -146,12 +146,13 @@ fn normalize_path_with_strip_prefix() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn collect_file_rows_root_file_module_is_root() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("main.rs"), "fn main() {}\n").unwrap();
+fn collect_file_rows_root_file_module_is_root() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("main.rs"), "fn main() {}\n")?;
     let mut langs = Languages::new();
     langs.get_statistics(&[dir.path().to_path_buf()], &[], &Config::default());
     let rows = collect_file_rows(&langs, &[], 2, ChildIncludeMode::Separate, Some(dir.path()));
     assert!(!rows.is_empty());
     assert_eq!(rows[0].module, "(root)");
+    Ok(())
 }

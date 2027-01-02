@@ -145,34 +145,37 @@ fn w76_memfs_instances_are_isolated() {
 // ===========================================================================
 
 #[test]
-fn w76_hostfs_read_write_roundtrip() {
-    let dir = tempfile::tempdir().unwrap();
+fn w76_hostfs_read_write_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
     let file = dir.path().join("greeting.txt");
-    std::fs::write(&file, "good morning").unwrap();
+    std::fs::write(&file, "good morning")?;
 
     let fs = HostFs;
-    assert_eq!(fs.read_to_string(&file).unwrap(), "good morning");
-    assert_eq!(fs.read_bytes(&file).unwrap(), b"good morning".to_vec());
+    assert_eq!(fs.read_to_string(&file)?, "good morning");
+    assert_eq!(fs.read_bytes(&file)?, b"good morning".to_vec());
     assert!(fs.exists(&file));
     assert!(fs.is_file(&file));
     assert!(!fs.is_dir(&file));
     assert!(fs.is_dir(dir.path()));
+    Ok(())
 }
 
 #[test]
-fn w76_hostfs_missing_file_returns_error() {
-    let dir = tempfile::tempdir().unwrap();
+fn w76_hostfs_missing_file_returns_error() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
     let missing = dir.path().join("does_not_exist.txt");
     assert!(HostFs.read_to_string(&missing).is_err());
     assert!(HostFs.read_bytes(&missing).is_err());
     assert!(!HostFs.exists(&missing));
+    Ok(())
 }
 
 #[test]
-fn w76_hostfs_binary_roundtrip() {
-    let dir = tempfile::tempdir().unwrap();
+fn w76_hostfs_binary_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
     let file = dir.path().join("data.bin");
     let bytes: Vec<u8> = (0..=127).collect();
-    std::fs::write(&file, &bytes).unwrap();
-    assert_eq!(HostFs.read_bytes(&file).unwrap(), bytes);
+    std::fs::write(&file, &bytes)?;
+    assert_eq!(HostFs.read_bytes(&file)?, bytes);
+    Ok(())
 }

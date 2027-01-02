@@ -341,19 +341,28 @@ fn separate_mode_may_have_embedded_rows() {
 }
 
 #[test]
-fn both_modes_produce_consistent_rust_code() {
+fn both_modes_produce_consistent_rust_code() -> Result<(), &'static str> {
     let languages = scan_self();
     let collapse = create_lang_report(&languages, 0, false, ChildrenMode::Collapse);
     let separate = create_lang_report(&languages, 0, false, ChildrenMode::Separate);
 
     // For a pure Rust crate, both modes should give the same Rust row
-    let collapse_rust = collapse.rows.iter().find(|r| r.lang == "Rust").unwrap();
-    let separate_rust = separate.rows.iter().find(|r| r.lang == "Rust").unwrap();
+    let collapse_rust = collapse
+        .rows
+        .iter()
+        .find(|r| r.lang == "Rust")
+        .ok_or("Collapse report should include Rust row")?;
+    let separate_rust = separate
+        .rows
+        .iter()
+        .find(|r| r.lang == "Rust")
+        .ok_or("Separate report should include Rust row")?;
 
     // In Separate mode, the parent Rust row should have the same code count
     // (embedded languages are shown separately, not merged)
     assert!(collapse_rust.code > 0, "Collapse Rust row should have code");
     assert!(separate_rust.code > 0, "Separate Rust row should have code");
+    Ok(())
 }
 
 #[test]
