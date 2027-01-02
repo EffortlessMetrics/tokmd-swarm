@@ -406,6 +406,23 @@ func complex() {
     assert_eq!(metrics.max_function_length, 7);
 }
 
+#[test]
+fn go_bodyless_declaration_does_not_capture_next_body() {
+    let code =
+        "package demo\n\nfunc native(x int) int\nfunc Value(x int) int {\n    return x + 1\n}\n";
+    let metrics = analyze_functions(code, "go");
+    assert_eq!(metrics.function_count, 1);
+    assert_eq!(metrics.max_function_length, 3);
+}
+
+#[test]
+fn go_receiver_methods_count_as_functions() {
+    let code = "func (t *T) Method(a int) int {\n    if a > 0 {\n        return a\n    }\n    return 0\n}\n";
+    let metrics = analyze_functions(code, "go");
+    assert_eq!(metrics.function_count, 1);
+    assert_eq!(metrics.max_function_length, 6);
+}
+
 // ========================
 // Edge cases
 // ========================
@@ -559,6 +576,7 @@ fn high_scores_name_functions_from_their_declaration() {
         ("js", "let h = () => {", "h"),
         ("js", "async 界(a) {", "界"),
         ("go", "func k() {", "k"),
+        ("go", "func (t *T) Method() {", "Method"),
     ] {
         let code = format!("{declaration}\n{}}}", "    if (a) { }\n".repeat(11));
         let result = estimate_cyclomatic_complexity(&code, language);

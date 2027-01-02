@@ -26,6 +26,15 @@ pub(in crate::content::complexity) fn extract_function_name(
         }
         "go" => {
             if let Some((_, after_func)) = line.split_once("func ") {
+                let after_func = after_func.trim_start();
+                let after_func = if let Some(rest) = after_func.strip_prefix('(') {
+                    match rest.split_once(')') {
+                        Some((_, rest)) => rest.trim_start(),
+                        None => after_func,
+                    }
+                } else {
+                    after_func
+                };
                 return extract_identifier(after_func);
             }
         }
