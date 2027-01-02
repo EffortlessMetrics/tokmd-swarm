@@ -226,40 +226,37 @@ fn hash_bytes_empty_is_valid() {
 }
 
 #[test]
-fn hash_file_matches_hash_bytes() {
-    let tmp = tempfile::tempdir().unwrap();
+fn hash_file_matches_hash_bytes() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("file.txt");
-    File::create(&path)
-        .unwrap()
-        .write_all(b"hello world")
-        .unwrap();
-    let file_hash = hash_file(&path, 1000).unwrap();
+    File::create(&path)?.write_all(b"hello world")?;
+    let file_hash = hash_file(&path, 1000)?;
     let bytes_hash = hash_bytes(b"hello world");
     assert_eq!(file_hash, bytes_hash);
+    Ok(())
 }
 
 #[test]
-fn hash_file_respects_max_bytes() {
-    let tmp = tempfile::tempdir().unwrap();
+fn hash_file_respects_max_bytes() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("large.txt");
-    File::create(&path)
-        .unwrap()
-        .write_all(b"0123456789abcdef")
-        .unwrap();
-    let h5 = hash_file(&path, 5).unwrap();
+    File::create(&path)?.write_all(b"0123456789abcdef")?;
+    let h5 = hash_file(&path, 5)?;
     let expected = hash_bytes(b"01234");
     assert_eq!(h5, expected);
+    Ok(())
 }
 
 #[test]
-fn hash_file_binary_content() {
-    let tmp = tempfile::tempdir().unwrap();
+fn hash_file_binary_content() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("binary.bin");
     let data: Vec<u8> = (0..=255).collect();
-    File::create(&path).unwrap().write_all(&data).unwrap();
-    let h = hash_file(&path, 10000).unwrap();
+    File::create(&path)?.write_all(&data)?;
+    let h = hash_file(&path, 10000)?;
     let expected = hash_bytes(&data);
     assert_eq!(h, expected);
+    Ok(())
 }
 
 #[test]
@@ -350,43 +347,47 @@ mod properties {
 // ============================================================================
 
 #[test]
-fn edge_read_head_empty_file() {
-    let tmp = tempfile::tempdir().unwrap();
+fn edge_read_head_empty_file() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("empty.txt");
-    File::create(&path).unwrap();
-    let bytes = read_head(&path, 100).unwrap();
+    File::create(&path)?;
+    let bytes = read_head(&path, 100)?;
     assert!(bytes.is_empty());
+    Ok(())
 }
 
 #[test]
-fn edge_hash_file_empty() {
-    let tmp = tempfile::tempdir().unwrap();
+fn edge_hash_file_empty() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("empty.txt");
-    File::create(&path).unwrap();
-    let h = hash_file(&path, 1000).unwrap();
+    File::create(&path)?;
+    let h = hash_file(&path, 1000)?;
     assert_eq!(
         h,
         hash_bytes(b""),
         "Empty file hash should match empty bytes hash"
     );
+    Ok(())
 }
 
 #[test]
-fn edge_read_lines_empty_file() {
-    let tmp = tempfile::tempdir().unwrap();
+fn edge_read_lines_empty_file() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("empty.txt");
-    File::create(&path).unwrap();
-    let lines = read_lines(&path, 100, 10000).unwrap();
+    File::create(&path)?;
+    let lines = read_lines(&path, 100, 10000)?;
     assert!(lines.is_empty());
+    Ok(())
 }
 
 #[test]
-fn edge_read_head_tail_empty_file() {
-    let tmp = tempfile::tempdir().unwrap();
+fn edge_read_head_tail_empty_file() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("empty.txt");
-    File::create(&path).unwrap();
-    let bytes = read_head_tail(&path, 100).unwrap();
+    File::create(&path)?;
+    let bytes = read_head_tail(&path, 100)?;
     assert!(bytes.is_empty());
+    Ok(())
 }
 
 #[test]
@@ -425,13 +426,14 @@ fn edge_is_text_like_empty() {
 }
 
 #[test]
-fn edge_hash_file_all_zeros() {
-    let tmp = tempfile::tempdir().unwrap();
+fn edge_hash_file_all_zeros() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("zeros.bin");
-    File::create(&path).unwrap().write_all(&[0u8; 256]).unwrap();
-    let h = hash_file(&path, 10000).unwrap();
+    File::create(&path)?.write_all(&[0u8; 256])?;
+    let h = hash_file(&path, 10000)?;
     let expected = hash_bytes(&[0u8; 256]);
     assert_eq!(h, expected);
+    Ok(())
 }
 
 // ============================================================================
@@ -439,34 +441,30 @@ fn edge_hash_file_all_zeros() {
 // ============================================================================
 
 #[test]
-fn edge_read_lines_single_long_line() {
-    let tmp = tempfile::tempdir().unwrap();
+fn edge_read_lines_single_long_line() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("long_line.txt");
     let line = "x".repeat(100_000);
-    File::create(&path)
-        .unwrap()
-        .write_all(line.as_bytes())
-        .unwrap();
-    let lines = read_lines(&path, 100, 200_000).unwrap();
+    File::create(&path)?.write_all(line.as_bytes())?;
+    let lines = read_lines(&path, 100, 200_000)?;
     assert_eq!(
         lines.len(),
         1,
         "Single long line should be read as one line"
     );
     assert_eq!(lines[0].len(), 100_000);
+    Ok(())
 }
 
 #[test]
-fn edge_read_head_large_file_capped() {
-    let tmp = tempfile::tempdir().unwrap();
+fn edge_read_head_large_file_capped() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("big.txt");
     let content = "A".repeat(50_000);
-    File::create(&path)
-        .unwrap()
-        .write_all(content.as_bytes())
-        .unwrap();
-    let bytes = read_head(&path, 100).unwrap();
+    File::create(&path)?.write_all(content.as_bytes())?;
+    let bytes = read_head(&path, 100)?;
     assert_eq!(bytes.len(), 100, "Should cap at max_bytes");
+    Ok(())
 }
 
 #[test]
@@ -477,42 +475,42 @@ fn edge_entropy_large_uniform_content() {
 }
 
 #[test]
-fn edge_read_text_capped_large_file() {
-    let tmp = tempfile::tempdir().unwrap();
+fn edge_read_text_capped_large_file() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("big.txt");
     let content = "B".repeat(10_000);
-    File::create(&path)
-        .unwrap()
-        .write_all(content.as_bytes())
-        .unwrap();
-    let text = read_text_capped(&path, 50).unwrap();
+    File::create(&path)?.write_all(content.as_bytes())?;
+    let text = read_text_capped(&path, 50)?;
     assert_eq!(text.len(), 50);
     assert!(text.chars().all(|c| c == 'B'));
+    Ok(())
 }
 
 #[test]
-fn edge_read_head_tail_large_file() {
-    let tmp = tempfile::tempdir().unwrap();
+fn edge_read_head_tail_large_file() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("ht.txt");
     // Write "AAAA...BBBB..." where first half is A, second half is B
     let mut content = vec![b'A'; 5000];
     content.extend(vec![b'B'; 5000]);
-    File::create(&path).unwrap().write_all(&content).unwrap();
-    let bytes = read_head_tail(&path, 10).unwrap();
+    File::create(&path)?.write_all(&content)?;
+    let bytes = read_head_tail(&path, 10)?;
     assert_eq!(bytes.len(), 10);
     // head should be A's, tail should be B's
     assert_eq!(bytes[0], b'A');
     assert_eq!(bytes[bytes.len() - 1], b'B');
+    Ok(())
 }
 
 #[test]
-fn edge_read_lines_bytes_limit_on_long_line() {
-    let tmp = tempfile::tempdir().unwrap();
+fn edge_read_lines_bytes_limit_on_long_line() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("long.txt");
     let line = "x".repeat(1000);
-    let mut f = File::create(&path).unwrap();
-    writeln!(f, "{line}").unwrap();
-    writeln!(f, "second line").unwrap();
-    let lines = read_lines(&path, 100, 500).unwrap();
+    let mut f = File::create(&path)?;
+    writeln!(f, "{line}")?;
+    writeln!(f, "second line")?;
+    let lines = read_lines(&path, 100, 500)?;
     assert!(lines.is_empty(), "do not parse a partial line");
+    Ok(())
 }

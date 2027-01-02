@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Require populated content reports, deterministic duplicate ordering and child attribution, case-insensitive TODO matching, complete imports and exact capped reads in fallible tests."

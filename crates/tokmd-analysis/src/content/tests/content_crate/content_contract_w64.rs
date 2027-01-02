@@ -208,30 +208,32 @@ fn hash_bytes_empty() {
 }
 
 #[test]
-fn hash_file_matches_bytes() {
-    let tmp = tempfile::tempdir().unwrap();
+fn hash_file_matches_bytes() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("hf.txt");
-    let mut f = File::create(&path).unwrap();
-    f.write_all(b"file content").unwrap();
+    let mut f = File::create(&path)?;
+    f.write_all(b"file content")?;
 
-    let file_hash = hash_file(&path, 10000).unwrap();
+    let file_hash = hash_file(&path, 10000)?;
     let byte_hash = hash_bytes(b"file content");
     assert_eq!(file_hash, byte_hash);
+    Ok(())
 }
 
 #[test]
-fn hash_file_respects_max_bytes() {
-    let tmp = tempfile::tempdir().unwrap();
+fn hash_file_respects_max_bytes() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("partial.txt");
-    let mut f = File::create(&path).unwrap();
-    f.write_all(b"abcdefghij").unwrap();
+    let mut f = File::create(&path)?;
+    f.write_all(b"abcdefghij")?;
 
-    let partial = hash_file(&path, 5).unwrap();
+    let partial = hash_file(&path, 5)?;
     let expected = hash_bytes(b"abcde");
     assert_eq!(partial, expected);
 
-    let full = hash_file(&path, 100).unwrap();
+    let full = hash_file(&path, 100)?;
     assert_ne!(partial, full);
+    Ok(())
 }
 
 // ===========================================================================
@@ -268,116 +270,127 @@ fn text_like_pure_binary() {
 // ===========================================================================
 
 #[test]
-fn read_head_empty_file() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_head_empty_file() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("empty");
-    File::create(&path).unwrap();
-    let bytes = read_head(&path, 100).unwrap();
+    File::create(&path)?;
+    let bytes = read_head(&path, 100)?;
     assert!(bytes.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_head_exact_content() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_head_exact_content() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("exact");
-    let mut f = File::create(&path).unwrap();
-    f.write_all(b"abcdef").unwrap();
-    let bytes = read_head(&path, 100).unwrap();
+    let mut f = File::create(&path)?;
+    f.write_all(b"abcdef")?;
+    let bytes = read_head(&path, 100)?;
     assert_eq!(bytes, b"abcdef");
+    Ok(())
 }
 
 #[test]
-fn read_head_truncates() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_head_truncates() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("trunc");
-    let mut f = File::create(&path).unwrap();
-    f.write_all(b"abcdefghij").unwrap();
-    let bytes = read_head(&path, 5).unwrap();
+    let mut f = File::create(&path)?;
+    f.write_all(b"abcdefghij")?;
+    let bytes = read_head(&path, 5)?;
     assert_eq!(bytes, b"abcde");
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_small_file() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_head_tail_small_file() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("small_ht");
-    let mut f = File::create(&path).unwrap();
-    f.write_all(b"tiny").unwrap();
-    let bytes = read_head_tail(&path, 100).unwrap();
+    let mut f = File::create(&path)?;
+    f.write_all(b"tiny")?;
+    let bytes = read_head_tail(&path, 100)?;
     assert_eq!(bytes, b"tiny");
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_combines_head_and_tail() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_head_tail_combines_head_and_tail() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("headtail");
-    let mut f = File::create(&path).unwrap();
-    f.write_all(b"0123456789").unwrap();
+    let mut f = File::create(&path)?;
+    f.write_all(b"0123456789")?;
     // max_bytes=4 → head=2, tail=2 → "01" + "89"
-    let bytes = read_head_tail(&path, 4).unwrap();
+    let bytes = read_head_tail(&path, 4)?;
     assert_eq!(bytes, b"0189");
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_zero_max() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_head_tail_zero_max() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("zero_ht");
-    let mut f = File::create(&path).unwrap();
-    f.write_all(b"content").unwrap();
-    let bytes = read_head_tail(&path, 0).unwrap();
+    let mut f = File::create(&path)?;
+    f.write_all(b"content")?;
+    let bytes = read_head_tail(&path, 0)?;
     assert!(bytes.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_lines_basic() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_lines_basic() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("lines");
-    let mut f = File::create(&path).unwrap();
-    writeln!(f, "alpha").unwrap();
-    writeln!(f, "beta").unwrap();
-    writeln!(f, "gamma").unwrap();
+    let mut f = File::create(&path)?;
+    writeln!(f, "alpha")?;
+    writeln!(f, "beta")?;
+    writeln!(f, "gamma")?;
 
-    let lines = read_lines(&path, 10, 10000).unwrap();
+    let lines = read_lines(&path, 10, 10000)?;
     assert_eq!(lines, ["alpha", "beta", "gamma"]);
+    Ok(())
 }
 
 #[test]
-fn read_lines_max_zero() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_lines_max_zero() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("lz");
-    let mut f = File::create(&path).unwrap();
-    writeln!(f, "x").unwrap();
-    let lines = read_lines(&path, 0, 10000).unwrap();
+    let mut f = File::create(&path)?;
+    writeln!(f, "x")?;
+    let lines = read_lines(&path, 0, 10000)?;
     assert!(lines.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_lines_max_bytes_zero() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_lines_max_bytes_zero() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("lbz");
-    let mut f = File::create(&path).unwrap();
-    writeln!(f, "x").unwrap();
-    let lines = read_lines(&path, 100, 0).unwrap();
+    let mut f = File::create(&path)?;
+    writeln!(f, "x")?;
+    let lines = read_lines(&path, 100, 0)?;
     assert!(lines.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_text_capped_content() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_text_capped_content() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("tc");
-    let mut f = File::create(&path).unwrap();
-    f.write_all(b"Rust is great").unwrap();
-    let text = read_text_capped(&path, 100).unwrap();
+    let mut f = File::create(&path)?;
+    f.write_all(b"Rust is great")?;
+    let text = read_text_capped(&path, 100)?;
     assert_eq!(text, "Rust is great");
+    Ok(())
 }
 
 #[test]
-fn read_text_capped_limit() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_text_capped_limit() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("tcl");
-    let mut f = File::create(&path).unwrap();
-    f.write_all(b"abcdefghij").unwrap();
-    let text = read_text_capped(&path, 4).unwrap();
+    let mut f = File::create(&path)?;
+    f.write_all(b"abcdefghij")?;
+    let text = read_text_capped(&path, 4)?;
     assert_eq!(text, "abcd");
+    Ok(())
 }
 
 // ===========================================================================
@@ -650,15 +663,16 @@ fn bdd_given_clean_code_when_scanning_then_no_tags() {
 }
 
 #[test]
-fn bdd_given_file_when_hashing_then_deterministic() {
-    let tmp = tempfile::tempdir().unwrap();
+fn bdd_given_file_when_hashing_then_deterministic() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("bdd_hash.rs");
-    let mut f = File::create(&path).unwrap();
-    f.write_all(b"fn main() {}").unwrap();
+    let mut f = File::create(&path)?;
+    f.write_all(b"fn main() {}")?;
 
-    let h1 = hash_file(&path, 10000).unwrap();
-    let h2 = hash_file(&path, 10000).unwrap();
+    let h1 = hash_file(&path, 10000)?;
+    let h2 = hash_file(&path, 10000)?;
     assert_eq!(h1, h2, "same file → same hash");
+    Ok(())
 }
 
 #[test]
@@ -677,23 +691,25 @@ fn gamma() { 3; }
 // ===========================================================================
 
 #[test]
-fn edge_entropy_empty_file() {
-    let tmp = tempfile::tempdir().unwrap();
+fn edge_entropy_empty_file() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("empty");
-    File::create(&path).unwrap();
-    let bytes = read_head(&path, 1000).unwrap();
+    File::create(&path)?;
+    let bytes = read_head(&path, 1000)?;
     let e = entropy_bits_per_byte(&bytes);
     assert_eq!(e, 0.0);
+    Ok(())
 }
 
 #[test]
-fn edge_hash_empty_file() {
-    let tmp = tempfile::tempdir().unwrap();
+fn edge_hash_empty_file() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("empty_hash");
-    File::create(&path).unwrap();
-    let h = hash_file(&path, 1000).unwrap();
+    File::create(&path)?;
+    let h = hash_file(&path, 1000)?;
     assert_eq!(h.len(), 64);
     assert_eq!(h, hash_bytes(b""));
+    Ok(())
 }
 
 #[test]
@@ -802,23 +818,25 @@ fn boundary_hash_single_byte_change() {
 }
 
 #[test]
-fn boundary_read_head_max_bytes_one() {
-    let tmp = tempfile::tempdir().unwrap();
+fn boundary_read_head_max_bytes_one() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("one_byte");
-    let mut f = File::create(&path).unwrap();
-    f.write_all(b"XYZ").unwrap();
-    let bytes = read_head(&path, 1).unwrap();
+    let mut f = File::create(&path)?;
+    f.write_all(b"XYZ")?;
+    let bytes = read_head(&path, 1)?;
     assert_eq!(bytes, b"X");
+    Ok(())
 }
 
 #[test]
-fn boundary_read_head_tail_max_one() {
-    let tmp = tempfile::tempdir().unwrap();
+fn boundary_read_head_tail_max_one() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("ht_one");
-    let mut f = File::create(&path).unwrap();
-    f.write_all(b"ABCDE").unwrap();
-    let bytes = read_head_tail(&path, 1).unwrap();
+    let mut f = File::create(&path)?;
+    f.write_all(b"ABCDE")?;
+    let bytes = read_head_tail(&path, 1)?;
     assert_eq!(bytes.len(), 1);
+    Ok(())
 }
 
 // ===========================================================================
