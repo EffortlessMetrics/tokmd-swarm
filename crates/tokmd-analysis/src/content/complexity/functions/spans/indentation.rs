@@ -1,12 +1,15 @@
 //! Indentation-delimited function span helpers.
 
-use regex::Regex;
+use super::patterns::LinePattern;
 
 use super::super::super::shared::get_indent;
 use super::FunctionSpan;
 
 /// Detect functions in indentation-based languages (Python).
-pub(super) fn detect_indented_functions(lines: &[&str], pattern: &Regex) -> Vec<FunctionSpan> {
+pub(super) fn detect_indented_functions(
+    lines: &[&str],
+    pattern: &LinePattern,
+) -> Vec<FunctionSpan> {
     let mut spans = Vec::new();
     let mut i = 0;
 
