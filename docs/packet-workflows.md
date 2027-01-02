@@ -122,8 +122,11 @@ successful replacement removes stale syntax when syntax is skipped or
 unavailable. The command installs the manifest last. If recovery itself
 fails, follow the diagnostic to the retained staging directory before retrying.
 
-The separate `evidence-packet` command indexes existing files. It writes
-a `failed` manifest for unresolved refs so consumers can inspect the errors.
+The generated manifest records one `packet generate` command in `reproduce`.
+Check its inputs and output directory before running it. The separate
+`evidence-packet` command [indexes existing files](evidence-packet.md#regenerate-or-move-a-packet).
+It writes a `failed` manifest for unresolved refs so consumers can inspect
+the errors.
 
 For UB/crash review triage using `review_signals` and manifest
 `review_priority`, see [Syntax evidence guide](workflows/syntax-evidence-guide.md).

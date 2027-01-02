@@ -1,0 +1,3 @@
+component: Release
+kind: documentation
+body: "Review the 1.16.0 upgrade through PR 1012, with checks for renamed files, embedded lines and incomplete handoffs."

@@ -42,7 +42,9 @@ pub(in crate::content::complexity) fn function_spans_for_language(
     match lang {
         "rust" | "rs" => detect_rust_functions(lines),
         "python" | "py" => detect_indented_functions(lines, &PYTHON_DEF),
-        "javascript" | "js" | "typescript" | "ts" | "jsx" | "tsx" => detect_js_functions(lines),
+        "javascript" | "js" | "typescript" | "ts" | "jsx" | "tsx" => {
+            detect_js_functions(lines, lang)
+        }
         "go" => detect_brace_functions(lines, &GO_FUNC),
         _ => Vec::new(),
     }

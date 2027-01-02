@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Handoff work orders show five examples of repeated missing-parser warnings, count the rest and link to the full manifest. Ambiguous messages, other warnings and errors stay visible. A missing or invalid packet prompts a stop. Reproduction guidance points to review maps or valid packet manifests only when they list commands."

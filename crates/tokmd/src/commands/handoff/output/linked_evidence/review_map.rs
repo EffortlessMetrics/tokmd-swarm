@@ -4,6 +4,7 @@ use serde_json::Value;
 
 pub(in crate::commands::handoff) struct ReviewMapSummary {
     pub(in crate::commands::handoff) item_count: usize,
+    pub(in crate::commands::handoff) has_commands: bool,
     pub(in crate::commands::handoff) first_items: Vec<ReviewMapItemSummary>,
     pub(in crate::commands::handoff) available: Option<u64>,
     pub(in crate::commands::handoff) missing: Option<u64>,
@@ -39,8 +40,24 @@ pub(super) fn summarize(value: &Value) -> Option<ReviewMapSummary> {
         .collect();
     let evidence_summary = value.get("evidence").and_then(|e| e.get("summary"));
 
+    let has_commands = items.iter().any(|item| {
+        item.get("path")
+            .and_then(Value::as_str)
+            .is_some_and(|path| !path.trim().is_empty())
+            && item
+                .get("reproduce")
+                .and_then(Value::as_array)
+                .is_some_and(|commands| {
+                    commands
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .any(|cmd| !cmd.trim().is_empty())
+                })
+    });
+
     Some(ReviewMapSummary {
         item_count,
+        has_commands,
         first_items,
         available: count_field(evidence_summary, "available"),
         missing: count_field(evidence_summary, "missing"),

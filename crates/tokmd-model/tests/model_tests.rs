@@ -1193,31 +1193,37 @@ fn normalize_path_not_operators() {
     assert_eq!(result2, "sub/file.rs");
 }
 
-/// Test that lines calculation in Separate mode is correct (line 113)
-/// lines = lang.code + lang.comments + lang.blanks
+/// Separate mode retains the parent's direct lines and any child lines
+/// that have no embedded row of their own.
 #[test]
 fn lang_report_separate_lines_calculation() {
     let languages = scan_path(&crate_src_path());
     let report = create_lang_report(&languages, 0, false, ChildrenMode::Separate);
 
-    for (lang_type, lang) in languages.iter() {
-        if lang.code == 0 {
-            continue;
+    // Use the scanner's own counts, independently of FileRow aggregation.
+    let mut embedded_code = std::collections::BTreeMap::new();
+    for lang in languages.values() {
+        for (kind, reports) in &lang.children {
+            let code: usize = reports.iter().map(|r| r.stats.summarise().code).sum();
+            *embedded_code.entry(kind).or_insert(0usize) += code;
         }
-        // Find matching row (non-embedded)
-        let row = report
-            .rows
+    }
+    assert!(languages.values().any(|lang| lang.code > 0));
+    for (lang_type, lang) in languages.iter().filter(|(_, lang)| lang.code > 0) {
+        let hidden_lines: usize = lang
+            .children
             .iter()
-            .find(|r| r.lang == lang_type.name() && !r.lang.contains("(embedded)"));
-
-        if let Some(r) = row {
-            let expected_lines = lang.code + lang.comments + lang.blanks;
-            assert_eq!(
-                r.lines, expected_lines,
-                "Separate mode lines should be code + comments + blanks for {}, got {}, expected {}",
-                r.lang, r.lines, expected_lines
-            );
-        }
+            .filter(|(kind, _)| embedded_code.get(kind) == Some(&0))
+            .flat_map(|(_, reports)| reports)
+            .map(|r| r.stats.summarise().lines())
+            .sum();
+        let direct_lines = lang.code + lang.comments + lang.blanks;
+        let row = report.rows.iter().find(|r| r.lang == lang_type.name());
+        assert_eq!(
+            row.map(|r| (r.code, r.lines)),
+            Some((lang.code, direct_lines + hidden_lines)),
+            "separate mode counts for {lang_type}"
+        );
     }
 }
 

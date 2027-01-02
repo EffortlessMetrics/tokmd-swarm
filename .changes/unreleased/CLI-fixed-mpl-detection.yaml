@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Recognize MPL 2.0 text even when its secondary license heading wraps across lines. Keep that definition out of GPL detection and count the Mozilla HTTP and HTTPS URLs as one phrase regardless of case."

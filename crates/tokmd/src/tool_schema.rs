@@ -25,7 +25,7 @@ pub enum ToolSchemaFormat {
 }
 
 /// Schema version for tool definitions.
-pub const TOOL_SCHEMA_VERSION: u32 = 2;
+pub const TOOL_SCHEMA_VERSION: u32 = 3;
 
 /// Top-level schema output with envelope metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -120,15 +120,23 @@ fn build_tool_definition(cmd: &Command, name_override: Option<&str>) -> ToolDefi
     let name = name_override.unwrap_or(cmd.get_name()).to_string();
     let description = cmd.get_about().map(|s| s.to_string()).unwrap_or_default();
 
-    let mut parameters = Vec::new();
+    let mut parameters: Vec<_> = command_parameters(cmd).collect();
 
-    // Add arguments.
-    for arg in cmd.get_arguments() {
-        // Skip generated args.
-        if arg.get_id() == "help" || arg.get_id() == "version" {
-            continue;
-        }
-        parameters.push(build_parameter_schema(arg));
+    // Keep one provider tool named "packet". Its required subcommand is
+    // the first CLI token after "packet", not a --command option.
+    if name == "packet"
+        && let Some(generate) = cmd.find_subcommand("generate")
+    {
+        parameters.push(ParameterSchema {
+            name: "command".into(),
+            description: Some("Subcommand after packet, before options and paths.".into()),
+            param_type: "string".into(),
+            required: true,
+            default: None,
+            enum_values: Some(vec![generate.get_name().to_string()]),
+            positional_arity: None,
+        });
+        parameters.extend(command_parameters(generate));
     }
 
     ToolDefinition {
@@ -136,6 +144,12 @@ fn build_tool_definition(cmd: &Command, name_override: Option<&str>) -> ToolDefi
         description,
         parameters,
     }
+}
+
+fn command_parameters(cmd: &Command) -> impl Iterator<Item = ParameterSchema> + '_ {
+    cmd.get_arguments()
+        .filter(|arg| arg.get_id() != "help" && arg.get_id() != "version")
+        .map(build_parameter_schema)
 }
 
 /// Build a parameter schema from a clap `Arg`.
@@ -388,6 +402,8 @@ mod tests {
         let cmd = make_test_cmd();
         let schema = build_tool_schema(&cmd);
 
+        assert_eq!(schema.schema_version, TOOL_SCHEMA_VERSION);
+        assert_eq!(schema.schema_version, 3);
         assert_eq!(schema.name, "test");
         assert_eq!(schema.version, "1.0.0");
         assert!(!schema.tools.is_empty());

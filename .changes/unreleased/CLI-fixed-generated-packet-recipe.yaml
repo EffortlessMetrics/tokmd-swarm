@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "The command recorded by `tokmd packet generate` now rebuilds both required analysis files and preserves the input arguments, explicit profile, scan settings, budget and syntax choice. Packet generation rejects output names that cannot be represented in UTF-8 to prevent replay in a different directory."

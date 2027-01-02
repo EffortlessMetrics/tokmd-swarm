@@ -105,6 +105,20 @@ When the linked proof route comes from `--review-packet-dir`, the route remains
 owned by the cockpit review packet and should be verified with the packet
 manifest/checker before relying on it.
 
+When you provide an evidence packet, the work order checks the manifest
+against the v1 schema. A missing, unreadable or invalid manifest adds a stop
+condition. Invalid packets keep readable diagnostic strings in full. The
+work order omits their scope, priorities and reproduction commands. Check
+the source revision and linked files separately.
+
+For files without a locked Tree-sitter parser, the work order shows the
+first five warnings that match the standard message and counts the remaining
+matches. A path containing a control character or a colon followed by a space
+makes the message ambiguous. The work order keeps those warnings, other
+diagnostics and all errors in full. Follow `evidence-packet-links.json` to
+the external manifest for the full `warnings` list. A partial packet remains
+partial even if every example is expected.
+
 ## Related Docs
 
 - `docs/handoff.md` — user-facing overview and CLI usage

@@ -10,7 +10,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from release_consumer_smoke_aggregate import JOB_SURFACES, REQUIRED_SURFACES, aggregate_entries
+from release_consumer_smoke_aggregate import (
+    CONSUMER_SCHEMA, JOB_SURFACES, REQUIRED_SURFACES, aggregate_entries, asset_names,
+)
 
 
 def receipts(statuses):
@@ -23,6 +25,35 @@ def all_passed():
 
 def all_jobs_succeeded():
     return {job: {"result": "success"} for job in JOB_SURFACES}
+
+
+def observed_receipts(repository="fixture/tokmd"):
+    entries = []
+    assets = {name: f"{i:064x}" for i, name in enumerate(sorted(asset_names("v1.15.1")), 1)}
+    for surface in REQUIRED_SURFACES:
+        entry = dict(schema=CONSUMER_SCHEMA, kind=surface, status="passed", tag="v1.15.1",
+                     source_commit="a" * 40, expected_version="1.15.1", release_kind="stable",
+                     run_id="343", run_attempt="2", repository=repository)
+        if surface == "release-assets":
+            entry.update(assets=assets, checksums="passed", attestations="passed")
+        elif surface.startswith("binary-"):
+            artifact = "tokmd-" + surface.removeprefix("binary-")
+            if surface == "binary-windows-amd64":
+                artifact += ".exe"
+            entry.update(kind="binary", surface=surface, artifact=artifact, sha256=assets[artifact],
+                         observed_version="tokmd 1.15.1")
+        elif surface == "nix":
+            entry["observed_version"] = "tokmd 1.15.1"
+        elif surface == "wasm":
+            entry["sha256"] = assets["tokmd-wasm-v1.15.1.tar.gz"]
+        elif surface.startswith("action-"):
+            entry.update(observed_version="1.15.1", packet_status="complete")
+            if surface == "action-binary":
+                entry["sha256"] = assets["tokmd-linux-amd64"]
+            else:
+                entry["digest"] = "sha256:" + "b" * 64
+        entries.append(entry)
+    return entries
 
 
 class AggregateContractTests(unittest.TestCase):
@@ -159,7 +190,7 @@ class AggregateFailClosedTests(unittest.TestCase):
 
 
 class AggregateEntrypointTests(unittest.TestCase):
-    def run_aggregate(self, items, jobs):
+    def run_aggregate(self, items, jobs, download="success", digest="sha256:" + "b" * 64):
         script = Path(__file__).with_name("release_consumer_smoke_aggregate.py")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -171,6 +202,12 @@ class AggregateEntrypointTests(unittest.TestCase):
             env = dict(os.environ)
             env.update(
                 NEEDS_RESULTS=json.dumps(jobs),
+                TAG_SHA="a" * 40,
+                GITHUB_RUN_ID="343",
+                GITHUB_RUN_ATTEMPT="2",
+                DOWNLOAD_RESULT=download,
+                GITHUB_EVENT_NAME="push",
+                EXPECTED_DIGEST=digest,
                 RELEASE_KIND="stable",
                 RELEASE_REPOSITORY="fixture/tokmd",
                 TAG="v1.15.1",
@@ -185,7 +222,7 @@ class AggregateEntrypointTests(unittest.TestCase):
             # failed; the workflow separately enforces the receipt verdict.
             self.assertEqual(process.returncode, 0, process.stderr)
             result = json.loads(
-                (root / "tokmd.release_consumer_smoke.v1.json").read_text(encoding="utf-8")
+                (root / "tokmd.release_consumer_smoke.v2.json").read_text(encoding="utf-8")
             )
             report = (root / "release-consumer-smoke.md").read_text(encoding="utf-8")
             self.assertIn(f"Overall: `{result['overall']}`", report)
@@ -194,32 +231,53 @@ class AggregateEntrypointTests(unittest.TestCase):
             self.assertEqual(result["expected_version"], "1.15.1")
             return result
 
+    def test_passed_jobs_and_matching_files_cannot_mask_retrieval_failure(self):
+        self.assertEqual(self.run_aggregate(observed_receipts(), all_jobs_succeeded(), "failure")["overall"],
+                         "failed")
+
+    def test_producer_digest_and_canonical_kind_are_mandatory(self):
+        for digest in ("", "sha256:" + "d" * 64):
+            result = self.run_aggregate(observed_receipts(), all_jobs_succeeded(), digest=digest)
+            self.assertEqual(result["overall"], "failed")
+        items = observed_receipts()
+        items[-1].update(kind="binary", surface="action-container")
+        self.assertEqual(self.run_aggregate(items, all_jobs_succeeded())["overall"], "failed")
+
+    def test_mismatched_observation_blocks_success(self):
+        for key, value in (("tag", "v1.14.0"), ("expected_version", "1.14.0"),
+                           ("run_attempt", "1"), ("run_id", "344"), ("source_commit", "b" * 40),
+                           ("schema", "tokmd.release_consumer_smoke.v1"), ("repository", "other/repo")):
+            with self.subTest(key=key):
+                items = observed_receipts()
+                items[-1][key] = value
+                self.assertEqual(self.run_aggregate(items, all_jobs_succeeded())["overall"], "failed")
+
     def test_valid_files_generate_passing_receipt_and_report(self):
-        result = self.run_aggregate(receipts(all_passed()), all_jobs_succeeded())
+        result = self.run_aggregate(observed_receipts(), all_jobs_succeeded())
         self.assertEqual(result["overall"], "passed")
         self.assertEqual(len(result["entries"]), len(REQUIRED_SURFACES))
 
     def test_failed_then_passed_duplicate_files_remain_failed(self):
-        items = receipts(all_passed())
+        items = observed_receipts()
         items.extend([{"kind": "wasm", "status": "failed"},
                       {"kind": "wasm", "status": "passed"}])
         self.assertEqual(self.run_aggregate(items, all_jobs_succeeded())["overall"], "failed")
 
     def test_passed_then_failed_duplicate_files_remain_failed(self):
-        items = receipts(all_passed()) + [{"kind": "wasm", "status": "failed"}]
+        items = observed_receipts() + [{"kind": "wasm", "status": "failed"}]
         self.assertEqual(self.run_aggregate(items, all_jobs_succeeded())["overall"], "failed")
 
     def test_failed_job_cannot_be_masked_by_passing_files(self):
         jobs = all_jobs_succeeded()
         jobs["binary-smoke"]["result"] = "failure"
-        result = self.run_aggregate(receipts(all_passed()), jobs)
+        result = self.run_aggregate(observed_receipts(), jobs)
         self.assertEqual(result["overall"], "failed")
         for entry in result["entries"]:
             if entry["kind"] in JOB_SURFACES["binary-smoke"]:
                 self.assertEqual(entry["status"], "failed")
 
     def test_non_object_json_retains_a_failed_receipt(self):
-        result = self.run_aggregate(receipts(all_passed()) + [None], all_jobs_succeeded())
+        result = self.run_aggregate(observed_receipts() + [None], all_jobs_succeeded())
         self.assertEqual(result["overall"], "failed")
 
 

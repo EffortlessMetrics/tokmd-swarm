@@ -4,6 +4,8 @@
 //! enumeration, and structural validation.
 
 mod common;
+#[path = "support/scoped.rs"]
+mod scoped;
 
 use anyhow::Context;
 use assert_cmd::Command;
@@ -148,9 +150,10 @@ fn tools_jsonschema_has_name_and_tools_array() -> anyhow::Result<()> {
         json.get("name").is_some_and(Value::is_string),
         "envelope should have name"
     );
-    assert!(
-        json.get("schema_version").is_some_and(Value::is_number),
-        "envelope should have schema_version"
+    assert_eq!(
+        json.get("schema_version").and_then(Value::as_u64),
+        Some(3),
+        "envelope should report tool schema v3"
     );
 
     let tools = json
@@ -205,7 +208,11 @@ fn tools_clap_format_has_tools_with_parameters() -> anyhow::Result<()> {
 
     assert!(output.status.success());
     let json: Value = serde_json::from_slice(&output.stdout)?;
-    assert!(json.get("schema_version").is_some_and(Value::is_number));
+    assert_eq!(
+        json.get("schema_version").and_then(Value::as_u64),
+        Some(3),
+        "clap envelope should report tool schema v3"
+    );
 
     let tools = json
         .get("tools")
@@ -262,10 +269,78 @@ fn check_property(format: &str, tool: &str, arg: &str, property: &Value) -> anyh
     Ok(())
 }
 
+fn check_packet(format: &str, schema: &Value) -> anyhow::Result<()> {
+    use serde_json::json;
+    let validate = jsonschema::validator_for(schema)?;
+    let fields = schema.get("properties").context("packet properties")?;
+    for arg in [
+        "command",
+        "preset",
+        "base",
+        "head",
+        "out",
+        "syntax",
+        "no_syntax",
+        "context_budget",
+        "paths",
+    ] {
+        anyhow::ensure!(fields.get(arg).is_some(), "{format} omitted packet.{arg}");
+    }
+    let valid = json!({
+        "command": "generate", "paths": ["src", "lib.rs"], "preset": "health",
+        "base": "main", "head": "HEAD", "out": "review", "context_budget": "8000",
+        "no_syntax": true
+    });
+    anyhow::ensure!(validate.is_valid(&valid));
+    anyhow::ensure!(validate.is_valid(&json!({"command":"generate","paths":["src"]})));
+    for invalid in [
+        json!({}),
+        json!({"paths":["src"]}),
+        json!({"command":"generate"}),
+        json!({"command":"other","paths":["src"]}),
+        json!({"command":"generate","paths":[]}),
+        json!({"command":"generate","paths":[false]}),
+        json!({"command":"generate","paths":"src"}),
+    ] {
+        anyhow::ensure!(!validate.is_valid(&invalid), "{format} accepted {invalid}");
+    }
+    for (key, invalid) in [
+        ("preset", json!("unknown")),
+        ("syntax", json!("true")),
+        ("no_syntax", json!("false")),
+        ("out", json!(["review"])),
+        ("context_budget", json!(8000)),
+    ] {
+        let field = fields.get(key).context("packet argument")?;
+        anyhow::ensure!(
+            !jsonschema::validator_for(field)?.is_valid(&invalid),
+            "{format} accepted {key}={invalid}"
+        );
+    }
+    if format == "jsonschema" {
+        for (key, default) in [
+            ("preset", "bun-ub"),
+            ("head", "HEAD"),
+            ("base", "origin/main"),
+            ("out", "sensors/tokmd"),
+            ("context_budget", "64000"),
+        ] {
+            anyhow::ensure!(
+                fields
+                    .pointer(&format!("/{key}/default"))
+                    .and_then(Value::as_str)
+                    == Some(default)
+            );
+        }
+    }
+    Ok(())
+}
+
 fn check_invocations(format: &str, name: &str, schema: &Value) -> anyhow::Result<()> {
     use serde_json::json;
     let validator = jsonschema::validator_for(schema)?;
     match name {
+        "packet" => check_packet(format, schema)?,
         "diff" => {
             anyhow::ensure!(validator.is_valid(&json!({"refs":["main","HEAD"]})));
             anyhow::ensure!(validator.is_valid(&json!({"from":"main","to":"HEAD"})));
@@ -304,6 +379,12 @@ fn tools_emit_typed_array_items_and_usable_defaults() -> anyhow::Result<()> {
         let output = tokmd_cmd().args(["tools", "--format", format]).output()?;
         anyhow::ensure!(output.status.success());
         let parsed: Value = serde_json::from_slice(&output.stdout)?;
+        if format == "jsonschema" {
+            anyhow::ensure!(
+                parsed.get("schema_version") == Some(&serde_json::json!(3)),
+                "jsonschema envelope must report tool schema v3"
+            );
+        }
         let tools = parsed
             .get(container)
             .and_then(Value::as_array)
@@ -326,6 +407,7 @@ fn tools_emit_typed_array_items_and_usable_defaults() -> anyhow::Result<()> {
             check_invocations(format, name, schema)?;
         }
         for name in [
+            "packet",
             "diff",
             "check-ignore",
             "evidence-packet",
@@ -338,5 +420,91 @@ fn tools_emit_typed_array_items_and_usable_defaults() -> anyhow::Result<()> {
         #[cfg(feature = "ast")]
         anyhow::ensure!(seen.contains("syntax"), "{format} omitted syntax");
     }
+    Ok(())
+}
+
+#[test]
+fn tools_packet_command_generates_a_manifest() -> anyhow::Result<()> {
+    use serde_json::json;
+    let output = tokmd_cmd().args(["tools", "--format", "clap"]).output()?;
+    anyhow::ensure!(output.status.success());
+    let parsed: Value = serde_json::from_slice(&output.stdout)?;
+    anyhow::ensure!(
+        parsed.get("schema_version") == Some(&json!(3)),
+        "clap envelope must report tool schema v3"
+    );
+    let args = parsed
+        .get("tools")
+        .and_then(Value::as_array)
+        .context("tool list")?
+        .iter()
+        .find(|tool| tool.get("name") == Some(&json!("packet")))
+        .and_then(|tool| tool.get("parameters"))
+        .and_then(Value::as_array)
+        .context("packet parameters")?;
+    let field = |name: &str| {
+        args.iter()
+            .find(|p| p.get("name").and_then(Value::as_str) == Some(name))
+            .with_context(|| format!("missing packet.{name}"))
+    };
+    let command = field("command")?;
+    anyhow::ensure!(command.get("required") == Some(&json!(true)));
+    anyhow::ensure!(command.get("enum_values") == Some(&json!(["generate"])));
+    let token = command
+        .pointer("/enum_values/0")
+        .and_then(Value::as_str)
+        .context("packet command")?;
+    let paths = field("paths")?;
+    anyhow::ensure!(paths.get("required") == Some(&json!(true)));
+    anyhow::ensure!(paths.get("type") == Some(&json!("array")));
+    let budget = field("context_budget")?
+        .get("default")
+        .and_then(Value::as_str)
+        .context("budget")?;
+    anyhow::ensure!(budget == "64000");
+    verify_packet_generation(token, budget)
+}
+
+fn verify_packet_generation(token: &str, budget: &str) -> anyhow::Result<()> {
+    use serde_json::json;
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("scope.rs"), "fn example() {}\n")?;
+    if cfg!(feature = "git") {
+        if !common::git_available() {
+            return Ok(());
+        }
+        common::try_init_git_repo(dir.path())?;
+        common::try_git_add_commit(dir.path(), "scope")?;
+    }
+    let result = scoped::command(dir.path())
+        .args([
+            "packet",
+            token,
+            "--base",
+            "main",
+            "--output-dir",
+            "review",
+            "--context-budget",
+            budget,
+            "--no-syntax",
+            "scope.rs",
+        ])
+        .output()?;
+    if !cfg!(feature = "git") {
+        anyhow::ensure!(!result.status.success());
+        anyhow::ensure!(
+            String::from_utf8_lossy(&result.stderr)
+                .contains("base/head validation requires the tokmd git feature"),
+            "{result:?}"
+        );
+        anyhow::ensure!(!dir.path().join("review/manifest.json").try_exists()?);
+        return Ok(());
+    }
+    anyhow::ensure!(result.status.success(), "{result:?}");
+    let manifest: Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("review/manifest.json"))?)?;
+    anyhow::ensure!(manifest.get("paths") == Some(&json!(["scope.rs"])));
+    anyhow::ensure!(manifest.get("status") == Some(&json!("complete")));
+    anyhow::ensure!(manifest.pointer("/artifacts/syntax_json").is_none());
     Ok(())
 }

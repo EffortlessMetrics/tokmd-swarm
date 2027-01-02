@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Check each Clippy receipt against its path and lint, including multiline attributes, inactive cfg_attr branches and macro inputs. Ignore repeated bangs, reject unrepresentable paths and require the complexity regression to observe its fixture."

@@ -368,15 +368,18 @@ existence; prereleases intentionally do not replace the latest stable card.
 
 ## 5. Run exact-artifact consumer proof
 
-For stable, retain the installed consumer v2 aggregate from the reusable
-consumer job inside the same tag-push attempt as the publisher and
-finalization. The [component verifier](../specs/release-status.md#stable-component-readback)
+For stable, use the tag workflow's call to `.github/workflows/release-consumer-smoke.yml`
+as the authoritative check of the downloaded release assets and retain the
+installed consumer v2 aggregate from the same tag-push attempt as the publisher
+and finalization. Only the verified tag run supplies the new container digest,
+and the [component verifier](../specs/release-status.md#stable-component-readback)
 binds those three artifacts together.
 
-For a separate recheck, dispatch `.github/workflows/release-consumer-smoke.yml`
-against the publication repository and exact tag. It must consume downloaded
-release artifacts. Its separate run cannot replace missing evidence from the
-tag-push attempt.
+For a separate recheck, manual dispatch of `.github/workflows/release-consumer-smoke.yml`
+against the publication repository and exact tag is a diagnostic for tags whose
+checked-in Action already supports that image. It must consume downloaded
+release artifacts, and its separate run cannot replace the tag run, missing
+evidence from the tag-push attempt, or its finalization evidence.
 
 Required surfaces are release-policy dependent, but the 1.15 train includes:
 

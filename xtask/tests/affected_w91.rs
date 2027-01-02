@@ -1925,8 +1925,39 @@ fn affected_packet_sources_and_dispatch_select_the_verifier_and_producer() -> Re
     )
 }
 
+#[test]
+fn affected_evidence_packet_schema_selects_the_handoff_reader() -> Result<()> {
+    for path in [
+        "crates/tokmd/schemas/evidence-packet.schema.json",
+        "crates/tokmd/src/commands/handoff/output/linked_evidence/evidence_packet.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "tokmd_context_handoff",
+            "cargo test --locked -p tokmd --lib commands::handoff:: --verbose",
+        )?;
+    }
+    Ok(())
+}
+
 // A scope match alone can still select zero of the tests in a changed
 // integration binary when the proof filters by function name.
+#[test]
+fn affected_language_aggregation_runs_scanner_and_row_contracts() -> Result<()> {
+    for path in [
+        "crates/tokmd-model/src/children.rs",
+        "crates/tokmd-model/tests/model_tests.rs",
+        "crates/tokmd-model/tests/module_conservation.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "model_scan_path_normalization",
+            "cargo test --locked -p tokmd-model --test model_tests --test module_conservation --verbose",
+        )?;
+    }
+    Ok(())
+}
+
 #[test]
 fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
     require_proof_once(
@@ -3290,6 +3321,25 @@ fn nix_check_inputs_select_source_closure_tests() -> Result<()> {
             &[path],
             "nix_source_tests",
             "cargo test --locked -p xtask --test release_source_closure_w101 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn contributor_cli_recipe_checks_each_input() -> Result<()> {
+    for path in [
+        "docs/contributor-guide.md",
+        "crates/tokmd/Cargo.toml",
+        "crates/tokmd/tests/cli_error_help_w73.rs",
+    ] {
+        require_proofs_once(
+            &[path],
+            "contributor_cli_recipe",
+            &[
+                "cargo test --locked -p xtask --test docs_w43 contributor_cli_recipe --verbose",
+                "cargo test --locked -p tokmd --test cli_error_help_w73 --features analysis help_lang_mentions_format_and_children -- --exact",
+            ],
         )?;
     }
     Ok(())

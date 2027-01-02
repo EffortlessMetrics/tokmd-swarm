@@ -1900,13 +1900,21 @@ Examples:
 | `anthropic` | Anthropic tool use format (`{"tools": [...]}` with `input_schema`) |
 | `clap` | Raw internal schema structure |
 
-For [tool schema v2](SCHEMA.md#tool-schema-tool_schema_version), pass JSON
+For [tool schema v3](SCHEMA.md#tool-schema-tool_schema_version), pass JSON
 booleans for flags and arrays of strings for repeated path arguments.
 A single path such as `output_dir` still takes a string. For example,
 the `analyze` request `{"inputs":["src"],"no_git":true}` maps to
 `tokmd analyze --no-git src`. The CLI validates the combination of
 arguments. Use `tokmd tools --format jsonschema` to check the contract
-version before generating bindings for a provider.
+version before generating bindings for a provider; clients pinned to v1
+or v2 should regenerate bindings when `schema_version` moves to `3`.
+
+For the v3 `packet` tool, map `command` to a subcommand and `paths` to
+positional inputs. For example, `{"command":"generate","base":"main","out":"review","paths":["src"]}`
+maps to `tokmd packet generate --base main --output-dir review src`.
+Packet generation requires a build with the `analysis` and `git` features,
+Git on your path and refs that resolve in the repository. Check `status`
+and `warnings` in `review/manifest.json` for partial results.
 
 **Examples**:
 ```bash

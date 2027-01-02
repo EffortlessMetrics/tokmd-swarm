@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "`tokmd lang --children separate` keeps comment and blank lines on the parent when an embedded language has no code to report. Line totals and averages can increase for inputs such as Rust files with documentation comments."
