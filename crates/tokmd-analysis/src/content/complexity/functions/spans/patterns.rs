@@ -31,8 +31,9 @@ pub(super) static JS_METHOD: LinePattern = LinePattern(LazyLock::new(|| {
     Regex::new(r"^\s*(async\s+)?\w+\s*\([^)]*\)\s*\{").ok()
 }));
 
-pub(super) static GO_FUNC: LinePattern =
-    LinePattern(LazyLock::new(|| Regex::new(r"^\s*func\s+\w+").ok()));
+pub(super) static GO_FUNC: LinePattern = LinePattern(LazyLock::new(|| {
+    Regex::new(r"^\s*func\s+(?:\([^)]*\)\s*)?\w+").ok()
+}));
 
 #[cfg(test)]
 mod tests {
@@ -46,6 +47,7 @@ mod tests {
             (&JS_ARROW, "export const load = async (path) => {"),
             (&JS_METHOD, "  async load(path) {"),
             (&GO_FUNC, "func Load() {"),
+            (&GO_FUNC, "func (s *Server) Load() {"),
         ] {
             assert!(pattern.0.is_some(), "pattern for {line:?} must compile");
             assert!(pattern.is_match(line), "{line:?}");

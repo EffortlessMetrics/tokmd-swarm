@@ -63,7 +63,11 @@ pub(super) fn extract_function_details(lang: &str, text: &str) -> Vec<FunctionCo
             let param_count = if mapped_lang == "rust" {
                 rust::parameter_count(&fn_text, &name)
             } else {
-                let count = count_params(signature);
+                let count = if mapped_lang == "go" {
+                    count_go_params(signature)
+                } else {
+                    count_params(signature)
+                };
                 (count > 0).then_some(count)
             };
 
@@ -108,6 +112,20 @@ fn count_params(line: &str) -> usize {
         return params.split(',').count();
     }
     0
+}
+
+fn count_go_params(line: &str) -> usize {
+    let trimmed = line.trim_start();
+    let after_func = trimmed.strip_prefix("func").unwrap_or(trimmed).trim_start();
+    let after_receiver = if let Some(rest) = after_func.strip_prefix('(') {
+        match rest.split_once(')') {
+            Some((_, rest)) => rest.trim_start(),
+            None => after_func,
+        }
+    } else {
+        after_func
+    };
+    count_params(after_receiver)
 }
 
 fn estimate_cyclomatic_inline(lang: &str, text: &str) -> usize {
