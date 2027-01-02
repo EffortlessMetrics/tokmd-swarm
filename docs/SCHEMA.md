@@ -44,7 +44,7 @@ them. Consumers should match the top-level `schema` string first, then read nest
 | **Envelope** | `"sensor.report.v1"` | `SENSOR_REPORT_SCHEMA` | ecosystem envelope |
 | **Baseline** | 1 | `BASELINE_VERSION` | complexity/determinism baselines |
 | **Handoff** | 5 | `HANDOFF_SCHEMA_VERSION` | `handoff` manifest |
-| **Tool** | 2 | `TOOL_SCHEMA_VERSION` | `tools` definition |
+| **Tool** | 3 | `TOOL_SCHEMA_VERSION` | `tools` definition |
 
 ### Version Changelog
 
@@ -90,6 +90,7 @@ them. Consumers should match the top-level `schema` string first, then read nest
 
 | Version | Changes |
 |---------|---------|
+| **3** | `packet` requires `command` set to `"generate"` and a nonempty `paths` array, and exposes `packet generate` options instead of an empty parameter list. |
 | **2** | Repeated arguments have string items. JSON Schema path defaults are arrays. Boolean flags accept native JSON booleans. |
 | **1** | Initial LLM tool definition schemas (OpenAI, Anthropic, JSON Schema) |
 
@@ -102,6 +103,16 @@ The `jsonschema` and raw `clap` envelopes carry the tool schema version.
 When supplying `diff.refs`, pass exactly two strings. The named
 `from` and `to` pair is a separate invocation. Required path arrays need
 at least one item. The CLI still checks relationships between arguments.
+
+When migrating a tool client from version 2 to version 3, regenerate
+bindings when `schema_version` changes from `2` to `3`. Versions 1 and 2
+published an empty parameter list for `packet`, so cached v2 bindings
+could omit `command` and `paths` and send `{}`. Version 3 requires
+`command` set to `"generate"` and a nonempty `paths` array, and exposes
+the `packet generate` options. Pass `command` immediately after `packet`,
+followed by options and then the paths. Map the string `out` to
+`--output-dir` (`--out` is an alias). Keep `context_budget` as a string.
+Pass `no_syntax: true` to skip optional syntax evidence.
 
 Only `jsonschema` renders JSON defaults. The raw `clap` dump retains the
 first CLI default as text and records the fixed `positional_arity` for
@@ -131,7 +142,7 @@ envelopes and omit defaults. The version is independent of data receipts.
 - **Envelope**: `crates/tokmd-envelope/src/lib.rs` - `pub const SENSOR_REPORT_SCHEMA: &str = "sensor.report.v1";` (back-compat alias `ENVELOPE_SCHEMA` in `tokmd-analysis-types`)
 - **Baseline**: `crates/tokmd-analysis-types/src/baseline.rs` - `pub const BASELINE_VERSION: u32 = 1;`
 - **Handoff**: `crates/tokmd-types/src/context.rs` - `pub const HANDOFF_SCHEMA_VERSION: u32 = 5;`
-- **Tool**: `crates/tokmd/src/tool_schema.rs` - `pub const TOOL_SCHEMA_VERSION: u32 = 2;`
+- **Tool**: `crates/tokmd/src/tool_schema.rs` - `pub const TOOL_SCHEMA_VERSION: u32 = 3;`
 - **Context**: `crates/tokmd-types/src/context.rs` - `pub const CONTEXT_SCHEMA_VERSION: u32 = 4;`
 - **Context Bundle**: `crates/tokmd-types/src/context.rs` - `pub const CONTEXT_BUNDLE_SCHEMA_VERSION: u32 = 2;`
 
