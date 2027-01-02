@@ -36,80 +36,107 @@ fn sample_finding() -> Finding {
 // ── SensorReport serialization/deserialization ───────────────────────────
 
 #[test]
-fn sensor_report_json_roundtrip() {
+fn sensor_report_json_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let report = sample_report();
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.schema, SENSOR_REPORT_SCHEMA);
     assert_eq!(back.verdict, Verdict::Pass);
     assert_eq!(back.summary, "All checks passed");
+    Ok(())
 }
 
 #[test]
-fn sensor_report_with_findings_roundtrip() {
+fn sensor_report_with_findings_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let mut report = sample_report();
     report.add_finding(sample_finding());
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.findings.len(), 1);
     assert_eq!(back.findings[0].check_id, "risk");
     assert_eq!(back.findings[0].code, "hotspot");
+    Ok(())
 }
 
 #[test]
-fn sensor_report_with_artifacts_roundtrip() {
+fn sensor_report_with_artifacts_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let report = sample_report().with_artifacts(vec![Artifact::new("receipt", "output.json")]);
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
-    let artifacts = back.artifacts.unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
+    let artifacts = back.artifacts.ok_or("expected Some value")?;
     assert_eq!(artifacts.len(), 1);
     assert_eq!(artifacts[0].artifact_type, "receipt");
+    Ok(())
 }
 
 #[test]
-fn sensor_report_with_data_roundtrip() {
+fn sensor_report_with_data_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let data = serde_json::json!({"key": "value", "count": 42});
     let report = sample_report().with_data(data.clone());
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
-    assert_eq!(back.data.unwrap(), data);
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
+    assert_eq!(back.data.ok_or("expected Some value")?, data);
+    Ok(())
 }
 
 // ── Envelope fields ──────────────────────────────────────────────────────
 
 #[test]
-fn envelope_has_schema_field() {
+fn envelope_has_schema_field() -> Result<(), Box<dyn std::error::Error>> {
     let report = sample_report();
-    let json = serde_json::to_string(&report).unwrap();
-    let v: Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(v["schema"].as_str().unwrap(), "sensor.report.v1");
+    let json = serde_json::to_string(&report)?;
+    let v: Value = serde_json::from_str(&json)?;
+    assert_eq!(
+        v["schema"].as_str().ok_or("expected JSON string")?,
+        "sensor.report.v1"
+    );
+    Ok(())
 }
 
 #[test]
-fn envelope_has_timestamp() {
+fn envelope_has_timestamp() -> Result<(), Box<dyn std::error::Error>> {
     let report = sample_report();
-    let json = serde_json::to_string(&report).unwrap();
-    let v: Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let v: Value = serde_json::from_str(&json)?;
     assert!(v["generated_at"].is_string());
-    assert!(!v["generated_at"].as_str().unwrap().is_empty());
+    assert!(
+        !v["generated_at"]
+            .as_str()
+            .ok_or("expected JSON string")?
+            .is_empty()
+    );
+    Ok(())
 }
 
 #[test]
-fn envelope_has_tool_fields() {
+fn envelope_has_tool_fields() -> Result<(), Box<dyn std::error::Error>> {
     let report = sample_report();
-    let json = serde_json::to_string(&report).unwrap();
-    let v: Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(v["tool"]["name"].as_str().unwrap(), "tokmd");
-    assert_eq!(v["tool"]["version"].as_str().unwrap(), "1.0.0");
-    assert_eq!(v["tool"]["mode"].as_str().unwrap(), "cockpit");
+    let json = serde_json::to_string(&report)?;
+    let v: Value = serde_json::from_str(&json)?;
+    assert_eq!(
+        v["tool"]["name"].as_str().ok_or("expected JSON string")?,
+        "tokmd"
+    );
+    assert_eq!(
+        v["tool"]["version"]
+            .as_str()
+            .ok_or("expected JSON string")?,
+        "1.0.0"
+    );
+    assert_eq!(
+        v["tool"]["mode"].as_str().ok_or("expected JSON string")?,
+        "cockpit"
+    );
+    Ok(())
 }
 
 #[test]
-fn envelope_has_verdict() {
+fn envelope_has_verdict() -> Result<(), Box<dyn std::error::Error>> {
     let report = sample_report();
-    let json = serde_json::to_string(&report).unwrap();
-    let v: Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(v["verdict"].as_str().unwrap(), "pass");
+    let json = serde_json::to_string(&report)?;
+    let v: Value = serde_json::from_str(&json)?;
+    assert_eq!(v["verdict"].as_str().ok_or("expected JSON string")?, "pass");
+    Ok(())
 }
 
 // ── Verdict serde stability ──────────────────────────────────────────────
@@ -175,20 +202,29 @@ fn fingerprint_changes_with_tool_name() {
 // ── Empty receipts are valid envelopes ───────────────────────────────────
 
 #[test]
-fn empty_report_is_valid() {
+fn empty_report_is_valid() -> Result<(), Box<dyn std::error::Error>> {
     let report = SensorReport::new(
         ToolMeta::new("test", "0.0.1", "check"),
         "2024-01-01T00:00:00Z".into(),
         Verdict::Skip,
         "No checks ran".into(),
     );
-    let json = serde_json::to_string(&report).unwrap();
-    let v: Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(v["schema"].as_str().unwrap(), SENSOR_REPORT_SCHEMA);
-    assert!(v["findings"].as_array().unwrap().is_empty());
+    let json = serde_json::to_string(&report)?;
+    let v: Value = serde_json::from_str(&json)?;
+    assert_eq!(
+        v["schema"].as_str().ok_or("expected JSON string")?,
+        SENSOR_REPORT_SCHEMA
+    );
+    assert!(
+        v["findings"]
+            .as_array()
+            .ok_or("expected JSON array")?
+            .is_empty()
+    );
     // Optional fields should not appear when None
     assert!(v.get("artifacts").is_none() || v["artifacts"].is_null());
     assert!(v.get("data").is_none() || v["data"].is_null());
+    Ok(())
 }
 
 // ── Schema string constant ───────────────────────────────────────────────

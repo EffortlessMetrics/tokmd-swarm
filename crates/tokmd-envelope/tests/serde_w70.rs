@@ -36,10 +36,10 @@ fn sample_report(verdict: Verdict) -> SensorReport {
 // ─── 1. SensorReport minimal roundtrip ──────────────────────────────────────
 
 #[test]
-fn sensor_report_minimal_roundtrip() {
+fn sensor_report_minimal_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let report = sample_report(Verdict::Pass);
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.schema, SENSOR_REPORT_SCHEMA);
     assert_eq!(back.verdict, Verdict::Pass);
     assert_eq!(back.tool.name, "tokmd");
@@ -47,12 +47,13 @@ fn sensor_report_minimal_roundtrip() {
     assert!(back.artifacts.is_none());
     assert!(back.capabilities.is_none());
     assert!(back.data.is_none());
+    Ok(())
 }
 
 // ─── 2. SensorReport with all optional fields ──────────────────────────────
 
 #[test]
-fn sensor_report_full_roundtrip() {
+fn sensor_report_full_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let mut caps = BTreeMap::new();
     caps.insert("mutation".to_string(), CapabilityStatus::available());
     caps.insert(
@@ -73,24 +74,25 @@ fn sensor_report_full_roundtrip() {
     .with_capabilities(caps)
     .with_data(serde_json::json!({"extra": 42}));
 
-    let json = serde_json::to_string(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
 
     assert_eq!(back.verdict, Verdict::Warn);
     assert_eq!(back.tool.name, "custom-tool");
-    let arts = back.artifacts.unwrap();
+    let arts = back.artifacts.ok_or("expected Some value")?;
     assert_eq!(arts.len(), 2);
     assert_eq!(arts[0].artifact_type, "receipt");
     assert_eq!(arts[1].mime.as_deref(), Some("image/svg+xml"));
-    let caps = back.capabilities.unwrap();
+    let caps = back.capabilities.ok_or("expected Some value")?;
     assert_eq!(caps.len(), 2);
-    assert_eq!(back.data.unwrap()["extra"], 42);
+    assert_eq!(back.data.ok_or("expected Some value")?["extra"], 42);
+    Ok(())
 }
 
 // ─── 3. All Verdict variants roundtrip ──────────────────────────────────────
 
 #[test]
-fn verdict_all_variants_roundtrip() {
+fn verdict_all_variants_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     for variant in [
         Verdict::Pass,
         Verdict::Fail,
@@ -98,31 +100,33 @@ fn verdict_all_variants_roundtrip() {
         Verdict::Skip,
         Verdict::Pending,
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: Verdict = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: Verdict = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 // ─── 4. FindingSeverity roundtrip ───────────────────────────────────────────
 
 #[test]
-fn finding_severity_all_variants_roundtrip() {
+fn finding_severity_all_variants_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     for variant in [
         FindingSeverity::Error,
         FindingSeverity::Warn,
         FindingSeverity::Info,
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: FindingSeverity = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: FindingSeverity = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 // ─── 5. Finding with location roundtrip ─────────────────────────────────────
 
 #[test]
-fn finding_with_full_location_roundtrip() {
+fn finding_with_full_location_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let finding = Finding::new(
         "contract",
         "api_changed",
@@ -134,58 +138,62 @@ fn finding_with_full_location_roundtrip() {
     .with_evidence(serde_json::json!({"old_sig": "fn foo()", "new_sig": "fn foo(x: i32)"}))
     .with_docs_url("https://example.com/docs");
 
-    let json = serde_json::to_string(&finding).unwrap();
-    let back: Finding = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&finding)?;
+    let back: Finding = serde_json::from_str(&json)?;
 
     assert_eq!(back.check_id, "contract");
     assert_eq!(back.code, "api_changed");
-    let loc = back.location.unwrap();
+    let loc = back.location.ok_or("expected Some value")?;
     assert_eq!(loc.path, "src/api.rs");
     assert_eq!(loc.line, Some(42));
     assert_eq!(loc.column, Some(10));
     assert!(back.evidence.is_some());
     assert_eq!(back.docs_url.as_deref(), Some("https://example.com/docs"));
+    Ok(())
 }
 
 // ─── 6. Finding without optional fields ─────────────────────────────────────
 
 #[test]
-fn finding_minimal_roundtrip() {
+fn finding_minimal_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let finding = sample_finding(FindingSeverity::Info);
-    let json = serde_json::to_string(&finding).unwrap();
-    let back: Finding = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&finding)?;
+    let back: Finding = serde_json::from_str(&json)?;
 
     assert!(back.location.is_none());
     assert!(back.evidence.is_none());
     assert!(back.docs_url.is_none());
     assert!(back.fingerprint.is_none());
+    Ok(())
 }
 
 // ─── 7. FindingLocation variants ────────────────────────────────────────────
 
 #[test]
-fn finding_location_path_only_roundtrip() {
+fn finding_location_path_only_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let loc = FindingLocation::path("src/main.rs");
-    let json = serde_json::to_string(&loc).unwrap();
-    let back: FindingLocation = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&loc)?;
+    let back: FindingLocation = serde_json::from_str(&json)?;
     assert_eq!(back.path, "src/main.rs");
     assert!(back.line.is_none());
     assert!(back.column.is_none());
+    Ok(())
 }
 
 #[test]
-fn finding_location_path_line_roundtrip() {
+fn finding_location_path_line_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let loc = FindingLocation::path_line("src/lib.rs", 99);
-    let json = serde_json::to_string(&loc).unwrap();
-    let back: FindingLocation = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&loc)?;
+    let back: FindingLocation = serde_json::from_str(&json)?;
     assert_eq!(back.line, Some(99));
     assert!(back.column.is_none());
+    Ok(())
 }
 
 // ─── 8. GateResults roundtrip ───────────────────────────────────────────────
 
 #[test]
-fn gate_results_roundtrip() {
+fn gate_results_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let gates = GateResults::new(
         Verdict::Fail,
         vec![
@@ -198,8 +206,8 @@ fn gate_results_roundtrip() {
         ],
     );
 
-    let json = serde_json::to_string(&gates).unwrap();
-    let back: GateResults = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&gates)?;
+    let back: GateResults = serde_json::from_str(&json)?;
     assert_eq!(back.status, Verdict::Fail);
     assert_eq!(back.items.len(), 2);
     assert_eq!(back.items[0].actual, Some(72.5));
@@ -207,15 +215,16 @@ fn gate_results_roundtrip() {
         back.items[0].artifact_path.as_deref(),
         Some("reports/mutants.json")
     );
+    Ok(())
 }
 
 // ─── 9. GateItem minimal roundtrip ─────────────────────────────────────────
 
 #[test]
-fn gate_item_minimal_roundtrip() {
+fn gate_item_minimal_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let item = GateItem::new("test-gate", Verdict::Skip);
-    let json = serde_json::to_string(&item).unwrap();
-    let back: GateItem = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&item)?;
+    let back: GateItem = serde_json::from_str(&json)?;
     assert_eq!(back.id, "test-gate");
     assert_eq!(back.status, Verdict::Skip);
     assert!(back.threshold.is_none());
@@ -223,12 +232,13 @@ fn gate_item_minimal_roundtrip() {
     assert!(back.reason.is_none());
     assert!(back.source.is_none());
     assert!(back.artifact_path.is_none());
+    Ok(())
 }
 
 // ─── 10. Artifact roundtrip ────────────────────────────────────────────────
 
 #[test]
-fn artifact_all_types_roundtrip() {
+fn artifact_all_types_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     for art in [
         Artifact::comment("out/pr.md"),
         Artifact::receipt("out/receipt.json")
@@ -237,19 +247,20 @@ fn artifact_all_types_roundtrip() {
         Artifact::badge("out/badge.svg"),
         Artifact::new("custom-type", "/tmp/output.bin"),
     ] {
-        let json = serde_json::to_string(&art).unwrap();
-        let back: Artifact = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&art)?;
+        let back: Artifact = serde_json::from_str(&json)?;
         assert_eq!(back.artifact_type, art.artifact_type);
         assert_eq!(back.path, art.path);
         assert_eq!(back.id, art.id);
         assert_eq!(back.mime, art.mime);
     }
+    Ok(())
 }
 
 // ─── 11. CapabilityStatus all states roundtrip ─────────────────────────────
 
 #[test]
-fn capability_status_all_states_roundtrip() {
+fn capability_status_all_states_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let cases = vec![
         CapabilityStatus::available(),
         CapabilityStatus::unavailable("tool missing"),
@@ -257,32 +268,35 @@ fn capability_status_all_states_roundtrip() {
         CapabilityStatus::available().with_reason("all passed"),
     ];
     for cap in cases {
-        let json = serde_json::to_string(&cap).unwrap();
-        let back: CapabilityStatus = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&cap)?;
+        let back: CapabilityStatus = serde_json::from_str(&json)?;
         assert_eq!(back.status, cap.status);
         assert_eq!(back.reason, cap.reason);
     }
+    Ok(())
 }
 
 // ─── 12. CapabilityState enum roundtrip ────────────────────────────────────
 
 #[test]
-fn capability_state_all_variants_roundtrip() {
+fn capability_state_all_variants_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     for variant in [
         CapabilityState::Available,
         CapabilityState::Unavailable,
         CapabilityState::Skipped,
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: CapabilityState = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: CapabilityState = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 // ─── 13. Backward compat: optional fields absent in JSON ────────────────────
 
 #[test]
-fn backward_compat_sensor_report_without_optional_fields() {
+fn backward_compat_sensor_report_without_optional_fields() -> Result<(), Box<dyn std::error::Error>>
+{
     // Simulate a v1 JSON with no artifacts, capabilities, or data
     let json = r#"{
         "schema": "sensor.report.v1",
@@ -292,17 +306,18 @@ fn backward_compat_sensor_report_without_optional_fields() {
         "summary": "OK",
         "findings": []
     }"#;
-    let report: SensorReport = serde_json::from_str(json).unwrap();
+    let report: SensorReport = serde_json::from_str(json)?;
     assert_eq!(report.schema, "sensor.report.v1");
     assert!(report.artifacts.is_none());
     assert!(report.capabilities.is_none());
     assert!(report.data.is_none());
+    Ok(())
 }
 
 // ─── 14. Backward compat: Finding without location/evidence ─────────────────
 
 #[test]
-fn backward_compat_finding_without_optional_fields() {
+fn backward_compat_finding_without_optional_fields() -> Result<(), Box<dyn std::error::Error>> {
     let json = r#"{
         "check_id": "risk",
         "code": "hotspot",
@@ -310,18 +325,19 @@ fn backward_compat_finding_without_optional_fields() {
         "title": "Churn",
         "message": "High churn detected"
     }"#;
-    let finding: Finding = serde_json::from_str(json).unwrap();
+    let finding: Finding = serde_json::from_str(json)?;
     assert_eq!(finding.check_id, "risk");
     assert!(finding.location.is_none());
     assert!(finding.evidence.is_none());
     assert!(finding.docs_url.is_none());
     assert!(finding.fingerprint.is_none());
+    Ok(())
 }
 
 // ─── 15. Deterministic output: same struct → same bytes ─────────────────────
 
 #[test]
-fn deterministic_sensor_report_json() {
+fn deterministic_sensor_report_json() -> Result<(), Box<dyn std::error::Error>> {
     let build = || {
         let mut caps = BTreeMap::new();
         caps.insert("a_check".to_string(), CapabilityStatus::available());
@@ -333,25 +349,27 @@ fn deterministic_sensor_report_json() {
         report
     };
 
-    let json1 = serde_json::to_string(&build()).unwrap();
-    let json2 = serde_json::to_string(&build()).unwrap();
+    let json1 = serde_json::to_string(&build())?;
+    let json2 = serde_json::to_string(&build())?;
     assert_eq!(json1, json2, "JSON output must be deterministic");
+    Ok(())
 }
 
 // ─── 16. Deterministic: pretty-printed output stable ────────────────────────
 
 #[test]
-fn deterministic_pretty_json() {
+fn deterministic_pretty_json() -> Result<(), Box<dyn std::error::Error>> {
     let report = sample_report(Verdict::Pass);
-    let pretty1 = serde_json::to_string_pretty(&report).unwrap();
-    let pretty2 = serde_json::to_string_pretty(&report).unwrap();
+    let pretty1 = serde_json::to_string_pretty(&report)?;
+    let pretty2 = serde_json::to_string_pretty(&report)?;
     assert_eq!(pretty1, pretty2);
+    Ok(())
 }
 
 // ─── 17. Finding fingerprint survives roundtrip ─────────────────────────────
 
 #[test]
-fn finding_fingerprint_survives_roundtrip() {
+fn finding_fingerprint_survives_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let finding = Finding::new(
         "risk",
         "hotspot",
@@ -364,27 +382,32 @@ fn finding_fingerprint_survives_roundtrip() {
 
     assert!(finding.fingerprint.is_some());
 
-    let json = serde_json::to_string(&finding).unwrap();
-    let back: Finding = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&finding)?;
+    let back: Finding = serde_json::from_str(&json)?;
     assert_eq!(back.fingerprint, finding.fingerprint);
+    Ok(())
 }
 
 // ─── 18. Schema field always present in output ──────────────────────────────
 
 #[test]
-fn schema_field_always_present() {
+fn schema_field_always_present() -> Result<(), Box<dyn std::error::Error>> {
     let report = sample_report(Verdict::Pass);
-    let val: serde_json::Value = serde_json::to_value(&report).unwrap();
+    let val: serde_json::Value = serde_json::to_value(&report)?;
     assert!(val.get("schema").is_some());
-    assert_eq!(val["schema"].as_str().unwrap(), SENSOR_REPORT_SCHEMA);
+    assert_eq!(
+        val["schema"].as_str().ok_or("expected JSON string")?,
+        SENSOR_REPORT_SCHEMA
+    );
+    Ok(())
 }
 
 // ─── 19. skip_serializing_if correctly omits None fields ────────────────────
 
 #[test]
-fn optional_fields_omitted_when_none() {
+fn optional_fields_omitted_when_none() -> Result<(), Box<dyn std::error::Error>> {
     let report = sample_report(Verdict::Pass);
-    let json = serde_json::to_string(&report).unwrap();
+    let json = serde_json::to_string(&report)?;
     assert!(
         !json.contains("\"artifacts\""),
         "artifacts should be omitted when None"
@@ -397,6 +420,7 @@ fn optional_fields_omitted_when_none() {
         !json.contains("\"data\""),
         "data should be omitted when None"
     );
+    Ok(())
 }
 
 // ─── 20. Property: arbitrary ToolMeta roundtrips ────────────────────────────

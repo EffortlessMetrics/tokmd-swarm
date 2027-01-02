@@ -12,17 +12,19 @@ use tokmd_envelope::ffi::{
 // ============================================================================
 
 #[test]
-fn parse_envelope_success_roundtrip() {
+fn parse_envelope_success_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let input = json!({"ok": true, "data": {"v": 1}});
-    let parsed = parse_envelope(&input.to_string()).unwrap();
+    let parsed = parse_envelope(&input.to_string())?;
     assert_eq!(parsed, input);
+    Ok(())
 }
 
 #[test]
-fn parse_envelope_error_roundtrip() {
+fn parse_envelope_error_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let input = json!({"ok": false, "error": {"code": "e", "message": "m"}});
-    let parsed = parse_envelope(&input.to_string()).unwrap();
+    let parsed = parse_envelope(&input.to_string())?;
     assert_eq!(parsed, input);
+    Ok(())
 }
 
 #[test]
@@ -80,19 +82,21 @@ fn format_error_message_with_non_object() {
 // ============================================================================
 
 #[test]
-fn extract_data_json_serializes_data_to_json_string() {
+fn extract_data_json_serializes_data_to_json_string() -> Result<(), Box<dyn std::error::Error>> {
     let input = json!({"ok": true, "data": {"count": 42}}).to_string();
-    let json_str = extract_data_json(&input).unwrap();
-    let v: Value = serde_json::from_str(&json_str).unwrap();
+    let json_str = extract_data_json(&input)?;
+    let v: Value = serde_json::from_str(&json_str)?;
     assert_eq!(v["count"], 42);
+    Ok(())
 }
 
 #[test]
-fn extract_data_from_json_returns_data_value() {
+fn extract_data_from_json_returns_data_value() -> Result<(), Box<dyn std::error::Error>> {
     let input = json!({"ok": true, "data": [1, 2, 3]}).to_string();
-    let data = extract_data_from_json(&input).unwrap();
+    let data = extract_data_from_json(&input)?;
     assert!(data.is_array());
-    assert_eq!(data.as_array().unwrap().len(), 3);
+    assert_eq!(data.as_array().ok_or("expected JSON array")?.len(), 3);
+    Ok(())
 }
 
 #[test]

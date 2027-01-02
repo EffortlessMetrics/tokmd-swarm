@@ -15,9 +15,10 @@ use tokmd_envelope::ffi::{
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn w61_ok_true_bool_extracts_data() {
-    let data = extract_data(json!({"ok": true, "data": 1})).unwrap();
+fn w61_ok_true_bool_extracts_data() -> Result<(), Box<dyn std::error::Error>> {
+    let data = extract_data(json!({"ok": true, "data": 1}))?;
     assert_eq!(data, 1);
+    Ok(())
 }
 
 #[test]
@@ -56,62 +57,70 @@ fn w61_ok_float_treated_as_false() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn w61_extract_data_nested_arrays_of_objects() {
+fn w61_extract_data_nested_arrays_of_objects() -> Result<(), Box<dyn std::error::Error>> {
     let env = json!({"ok": true, "data": [{"a": [1, 2]}, {"b": [3, 4]}]});
-    let data = extract_data(env).unwrap();
+    let data = extract_data(env)?;
     assert_eq!(data[0]["a"][1], 2);
     assert_eq!(data[1]["b"][0], 3);
+    Ok(())
 }
 
 #[test]
-fn w61_extract_data_with_numeric_string_keys() {
+fn w61_extract_data_with_numeric_string_keys() -> Result<(), Box<dyn std::error::Error>> {
     let env = json!({"ok": true, "data": {"0": "zero", "1": "one", "99": "ninety-nine"}});
-    let data = extract_data(env).unwrap();
+    let data = extract_data(env)?;
     assert_eq!(data["0"], "zero");
     assert_eq!(data["99"], "ninety-nine");
+    Ok(())
 }
 
 #[test]
-fn w61_extract_data_very_large_integer() {
+fn w61_extract_data_very_large_integer() -> Result<(), Box<dyn std::error::Error>> {
     let env = json!({"ok": true, "data": {"big": 9_007_199_254_740_992_i64}});
-    let data = extract_data(env).unwrap();
+    let data = extract_data(env)?;
     assert_eq!(data["big"], 9_007_199_254_740_992_i64);
+    Ok(())
 }
 
 #[test]
-fn w61_extract_data_negative_float() {
+fn w61_extract_data_negative_float() -> Result<(), Box<dyn std::error::Error>> {
     let env = json!({"ok": true, "data": {"val": -0.001}});
-    let data = extract_data(env).unwrap();
-    assert!((data["val"].as_f64().unwrap() - (-0.001)).abs() < 1e-10);
+    let data = extract_data(env)?;
+    assert!((data["val"].as_f64().ok_or("expected f64")? - (-0.001)).abs() < 1e-10);
+    Ok(())
 }
 
 #[test]
-fn w61_extract_data_many_keys_preserves_all() {
+fn w61_extract_data_many_keys_preserves_all() -> Result<(), Box<dyn std::error::Error>> {
     let mut obj = serde_json::Map::new();
     for i in 0..100 {
         obj.insert(format!("key_{i}"), json!(i));
     }
     let env = json!({"ok": true, "data": Value::Object(obj)});
-    let data = extract_data(env).unwrap();
-    let map = data.as_object().unwrap();
+    let data = extract_data(env)?;
+    let map = data.as_object().ok_or("expected JSON object")?;
     assert_eq!(map.len(), 100);
     assert_eq!(data["key_0"], 0);
     assert_eq!(data["key_99"], 99);
+    Ok(())
 }
 
 #[test]
-fn w61_extract_data_deeply_nested_10_levels() {
+fn w61_extract_data_deeply_nested_10_levels() -> Result<(), Box<dyn std::error::Error>> {
     let mut val = json!("leaf");
     for i in (0..10).rev() {
         val = json!({ format!("l{i}"): val });
     }
     let env = json!({"ok": true, "data": val});
-    let data = extract_data(env).unwrap();
+    let data = extract_data(env)?;
     let mut cursor = &data;
     for i in 0..10 {
-        cursor = &cursor[format!("l{i}")];
+        cursor = cursor
+            .get(format!("l{i}"))
+            .ok_or("expected nested level key")?;
     }
     assert_eq!(cursor, "leaf");
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -208,24 +217,27 @@ fn w61_parse_just_colon() {
 }
 
 #[test]
-fn w61_parse_duplicate_keys_last_wins() {
-    let val = parse_envelope(r#"{"a": 1, "a": 2}"#).unwrap();
+fn w61_parse_duplicate_keys_last_wins() -> Result<(), Box<dyn std::error::Error>> {
+    let val = parse_envelope(r#"{"a": 1, "a": 2}"#)?;
     assert_eq!(val["a"], 2);
+    Ok(())
 }
 
 #[test]
-fn w61_parse_deeply_nested_object() {
+fn w61_parse_deeply_nested_object() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"a":{"b":{"c":{"d":{"e":{"f":{"g":42}}}}}}}"#;
-    let val = parse_envelope(input).unwrap();
+    let val = parse_envelope(input)?;
     assert_eq!(val["a"]["b"]["c"]["d"]["e"]["f"]["g"], 42);
+    Ok(())
 }
 
 #[test]
-fn w61_parse_large_array() {
+fn w61_parse_large_array() -> Result<(), Box<dyn std::error::Error>> {
     let items: Vec<i32> = (0..10_000).collect();
-    let input = serde_json::to_string(&items).unwrap();
-    let val = parse_envelope(&input).unwrap();
-    assert_eq!(val.as_array().unwrap().len(), 10_000);
+    let input = serde_json::to_string(&items)?;
+    let val = parse_envelope(&input)?;
+    assert_eq!(val.as_array().ok_or("expected JSON array")?.len(), 10_000);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -233,11 +245,12 @@ fn w61_parse_large_array() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn w61_from_json_ok_true_no_data_returns_full_envelope() {
+fn w61_from_json_ok_true_no_data_returns_full_envelope() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"extra":"field"}"#;
-    let data = extract_data_from_json(input).unwrap();
+    let data = extract_data_from_json(input)?;
     assert_eq!(data["ok"], true);
     assert_eq!(data["extra"], "field");
+    Ok(())
 }
 
 #[test]
@@ -272,38 +285,43 @@ fn w61_from_json_non_object_null() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn w61_data_json_preserves_empty_object() {
+fn w61_data_json_preserves_empty_object() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":{}}"#;
-    let output = extract_data_json(input).unwrap();
+    let output = extract_data_json(input)?;
     assert_eq!(output, "{}");
+    Ok(())
 }
 
 #[test]
-fn w61_data_json_preserves_empty_array() {
+fn w61_data_json_preserves_empty_array() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":[]}"#;
-    let output = extract_data_json(input).unwrap();
+    let output = extract_data_json(input)?;
     assert_eq!(output, "[]");
+    Ok(())
 }
 
 #[test]
-fn w61_data_json_preserves_null() {
+fn w61_data_json_preserves_null() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":null}"#;
-    let output = extract_data_json(input).unwrap();
+    let output = extract_data_json(input)?;
     assert_eq!(output, "null");
+    Ok(())
 }
 
 #[test]
-fn w61_data_json_preserves_boolean_true() {
+fn w61_data_json_preserves_boolean_true() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":true}"#;
-    let output = extract_data_json(input).unwrap();
+    let output = extract_data_json(input)?;
     assert_eq!(output, "true");
+    Ok(())
 }
 
 #[test]
-fn w61_data_json_preserves_boolean_false() {
+fn w61_data_json_preserves_boolean_false() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":false}"#;
-    let output = extract_data_json(input).unwrap();
+    let output = extract_data_json(input)?;
     assert_eq!(output, "false");
+    Ok(())
 }
 
 #[test]
@@ -318,21 +336,23 @@ fn w61_data_json_error_returns_upstream() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn w61_determinism_extract_data_100_iterations() {
+fn w61_determinism_extract_data_100_iterations() -> Result<(), Box<dyn std::error::Error>> {
     let env = json!({"ok": true, "data": {"k": "v", "n": [1, 2, 3]}});
-    let first = extract_data(env.clone()).unwrap();
+    let first = extract_data(env.clone())?;
     for _ in 0..100 {
-        assert_eq!(extract_data(env.clone()).unwrap(), first);
+        assert_eq!(extract_data(env.clone())?, first);
     }
+    Ok(())
 }
 
 #[test]
-fn w61_determinism_extract_data_json_string_stable() {
+fn w61_determinism_extract_data_json_string_stable() -> Result<(), Box<dyn std::error::Error>> {
     let input = r#"{"ok":true,"data":{"z":1,"a":2,"m":3}}"#;
-    let first = extract_data_json(input).unwrap();
+    let first = extract_data_json(input)?;
     for _ in 0..50 {
-        assert_eq!(extract_data_json(input).unwrap(), first);
+        assert_eq!(extract_data_json(input)?, first);
     }
+    Ok(())
 }
 
 #[test]
@@ -392,36 +412,39 @@ fn w61_error_display_json_serialize() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn w61_stress_1000_key_object_extraction() {
+fn w61_stress_1000_key_object_extraction() -> Result<(), Box<dyn std::error::Error>> {
     let mut obj = serde_json::Map::new();
     for i in 0..1_000 {
         obj.insert(format!("field_{i:04}"), json!(i));
     }
     let env = json!({"ok": true, "data": Value::Object(obj)});
-    let data = extract_data(env).unwrap();
-    assert_eq!(data.as_object().unwrap().len(), 1_000);
+    let data = extract_data(env)?;
+    assert_eq!(data.as_object().ok_or("expected JSON object")?.len(), 1_000);
+    Ok(())
 }
 
 #[test]
-fn w61_stress_nested_arrays_50_deep() {
+fn w61_stress_nested_arrays_50_deep() -> Result<(), Box<dyn std::error::Error>> {
     let mut val = json!(42);
     for _ in 0..50 {
         val = json!([val]);
     }
     let env = json!({"ok": true, "data": val});
-    let data = extract_data(env).unwrap();
+    let data = extract_data(env)?;
     let mut cursor = &data;
     for _ in 0..50 {
-        cursor = &cursor[0];
+        cursor = cursor.get(0).ok_or("expected nested array element")?;
     }
     assert_eq!(cursor, &json!(42));
+    Ok(())
 }
 
 #[test]
-fn w61_stress_extract_data_json_large_string_payload() {
+fn w61_stress_extract_data_json_large_string_payload() -> Result<(), Box<dyn std::error::Error>> {
     let big = "x".repeat(50_000);
     let env = json!({"ok": true, "data": big});
-    let output = extract_data_json(&env.to_string()).unwrap();
-    let parsed: Value = serde_json::from_str(&output).unwrap();
-    assert_eq!(parsed.as_str().unwrap().len(), 50_000);
+    let output = extract_data_json(&env.to_string())?;
+    let parsed: Value = serde_json::from_str(&output)?;
+    assert_eq!(parsed.as_str().ok_or("expected JSON string")?.len(), 50_000);
+    Ok(())
 }

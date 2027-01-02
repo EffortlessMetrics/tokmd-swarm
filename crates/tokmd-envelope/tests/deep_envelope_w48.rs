@@ -117,33 +117,36 @@ fn tool_meta_new_and_tokmd_shortcut() {
 // ===========================================================================
 
 #[test]
-fn serde_roundtrip_minimal() {
+fn serde_roundtrip_minimal() -> Result<(), Box<dyn std::error::Error>> {
     let r = sample_report();
-    let json = serde_json::to_string(&r).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&r)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.schema, r.schema);
     assert_eq!(back.verdict, r.verdict);
     assert_eq!(back.summary, r.summary);
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_rich() {
+fn serde_roundtrip_rich() -> Result<(), Box<dyn std::error::Error>> {
     let r = rich_report();
-    let json = serde_json::to_string_pretty(&r).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&r)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
     assert_eq!(back.findings.len(), 3);
-    assert_eq!(back.artifacts.unwrap().len(), 3);
-    assert_eq!(back.capabilities.unwrap().len(), 3);
+    assert_eq!(back.artifacts.ok_or("expected Some value")?.len(), 3);
+    assert_eq!(back.capabilities.ok_or("expected Some value")?.len(), 3);
     assert!(back.data.is_some());
+    Ok(())
 }
 
 #[test]
-fn double_roundtrip_bytes_identical() {
+fn double_roundtrip_bytes_identical() -> Result<(), Box<dyn std::error::Error>> {
     let r = rich_report();
-    let j1 = serde_json::to_string(&r).unwrap();
-    let mid: SensorReport = serde_json::from_str(&j1).unwrap();
-    let j2 = serde_json::to_string(&mid).unwrap();
+    let j1 = serde_json::to_string(&r)?;
+    let mid: SensorReport = serde_json::from_str(&j1)?;
+    let j2 = serde_json::to_string(&mid)?;
     assert_eq!(j1, j2);
+    Ok(())
 }
 
 // ===========================================================================
@@ -167,9 +170,13 @@ fn constructor_stamps_schema_automatically() {
 }
 
 #[test]
-fn json_schema_field_present_and_correct() {
-    let v = serde_json::to_value(sample_report()).unwrap();
-    assert_eq!(v["schema"].as_str().unwrap(), "sensor.report.v1");
+fn json_schema_field_present_and_correct() -> Result<(), Box<dyn std::error::Error>> {
+    let v = serde_json::to_value(sample_report())?;
+    assert_eq!(
+        v["schema"].as_str().ok_or("expected JSON string")?,
+        "sensor.report.v1"
+    );
+    Ok(())
 }
 
 // ===========================================================================
@@ -303,65 +310,81 @@ proptest! {
 // ===========================================================================
 
 #[test]
-fn empty_findings_vec_serializes_as_array() {
+fn empty_findings_vec_serializes_as_array() -> Result<(), Box<dyn std::error::Error>> {
     let r = sample_report();
-    let v = serde_json::to_value(&r).unwrap();
+    let v = serde_json::to_value(&r)?;
     assert!(v["findings"].is_array());
-    assert_eq!(v["findings"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        v["findings"].as_array().ok_or("expected JSON array")?.len(),
+        0
+    );
+    Ok(())
 }
 
 #[test]
-fn empty_artifacts_not_in_json() {
+fn empty_artifacts_not_in_json() -> Result<(), Box<dyn std::error::Error>> {
     let r = sample_report();
-    let json = serde_json::to_string(&r).unwrap();
+    let json = serde_json::to_string(&r)?;
     assert!(!json.contains("\"artifacts\""));
+    Ok(())
 }
 
 #[test]
-fn empty_capabilities_not_in_json() {
+fn empty_capabilities_not_in_json() -> Result<(), Box<dyn std::error::Error>> {
     let r = sample_report();
-    let json = serde_json::to_string(&r).unwrap();
+    let json = serde_json::to_string(&r)?;
     assert!(!json.contains("\"capabilities\""));
+    Ok(())
 }
 
 #[test]
-fn empty_data_not_in_json() {
+fn empty_data_not_in_json() -> Result<(), Box<dyn std::error::Error>> {
     let r = sample_report();
-    let json = serde_json::to_string(&r).unwrap();
+    let json = serde_json::to_string(&r)?;
     assert!(!json.contains("\"data\""));
+    Ok(())
 }
 
 #[test]
-fn report_with_empty_artifacts_vec() {
+fn report_with_empty_artifacts_vec() -> Result<(), Box<dyn std::error::Error>> {
     let r = sample_report().with_artifacts(vec![]);
-    let v = serde_json::to_value(&r).unwrap();
+    let v = serde_json::to_value(&r)?;
     assert!(v["artifacts"].is_array());
-    assert_eq!(v["artifacts"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        v["artifacts"]
+            .as_array()
+            .ok_or("expected JSON array")?
+            .len(),
+        0
+    );
+    Ok(())
 }
 
 #[test]
-fn gate_results_with_empty_items() {
+fn gate_results_with_empty_items() -> Result<(), Box<dyn std::error::Error>> {
     let g = GateResults::new(Verdict::Pass, vec![]);
-    let json = serde_json::to_string(&g).unwrap();
-    let back: GateResults = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&g)?;
+    let back: GateResults = serde_json::from_str(&json)?;
     assert!(back.items.is_empty());
     assert_eq!(back.status, Verdict::Pass);
+    Ok(())
 }
 
 #[test]
-fn gate_item_with_all_optional_fields() {
+fn gate_item_with_all_optional_fields() -> Result<(), Box<dyn std::error::Error>> {
     let g = GateItem::new("coverage", Verdict::Fail)
         .with_threshold(80.0, 65.0)
         .with_reason("below threshold")
         .with_source("ci_artifact")
         .with_artifact_path("coverage.xml");
-    let json = serde_json::to_string(&g).unwrap();
-    let back: GateItem = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&g)?;
+    let back: GateItem = serde_json::from_str(&json)?;
     assert_eq!(back.threshold, Some(80.0));
     assert_eq!(back.actual, Some(65.0));
     assert_eq!(back.reason.as_deref(), Some("below threshold"));
     assert_eq!(back.source.as_deref(), Some("ci_artifact"));
     assert_eq!(back.artifact_path.as_deref(), Some("coverage.xml"));
+    Ok(())
 }
 
 #[test]

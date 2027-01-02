@@ -28,7 +28,8 @@ fn sample_tool() -> ToolMeta {
 // =============================================================================
 
 #[test]
-fn given_report_with_all_optional_sections_when_roundtripped_then_preserved() {
+fn given_report_with_all_optional_sections_when_roundtripped_then_preserved()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut caps = BTreeMap::new();
     caps.insert("mutation".to_string(), CapabilityStatus::available());
     caps.insert(
@@ -75,8 +76,8 @@ fn given_report_with_all_optional_sections_when_roundtripped_then_preserved() {
         data: Some(serde_json::json!({"custom_key": [1, 2, 3]})),
     };
 
-    let json = serde_json::to_string_pretty(&report).unwrap();
-    let back: SensorReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&report)?;
+    let back: SensorReport = serde_json::from_str(&json)?;
 
     assert_eq!(back.verdict, Verdict::Warn);
     assert_eq!(back.findings.len(), 1);
@@ -86,18 +87,19 @@ fn given_report_with_all_optional_sections_when_roundtripped_then_preserved() {
         Some(serde_json::json!({"commits": 42}))
     );
 
-    let arts = back.artifacts.as_ref().unwrap();
+    let arts = back.artifacts.as_ref().ok_or("expected Some value")?;
     assert_eq!(arts.len(), 2);
     assert_eq!(arts[0].artifact_type, "comment");
     assert_eq!(arts[1].id, None);
 
-    let caps = back.capabilities.as_ref().unwrap();
+    let caps = back.capabilities.as_ref().ok_or("expected Some value")?;
     assert_eq!(caps.len(), 3);
     assert_eq!(caps["mutation"].status, CapabilityState::Available);
     assert_eq!(caps["coverage"].status, CapabilityState::Unavailable);
     assert_eq!(caps["lint"].status, CapabilityState::Skipped);
 
     assert!(back.data.is_some());
+    Ok(())
 }
 
 // =============================================================================
@@ -105,7 +107,8 @@ fn given_report_with_all_optional_sections_when_roundtripped_then_preserved() {
 // =============================================================================
 
 #[test]
-fn given_finding_with_all_optional_none_when_roundtripped_then_preserved() {
+fn given_finding_with_all_optional_none_when_roundtripped_then_preserved()
+-> Result<(), Box<dyn std::error::Error>> {
     let finding = Finding {
         check_id: "contract".to_string(),
         code: "schema".to_string(),
@@ -118,7 +121,7 @@ fn given_finding_with_all_optional_none_when_roundtripped_then_preserved() {
         fingerprint: None,
     };
 
-    let json = serde_json::to_string(&finding).unwrap();
+    let json = serde_json::to_string(&finding)?;
 
     // None fields should be omitted (skip_serializing_if)
     assert!(!json.contains("\"location\""));
@@ -126,11 +129,12 @@ fn given_finding_with_all_optional_none_when_roundtripped_then_preserved() {
     assert!(!json.contains("\"docs_url\""));
     assert!(!json.contains("\"fingerprint\""));
 
-    let back: Finding = serde_json::from_str(&json).unwrap();
+    let back: Finding = serde_json::from_str(&json)?;
     assert!(back.location.is_none());
     assert!(back.evidence.is_none());
     assert!(back.docs_url.is_none());
     assert!(back.fingerprint.is_none());
+    Ok(())
 }
 
 // =============================================================================
@@ -203,7 +207,8 @@ fn given_finding_with_unicode_path_when_fingerprinted_then_stable() {
 }
 
 #[test]
-fn given_finding_without_location_when_fingerprinted_then_uses_empty_path() {
+fn given_finding_without_location_when_fingerprinted_then_uses_empty_path()
+-> Result<(), Box<dyn std::error::Error>> {
     let f1 = Finding {
         check_id: "gate".to_string(),
         code: "threshold".to_string(),
@@ -220,9 +225,10 @@ fn given_finding_without_location_when_fingerprinted_then_uses_empty_path() {
     assert!(f1.fingerprint.is_some());
 
     // Round-trip
-    let json = serde_json::to_string(&f1).unwrap();
-    let back: Finding = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&f1)?;
+    let back: Finding = serde_json::from_str(&json)?;
     assert_eq!(back.fingerprint, f1.fingerprint);
+    Ok(())
 }
 
 // =============================================================================
@@ -230,7 +236,8 @@ fn given_finding_without_location_when_fingerprinted_then_uses_empty_path() {
 // =============================================================================
 
 #[test]
-fn given_gate_item_with_all_fields_when_roundtripped_then_preserved() {
+fn given_gate_item_with_all_fields_when_roundtripped_then_preserved()
+-> Result<(), Box<dyn std::error::Error>> {
     let item = GateItem {
         id: "mutation".to_string(),
         status: Verdict::Fail,
@@ -241,8 +248,8 @@ fn given_gate_item_with_all_fields_when_roundtripped_then_preserved() {
         artifact_path: Some("out/mutants.json".to_string()),
     };
 
-    let json = serde_json::to_string(&item).unwrap();
-    let back: GateItem = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&item)?;
+    let back: GateItem = serde_json::from_str(&json)?;
 
     assert_eq!(back.id, "mutation");
     assert_eq!(back.status, Verdict::Fail);
@@ -251,10 +258,12 @@ fn given_gate_item_with_all_fields_when_roundtripped_then_preserved() {
     assert_eq!(back.reason.as_deref(), Some("Mutation score 72.5% < 80%"));
     assert_eq!(back.source.as_deref(), Some("ci_artifact"));
     assert_eq!(back.artifact_path.as_deref(), Some("out/mutants.json"));
+    Ok(())
 }
 
 #[test]
-fn given_gate_item_with_all_optional_none_when_serialized_then_omitted() {
+fn given_gate_item_with_all_optional_none_when_serialized_then_omitted()
+-> Result<(), Box<dyn std::error::Error>> {
     let item = GateItem {
         id: "coverage".to_string(),
         status: Verdict::Pending,
@@ -265,13 +274,14 @@ fn given_gate_item_with_all_optional_none_when_serialized_then_omitted() {
         artifact_path: None,
     };
 
-    let json = serde_json::to_string(&item).unwrap();
+    let json = serde_json::to_string(&item)?;
 
     assert!(!json.contains("\"threshold\""));
     assert!(!json.contains("\"actual\""));
     assert!(!json.contains("\"reason\""));
     assert!(!json.contains("\"source\""));
     assert!(!json.contains("\"artifact_path\""));
+    Ok(())
 }
 
 // =============================================================================
@@ -279,7 +289,8 @@ fn given_gate_item_with_all_optional_none_when_serialized_then_omitted() {
 // =============================================================================
 
 #[test]
-fn given_gate_results_with_mixed_verdicts_when_roundtripped_then_preserved() {
+fn given_gate_results_with_mixed_verdicts_when_roundtripped_then_preserved()
+-> Result<(), Box<dyn std::error::Error>> {
     let gates = GateResults {
         status: Verdict::Fail,
         items: vec![
@@ -313,14 +324,15 @@ fn given_gate_results_with_mixed_verdicts_when_roundtripped_then_preserved() {
         ],
     };
 
-    let json = serde_json::to_string(&gates).unwrap();
-    let back: GateResults = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&gates)?;
+    let back: GateResults = serde_json::from_str(&json)?;
 
     assert_eq!(back.status, Verdict::Fail);
     assert_eq!(back.items.len(), 3);
     assert_eq!(back.items[0].status, Verdict::Fail);
     assert_eq!(back.items[1].status, Verdict::Pass);
     assert_eq!(back.items[2].status, Verdict::Skip);
+    Ok(())
 }
 
 // =============================================================================
@@ -328,7 +340,8 @@ fn given_gate_results_with_mixed_verdicts_when_roundtripped_then_preserved() {
 // =============================================================================
 
 #[test]
-fn given_all_verdicts_when_display_then_lowercase_matches_serde() {
+fn given_all_verdicts_when_display_then_lowercase_matches_serde()
+-> Result<(), Box<dyn std::error::Error>> {
     for (verdict, expected) in [
         (Verdict::Pass, "pass"),
         (Verdict::Fail, "fail"),
@@ -336,10 +349,11 @@ fn given_all_verdicts_when_display_then_lowercase_matches_serde() {
         (Verdict::Skip, "skip"),
         (Verdict::Pending, "pending"),
     ] {
-        let json = serde_json::to_value(verdict).unwrap();
-        assert_eq!(json.as_str().unwrap(), expected);
+        let json = serde_json::to_value(verdict)?;
+        assert_eq!(json.as_str().ok_or("expected JSON string")?, expected);
         assert_eq!(format!("{verdict}"), expected);
     }
+    Ok(())
 }
 
 // =============================================================================
