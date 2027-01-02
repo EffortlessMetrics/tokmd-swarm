@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Upgrade tree-sitter from 0.26.11 to 0.27.0 and refresh the Rust callable baseline receipt."

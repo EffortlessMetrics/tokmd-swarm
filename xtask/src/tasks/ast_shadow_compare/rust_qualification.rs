@@ -355,7 +355,7 @@ fn rust_function_oracle_pins_parser_versions() -> Result<()> {
         .get("package")
         .and_then(toml::Value::as_array)
         .context("no lockfile packages")?;
-    for (name, expected) in [("tree-sitter", "0.26.11"), ("tree-sitter-rust", "0.24.2")] {
+    for (name, expected) in [("tree-sitter", "0.27.3"), ("tree-sitter-rust", "0.24.2")] {
         let versions: Vec<_> = packages
             .iter()
             .filter(|package| package.get("name").and_then(toml::Value::as_str) == Some(name))
